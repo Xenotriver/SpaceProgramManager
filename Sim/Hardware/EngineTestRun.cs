@@ -119,9 +119,15 @@ public static class EngineTestRunner
         return value(curve[^1]);
     }
 
+    private static string CurveText(IReadOnlyList<EngineCurvePoint>? points) =>
+        string.Join(";", points!.Select(point => $"{point.TimeFraction:R}x{point.ThrustMultiplier:R}"));
+
     private static ulong SeedFromDesign(EngineDesign design, ulong attempt)
     {
         var normalized = design.Normalized();
+        var curveText = normalized.ThrustCurve is null
+            ? string.Empty
+            : $"|{CurveText(normalized.ThrustCurve)}";
         var text = string.Create(
             CultureInfo.InvariantCulture,
             $"{normalized.Architecture}|{normalized.PropellantId}|{normalized.ChamberMode}|" +
@@ -131,7 +137,7 @@ public static class EngineTestRunner
             $"{normalized.InjectorPressureDropBar:R}|{normalized.PumpMarginPercent:R}|" +
             $"{normalized.GrainOuterDiameterMm:R}|{normalized.GrainLengthMm:R}|{normalized.GrainWebMm:R}|" +
             $"{normalized.Grain}|{normalized.TestPropellantMassKg:R}|{normalized.DevelopmentPace:R}|" +
-            $"{normalized.Quality}|{attempt}");
+            $"{normalized.Quality}{curveText}|{attempt}");
 
         var hash = FnvOffset;
         foreach (var character in text)

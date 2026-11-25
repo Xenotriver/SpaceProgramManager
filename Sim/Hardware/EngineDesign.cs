@@ -68,6 +68,7 @@ public sealed record EngineDesign
     public double TestPropellantMassKg { get; init; } = 220;
     public double DevelopmentPace { get; init; } = 0.5;
     public EngineQuality Quality { get; init; } = EngineQuality.Accurate;
+    public IReadOnlyList<EngineCurvePoint>? ThrustCurve { get; init; }
 
     public static EngineDesign PressureFedDefault => new();
 
@@ -128,6 +129,7 @@ public sealed record EngineDesign
             GrainWebMm = Clamp(GrainWebMm, 5, 900),
             TestPropellantMassKg = Clamp(TestPropellantMassKg, 1, 100000),
             DevelopmentPace = Clamp(DevelopmentPace, 0, 1),
+            ThrustCurve = EngineCurve.Normalize(ThrustCurve),
         };
     }
 

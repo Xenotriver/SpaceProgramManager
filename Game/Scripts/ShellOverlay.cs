@@ -421,6 +421,12 @@ public partial class ShellOverlay : Node2D
     /// <summary>Stable CLI status line for the current designer design.</summary>
     public string HardwareStatusLine() => _designer.StatusLine();
 
+    /// <summary>Applies a transient thrust-curve preset for CLI automation.</summary>
+    public void SetHardwareCurvePreset(string? preset) => _designer.SetCurvePreset(preset);
+
+    /// <summary>Stable CLI status line for the transient thrust curve.</summary>
+    public string HardwareCurveStatusLine() => _designer.CurveStatusLine();
+
     /// <summary>Stable CLI status line for a deterministic hardware test run.</summary>
     public string HardwareTestStatusLine() => _designer.TestStatusLine();
 
@@ -1455,7 +1461,7 @@ public partial class ShellOverlay : Node2D
             case Screen.Hardware:
                 title = "HARDWARE DESIGNER · TEST STAND";
                 subtitle = "Pure deterministic model · transient design, nothing written to the campaign";
-                hint = "↑↓ select · ←/→ adjust · # exact entry · T test · Enter edit/cycle · Esc back";
+                hint = "↑↓ select · ←/→ adjust · # exact entry · C curve · T test · Enter edit/cycle · Esc back";
                 fixedHeight = Mathf.Min(840f, size.Y - 20f);
                 break;
 

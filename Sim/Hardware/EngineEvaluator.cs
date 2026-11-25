@@ -21,9 +21,10 @@ public static class EngineEvaluator
     {
         ArgumentNullException.ThrowIfNull(design);
         var normalized = design.Normalized();
-        return normalized.Architecture == EngineArchitecture.SolidMotor
+        var performance = normalized.Architecture == EngineArchitecture.SolidMotor
             ? EvaluateSolid(normalized)
             : EvaluateLiquid(normalized);
+        return EngineCurve.Apply(normalized, performance);
     }
 
     private static EnginePerformance EvaluateLiquid(EngineDesign design)

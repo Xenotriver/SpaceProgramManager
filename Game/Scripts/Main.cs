@@ -334,7 +334,11 @@ public partial class Main : Node2D
         if (HasArgument("--hardware"))
         {
             _shell.OpenHardware(ArgumentValue("--hardware-preset"));
+            if (HasArgument("--hardware-curve"))
+                _shell.SetHardwareCurvePreset(ArgumentValue("--hardware-curve"));
             GD.Print(_shell.HardwareStatusLine());
+            if (HasArgument("--hardware-curve"))
+                GD.Print(_shell.HardwareCurveStatusLine());
             if (HasArgument("--hardware-test"))
                 GD.Print(_shell.HardwareTestStatusLine());
         }

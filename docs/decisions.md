@@ -1513,8 +1513,8 @@ parameter-to-outcome model as the designer, and preserves high-fidelity
 **Consequences.** Test runs are transient in-memory records: no `campaign.json`,
 `slot.json`, save schema, tile format or bake fingerprint changes. Existing
 `hardware designer:` markers stay unchanged; the new TEST marker is additive.
-Factories, delegated management, vehicle integration, engine families, TVC and
-the curve editor remain parked.
+Factories, delegated management, vehicle integration, engine families and TVC
+remain parked; the curve editor was later delivered by D59.
 
 **Evidence.** `EngineTestRunTests.cs` adds 6 tests for repeatability, attempt
 variation, nominal/anomaly/RUD outcomes, truncation and bounded samples; the
@@ -1522,6 +1522,49 @@ hardware designer has 29 evaluator/test-run tests total. Full verification:
 clean build, 241/241 C#, 22/22 pipeline, 42/42 headless Godot smokes with
 unchanged liquid/solid markers and the new TEST marker (worst p95 `7.14 ms`),
 clean `git diff --check`. No files were pushed.
+
+---
+
+## D59 — Transient thrust-curve editor
+
+**Date:** 2026-11-25 · **Status:** active
+
+**Decision.** M6 C3 adds `Sim.Hardware.EngineCurve` and an optional
+`EngineDesign.ThrustCurve`: time-ordered points expressing a burn-fraction →
+nominal-thrust multiplier. `Normalize` clamps time to `0…1`, multiplier to
+`0…2x`, sorts, merges duplicate times and fills missing endpoints; a flat or
+one-point curve normalizes to `null`. The evaluator resamples the computed burn
+curve to 64 points and applies the multiplier to chamber pressure and thrust,
+integrates total impulse from that curve and adds an `EDITED_THRUST_CURVE`
+stability flag with swing/slope-driven reliability and instability penalties.
+Mass flow and burn duration remain design-derived. TEST seeds include the curve
+only when one is present, so the default seed and stable CLI markers are byte-for-
+byte unchanged. The `C`/`Curve (C)` editor draws a graph with a nominal reference,
+point selection and drag, arrow nudges, `#` exact entry, add/remove/reset buttons
+and a TEST playback marker following the edited profile; `--hardware-curve` and
+a stable `hardware curve:` line support CI.
+
+**Why.** The player locked thrust-vs-time as the next transient hardware slice.
+Authoring first means the edited curve must agree across the result panel, the
+seeded TEST samples and the cutaway. Keeping the override in `Sim.Hardware`
+preserves the engine-free deterministic core and keeps curve validation testable;
+keeping it optional and transient avoids touching `campaign.json`, `slot.json`,
+the save schema, tile format or bake fingerprint. Presets cover quick exploration
+while exact entry and drag support hand tuning.
+
+**Consequences.** Edited thrust and chamber pressure no longer match the raw
+steady-state evaluation; the result line and TEST seed intentionally change for
+non-flat curves, and the new stability flag communicates the reliability cost.
+`EngineQuality.Accurate` stays the default and `Interactive` remains diagnostic.
+Factories, delegated management, engine families, TVC and vehicle integration
+remain parked.
+
+**Evidence.** `EngineCurveTests.cs` adds 9 tests for normalization, interpolation,
+evaluator/TEST consistency, stability effects, presets and stable default seed;
+hardware coverage totals 38 tests. Full verification: clean build, 250/250 C#,
+22/22 pipeline, 43/43 headless Godot smokes with unchanged designer/TEST markers
+and the new curve marker (worst p95 below the 20 ms gate), clean `git diff --check`.
+No files were pushed.
 
 ---
 
@@ -1548,5 +1591,5 @@ navigation, direct site entry and the shared isometric yaw; D55 settles the
 separate Move screen. D56 settles the deterministic hardware parameter → outcome
 model and the transient test-stand designer; D57 replaces direct ambient pressure
 with altitude and contains the cutaway animation; D58 settles the deterministic
-transient TEST view. Factories, the curve editor, engine families, TVC and vehicle
-integration stay open.
+transient TEST view; D59 settles the transient thrust-vs-time curve editor.
+Factories, engine families, TVC and vehicle integration stay open.

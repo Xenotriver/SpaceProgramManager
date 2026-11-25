@@ -7,7 +7,7 @@
 
 ## Status snapshot
 
-Anchor: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 C0 save v4, C1 tech tree, C2 rover logistics, area-first navigation, C3 missions, C4 failures/repairs and C5 docs/CI closure, Earth playable with water rules, a presentation-only fluid overlay, real pinned geography and a seam-free globe, **241 C# tests + 22 pipeline tests + 42 headless Godot smokes passing**. M5 and Earth are complete; D46 replaces the Earth fixture with real data for local play, D48 removes the gaps between globe cells, D53 folds the visual LOD into the globe (now parked), D54/D55 widen the area window, map its mouse actions and add the dedicated Move screen, D56/D57 ship the M6 C0/C1 hardware model and altitude-driven test-stand designer, and D58 adds a deterministic transient TEST view.
+Anchor: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 C0 save v4, C1 tech tree, C2 rover logistics, area-first navigation, C3 missions, C4 failures/repairs and C5 docs/CI closure, Earth playable with water rules, a presentation-only fluid overlay, real pinned geography and a seam-free globe, **250 C# tests + 22 pipeline tests + 43 headless Godot smokes passing**. M5 and Earth are complete; D46 replaces the Earth fixture with real data for local play, D48 removes the gaps between globe cells, D53 folds the visual LOD into the globe (now parked), D54/D55 widen the area window, map its mouse actions and add the dedicated Move screen, D56/D57 ship the M6 C0/C1 hardware model and altitude-driven test-stand designer, D58 adds a deterministic transient TEST view, and D59 adds the transient thrust-curve editor.
 
 | Area | State | Evidence |
 |---|---|---|
@@ -28,11 +28,11 @@ Anchor: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 C0 
 | Multi-body | **Done (M4, extended for Earth)** | Moon + Mars + Earth, `--body`, system-map travel, body-keyed saves, cross-body refusal, fresh-slot creation; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** | Real Moon/Mars/Earth colour sidecars in globe/region/colony; Earth uses Blue Marble, CI uses a synthetic fixture; `Tab` or `--overlay=biome` falls back; no manifest/save change |
 | Water presentation | **Done (Earth)** | Presentation-only `fluid.bin` sidecar, flat water fills, river strokes and water hover text; biome byte stays authoritative |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 42 headless Godot smokes with navigation/yaw and hardware/test-result log assertions, `--frame-budget=20` p95 gate |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 43 headless Godot smokes with navigation/yaw, hardware/test-result and curve-preset log assertions, `--frame-budget=20` p95 gate |
 | M5 verification | **Done (M5 C5)** | Clean build, 190/190 C# tests, 5/5 pipeline tests, 25/25 smokes PASS (worst p95 7.14 ms), `git diff --check` clean; D43. Earth verification after D48: 212/212 C#, 22/22 pipeline, 32/32 smokes (worst p95 7.14 ms) |
 | Navigation verification | **Done (D54/D55)** | 19-tile flat window measured at p95 6.67 ms, isometric at p95 6.94 ms; shared-yaw, LMB/RMB, site-entry and Move-screen smokes added to CI; 212/212 C#, 22/22 pipeline, 39/39 smokes (worst p95 7.14 ms) |
-| Hardware verification | **Done (M6 C0/C1/C2, D56/D57/D58)** | 29 evaluator/test-run tests cover catalogues, burn curves, nozzle math, standard atmosphere, seeded outcomes, liquid/SRM outputs and determinism; liquid, solid and TEST smokes print stable result lines; 241/241 C#, 22/22 pipeline, 42/42 smokes (worst p95 7.14 ms) |
-| Hardware designer | **Done (M6 C0/C1/C2, D56/D57/D58)** | `Sim/Hardware` deterministic liquid/SRM evaluator + transient `H`/`--hardware` designer with altitude-driven ambient pressure, clipped cutaway, exact `#` entry and a seeded TEST run; factories/delegated manager remain parked |
+| Hardware verification | **Done (M6 C0/C1/C2/C3, D56–D59)** | 38 evaluator/test-run/curve tests cover catalogues, burn curves, nozzle math, standard atmosphere, curve validation/interpolation, seeded outcomes, liquid/SRM outputs and determinism; liquid, solid, TEST and curve smokes print stable result lines; 250/250 C#, 22/22 pipeline, 43/43 smokes (worst p95 7.14 ms) |
+| Hardware designer | **Done (M6 C0/C1/C2/C3, D56–D59)** | `Sim/Hardware` deterministic liquid/SRM evaluator + transient `H`/`--hardware` designer with altitude-driven ambient pressure, clipped cutaway, exact `#` entry, a seeded TEST run and a thrust-vs-time curve editor; factories/delegated manager remain parked |
 
 ### What "done" means today
 
@@ -50,8 +50,9 @@ site, place several installations on its 37-cell local grid, buy tech
 upgrades in the `T` tree, accept contracts and answer events in the `C` missions
 screen, pay for repairs in the `X` maintenance screen, design a pressure-fed or
 turbopump liquid engine or a solid motor in the `H` test-stand designer (with
-live thrust/Isp/burn-time results and an animated instability cutaway), and have
-all of it persist across launches against a fingerprinted bake. The player can start on Moon, Mars
+live thrust/Isp/burn-time results, an animated instability cutaway, a transient
+thrust-vs-time curve editor and a seeded TEST run), and have all of it persist
+across launches against a fingerprinted bake. The player can start on Moon, Mars
 or Earth directly with `--body` or travel between them with the `M` Solar System
 Map. Earth also has water-restricted placement, an immediately available
 offshore launch pad, flat water surfaces and river strokes.
@@ -444,13 +445,13 @@ presentations; LMB now opens the true region view, RMB recentres while RMB drag
 still pans, RegionView LMB enters a buildable fine hex directly, a dedicated
 Move screen arms a rover/barge before clicking a destination, and Q/E rotate one
 persistent yaw shared by isometric area and colony views. No save schema, bake
-fingerprint, tile format or LOD behaviour changed. D56–D58 then shipped the
+fingerprint, tile format or LOD behaviour changed. D56–D59 then shipped the
 M6 hardware slices; city flags remain a separate presentation-only sidecar
 follow-up.
 
 ### M6 — Hardware designer
 
-**Status: C0 + C1 + C2 shipped (D56/D57/D58, 2026-11-25).** `Sim/Hardware` holds
+**Status: C0 + C1 + C2 + C3 shipped (D56–D59, 2026-11-25).** `Sim/Hardware` holds
 the engine-free parameter → outcome and transient test-run model:
 pressure-fed and turbopump open-exhaust
 liquids, plus GALCIT 53 / GALCIT 61-C / Ballistite solid motors with seven grain
@@ -472,8 +473,17 @@ live chamber pressure/thrust/Isp and any RUD time appear in the results panel;
 the RUD flash and cracks stay inside the same clipped cutaway and the CLI prints
 a stable `hardware test:` marker.
 
-**Remaining from plan §6.2 (parked):** curve editor, factories, delegated
-manager and vehicle integration. Repository rule: if a
+C3 adds a transient `Sim.Hardware.EngineCurve` override: normalized, time-ordered,
+clamped thrust multipliers over burn fraction that leave mass flow and duration
+design-derived. `C`/`Curve (C)` opens a graph editor with point selection, drag,
+arrow nudges, `#` exact multiplier entry, add/remove/reset and a TEST playback
+marker. The edited profile is resampled into the evaluator's burn curve, so the
+results, TEST samples and cutaway playback agree; preset curves are available
+through `--hardware-curve` with a stable `hardware curve:` CLI marker. The default
+flat curve is `null`, preserving every existing result and TEST seed.
+
+**Remaining from plan §6.2 (parked):** factories, delegated manager, engine
+families, TVC and vehicle integration. Repository rule: if a
 higher-pass simulation becomes too slow, consult the player before reducing
 fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.

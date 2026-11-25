@@ -46,6 +46,7 @@ installs.
 | `ChildOrderTests.cs` | 2 | H3 child enumeration order matches h3-py (343 and 286 cells) |
 | `DominantBiomeResolverTests.cs` | 7 | Area share, neighbour majority, distance fallback, priority order |
 | `EngineDesignerTests.cs` | 23 | Static hardware catalogues, burn-area curves, nozzle math/contour, standard atmosphere, liquid and SRM performance, stability flags, deterministic evaluation |
+| `EngineCurveTests.cs` | 9 | Curve normalization/clamping/deduplication, interpolation, metric and stability effects, deterministic presets, default TEST seed preservation, TEST seed/sample consistency |
 | `EngineTestRunTests.cs` | 6 | Deterministic seeded test runs, attempt variation, nominal/anomaly/RUD outcomes, burn sampling |
 | `FailureTests.cs` | 11 | Static cause catalogue, damaged/destroyed thresholds, repair bills and timing, event-linked damage, hazard guards, v4 shard round-trip |
 | `HexGridTests.cs` | 5 | H3 index ↔ lat/long round-trip, 6 neighbours on a normal cell, region parent/children, canonical H3 example |
@@ -60,7 +61,7 @@ installs.
 | `TechCatalogueTests.cs` | 3 | Tech ids/prerequisites/unlocks, coverage of every building tech requirement, deterministic display order |
 | `WorldLoaderTests.cs` | 20 | Data-root resolution, manifest + tile-header validation, synthetic bake (343 + 286), real Moon, Mars and Earth bakes, water biome parsing, sampled Mars empty-hex elevation |
 
-**Total: 241 test cases.** Real-bake tests skip gracefully when `data/` is
+**Total: 250 test cases.** Real-bake tests skip gracefully when `data/` is
 absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
 
 ## 3. Run the game
@@ -143,6 +144,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--maintenance` | Open the failures and repairs screen after startup. |
 | `--fleet` | Open the rover fleet/garage screen after startup. |
 | `--hardware` | Open the transient hardware designer after startup and print its deterministic result line. |
+| `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its stable marker. |
 | `--hardware-test` | With `--hardware`, print the deterministic TEST outcome line. |
 | `--hardware-preset=<pressure-fed\|turbopump\|solid>` | Initial designer preset (default `pressure-fed`); requires `--hardware`. |
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`). |
@@ -185,9 +187,14 @@ Notes:
   to the step. `Test altitude` replaces direct ambient pressure: 0–100 km ASL
   maps through `StandardAtmosphere` to ambient pressure for thrust/separation.
   `T` or `Test (T)` starts a deterministic transient run with seeded nominal,
-  anomaly or RUD outcomes. `Reset preset` restores the current architecture's
-  defaults and clears the run; the designer is transient and never writes to a
-  campaign slot.
+  anomaly or RUD outcomes.
+  `C` or `Curve (C)` opens the transient thrust-vs-time editor: points are
+  burn fractions with multipliers from `0` to `2x`, drag/arrow keys move them,
+  `+`/`-` add/remove points, `R` resets to flat and `#` takes an exact multiplier.
+  The edited curve feeds result readouts, TEST samples and cutaway playback, and
+  a TEST marker follows the curve during playback (`T` also works here). `Reset` restores the current
+  architecture's defaults, clears the curve and its run; the designer is transient
+  and never writes to a campaign slot.
 - `Tab` toggles surface imagery/biome on the globe and cycles overlays in area,
   region and colony views; `1`–`5` select an overlay directly in those views.
   `Q`/`E` rotate the shared isometric yaw in 60° steps in both isometric area
@@ -213,13 +220,13 @@ Notes:
 `--frame-budget=<ms>` forces redraws, measures p95 frame time and exits 0 on PASS
 or 1 on FAIL. The current **20.00 ms** limit came from three Moon globe runs with
 p95 `16.82 / 16.67 / 16.67 ms` (about 19% headroom). CI uses `--frames=30` across
-42 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
+43 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
 on Moon and Mars, the unchanged Moon site view, the tech tree, the missions and
 maintenance screens on both legacy bodies, the area view on Moon and Mars, the
 fleet screen, the area terrain-slope toggle, five isometric area-overlay runs,
 the 19-tile window (flat and isometric), shared-yaw checks for both isometric
 views, the mapped LMB/RMB navigation hooks, direct fine-hex site entry, the move
-screen, liquid and solid hardware-designer runs, the hardware TEST marker, and seven Earth runs covering
+screen, liquid and solid hardware-designer runs, the hardware TEST marker, the transient curve-preset marker, and seven Earth runs covering
 globe colour, region colour/biome, colony colour, flat/isometric area and the
 fleet screen.
 
@@ -238,9 +245,9 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 241/241 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 250/250 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
-is not a diff error). Then run all 42 headless smokes with `--frame-budget=20
+is not a diff error). Then run all 43 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same
 argument sets as the CI step. Each must exit 0 and print `PASS`; any `FAIL`
 means the milestone is not done. The CI step also greps each new log for its

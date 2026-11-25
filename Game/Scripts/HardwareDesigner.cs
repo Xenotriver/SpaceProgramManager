@@ -218,6 +218,18 @@ public sealed class HardwareDesigner
     private float _testTimeS;
     private bool _testPlaying;
 
+    private bool _curveOpen;
+    private bool _curveEntry;
+    private string _curveEntryBuffer = string.Empty;
+    private string _curvePreset = "flat";
+    private int _curveSelected;
+    private int _curveDrag = -1;
+    private Rect2 _curveGraph;
+    private Rect2 _curveAddRect;
+    private Rect2 _curveRemoveRect;
+    private Rect2 _curveResetRect;
+    private Rect2 _curveDoneRect;
+
     public EngineDesign Design { get; private set; } = EngineDesign.PressureFedDefault;
 
     public EnginePerformance Performance { get; private set; } = EngineEvaluator.Evaluate(EngineDesign.PressureFedDefault);
@@ -254,8 +266,34 @@ public sealed class HardwareDesigner
             "turbopump" => EngineDesign.TurbopumpDefault,
             _ => EngineDesign.PressureFedDefault,
         };
+        Design = Design with { ThrustCurve = null };
+        _curvePreset = "flat";
+        _curveOpen = false;
+        _curveEntry = false;
         _editing = null;
         Refresh();
+    }
+
+    /// <summary>Applies a transient curve preset for CLI automation.</summary>
+    public void SetCurvePreset(string? preset)
+    {
+        var name = string.IsNullOrWhiteSpace(preset) ? "boost" : preset.ToLowerInvariant();
+        var points = EngineCurve.Preset(name);
+        if (points is null && name != "flat")
+            name = "flat";
+
+        Design = Design with { ThrustCurve = points };
+        _curvePreset = name;
+        _curveOpen = false;
+        _curveEntry = false;
+        Refresh();
+    }
+
+    private void OpenCurve()
+    {
+        _curveOpen = true;
+        _curveSelected = 0;
+        RedrawRequested?.Invoke();
     }
 
     /// <summary>Stable, culture-invariant line used by CLI smokes and CI.</summary>
@@ -275,6 +313,17 @@ public sealed class HardwareDesigner
         return string.Create(
             CultureInfo.InvariantCulture,
             $"hardware test: outcome={run.Outcome} seed={run.Seed} event={eventText}");
+    }
+
+    /// <summary>Stable, culture-invariant CLI line for the transient curve preset.</summary>
+    public string CurveStatusLine()
+    {
+        var points = EngineCurve.Normalize(Design.ThrustCurve);
+        var metrics = EngineCurve.Metrics(points);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"hardware curve: preset={_curvePreset} points={points?.Count ?? 0} " +
+            $"mean={metrics.Mean:F3} risk={metrics.Severity:P0}");
     }
 
     public void Draw(Node2D canvas, Font font, Rect2 panel, Vector2 mouse)
@@ -302,14 +351,17 @@ public sealed class HardwareDesigner
 
         var buttonsY = controlsArea.Position.Y + Controls.Count(control => control.Visible(Design)) * (RowHeight + RowGap) + 6f;
         var buttonGap = 8f;
-        var buttonWidth = (controlsArea.Size.X - buttonGap * 2f) / 3f;
+        var buttonWidth = (controlsArea.Size.X - buttonGap * 3f) / 4f;
         var resetRect = new Rect2(controlsArea.Position.X, buttonsY, buttonWidth, 30f);
-        var testRect = new Rect2(controlsArea.Position.X + buttonWidth + buttonGap, buttonsY, buttonWidth, 30f);
-        var backRect = new Rect2(controlsArea.Position.X + (buttonWidth + buttonGap) * 2f, buttonsY, buttonWidth, 30f);
-        DrawButton(canvas, font, resetRect, "Reset preset", mouse, AccentColor);
+        var curveRect = new Rect2(controlsArea.Position.X + (buttonWidth + buttonGap), buttonsY, buttonWidth, 30f);
+        var testRect = new Rect2(controlsArea.Position.X + (buttonWidth + buttonGap) * 2f, buttonsY, buttonWidth, 30f);
+        var backRect = new Rect2(controlsArea.Position.X + (buttonWidth + buttonGap) * 3f, buttonsY, buttonWidth, 30f);
+        DrawButton(canvas, font, resetRect, "Reset", mouse, AccentColor);
+        DrawButton(canvas, font, curveRect, "Curve (C)", mouse, WarmColor);
         DrawButton(canvas, font, testRect, "Test (T)", mouse, GoodColor);
         DrawButton(canvas, font, backRect, "Back (Esc)", mouse, WarmColor);
         _resetRect = resetRect;
+        _curveButtonRect = curveRect;
         _testRect = testRect;
         _backRect = backRect;
 
@@ -323,12 +375,17 @@ public sealed class HardwareDesigner
             Mathf.Max(90f, panel.End.Y - 44f - cutawayArea.End.Y - 10f));
         DrawResults(canvas, font, resultsArea);
 
-        if (_editing is not null)
+        if (_curveOpen)
+            DrawCurveEditor(canvas, font, panel, mouse);
+        else if (_editing is not null)
             DrawEditOverlay(canvas, font, panel);
     }
 
     public bool HandleKey(InputEventKey key)
     {
+        if (_curveOpen)
+            return HandleCurveKey(key);
+
         if (_editing is not null)
         {
             switch (key.Keycode)
@@ -357,6 +414,12 @@ public sealed class HardwareDesigner
                 RedrawRequested?.Invoke();
             }
 
+            return true;
+        }
+
+        if (key.Keycode == Key.C)
+        {
+            OpenCurve();
             return true;
         }
 
@@ -412,6 +475,9 @@ public sealed class HardwareDesigner
 
     public bool HandleClick(Vector2 position, Rect2 panel)
     {
+        if (_curveOpen)
+            return HandleCurveClick(position, panel);
+
         if (_editing is not null)
         {
             if (_editCommitRect.HasPoint(position))
@@ -430,6 +496,12 @@ public sealed class HardwareDesigner
         if (_resetRect.HasPoint(position))
         {
             SetPreset(_preset);
+            return true;
+        }
+
+        if (_curveButtonRect.HasPoint(position))
+        {
+            OpenCurve();
             return true;
         }
 
@@ -472,6 +544,13 @@ public sealed class HardwareDesigner
 
     public void HandleMotion(Vector2 position)
     {
+        if (_curveOpen && _curveDrag >= 0)
+        {
+            MoveCurvePointTo(position);
+            RedrawRequested?.Invoke();
+            return;
+        }
+
         if (_dragging is null)
             return;
 
@@ -482,9 +561,14 @@ public sealed class HardwareDesigner
         ApplyFraction(rect.Definition, (position.X - rect.Value.Position.X) / rect.Value.Size.X);
     }
 
-    public void ReleaseDrag() => _dragging = null;
+    public void ReleaseDrag()
+    {
+        _dragging = null;
+        _curveDrag = -1;
+    }
 
     private Rect2 _resetRect;
+    private Rect2 _curveButtonRect;
     private Rect2 _testRect;
     private Rect2 _backRect;
     private Rect2 _editCommitRect;
@@ -590,6 +674,262 @@ public sealed class HardwareDesigner
         return run.Samples[^1];
     }
 
+    private List<EngineCurvePoint> CurvePoints() =>
+        (EngineCurve.Normalize(Design.ThrustCurve) ?? EngineCurve.Flat)
+        .Select(point => new EngineCurvePoint(point.TimeFraction, point.ThrustMultiplier))
+        .ToList();
+
+    private void SetCurvePoints(IReadOnlyList<EngineCurvePoint> points)
+    {
+        var normalized = EngineCurve.Normalize(points);
+        Design = Design with { ThrustCurve = normalized };
+        _curvePreset = normalized is null ? "flat" : "custom";
+        _curveSelected = Math.Clamp(
+            _curveSelected,
+            0,
+            Math.Max(0, (normalized?.Count ?? EngineCurve.Flat.Count) - 1));
+        Refresh();
+    }
+
+    private void ResetCurve()
+    {
+        Design = Design with { ThrustCurve = null };
+        _curvePreset = "flat";
+        _curveSelected = 0;
+        Refresh();
+    }
+
+    private bool HandleCurveKey(InputEventKey key)
+    {
+        if (_curveEntry)
+        {
+            switch (key.Keycode)
+            {
+                case Key.Escape:
+                    CancelCurveEntry();
+                    return true;
+                case Key.Enter or Key.KpEnter:
+                    CommitCurveEntry();
+                    return true;
+                case Key.Backspace:
+                    if (_curveEntryBuffer.Length > 0)
+                        _curveEntryBuffer = _curveEntryBuffer[..^1];
+                    RedrawRequested?.Invoke();
+                    return true;
+            }
+
+            var unicode = key.Unicode;
+            if (!key.CtrlPressed && unicode > 0 && (char.IsDigit((char)unicode) || unicode is '-' or '+' or '.'))
+                _curveEntryBuffer += (char)unicode;
+            RedrawRequested?.Invoke();
+            return true;
+        }
+
+        switch (key.Keycode)
+        {
+            case Key.Escape or Key.C:
+                _curveOpen = false;
+                return true;
+            case Key.Up or Key.W:
+                AdjustCurvePoint(_curveSelected, multiplierDelta: 0.05);
+                return true;
+            case Key.Down or Key.S:
+                AdjustCurvePoint(_curveSelected, multiplierDelta: -0.05);
+                return true;
+            case Key.Left or Key.A:
+                AdjustCurvePoint(_curveSelected, fractionDelta: -0.01);
+                return true;
+            case Key.Right or Key.D:
+                AdjustCurvePoint(_curveSelected, fractionDelta: 0.01);
+                return true;
+            case Key.Equal or Key.KpAdd:
+                AddCurvePoint();
+                return true;
+            case Key.Minus or Key.KpSubtract or Key.Delete or Key.Backspace:
+                RemoveCurvePoint();
+                return true;
+            case Key.R:
+                ResetCurve();
+                return true;
+            case Key.T:
+                StartTest();
+                return true;
+            case Key.Enter or Key.KpEnter:
+                BeginCurveEntry();
+                return true;
+        }
+
+        if (key.Unicode == '#')
+        {
+            BeginCurveEntry();
+            return true;
+        }
+
+        return true;
+    }
+
+    private bool HandleCurveClick(Vector2 position, Rect2 panel)
+    {
+        if (_curveEntry)
+        {
+            CommitCurveEntry();
+            return true;
+        }
+
+        if (_curveDoneRect.HasPoint(position))
+        {
+            _curveOpen = false;
+            return true;
+        }
+
+        if (_curveAddRect.HasPoint(position))
+        {
+            AddCurvePoint();
+            return true;
+        }
+
+        if (_curveRemoveRect.HasPoint(position))
+        {
+            RemoveCurvePoint();
+            return true;
+        }
+
+        if (_curveResetRect.HasPoint(position))
+        {
+            ResetCurve();
+            return true;
+        }
+
+        var points = CurvePoints();
+        for (var i = 0; i < points.Count; i++)
+        {
+            if ((CurveScreenPoint(points[i]) - position).Length() <= 10f)
+            {
+                _curveSelected = i;
+                _curveDrag = i;
+                RedrawRequested?.Invoke();
+                return true;
+            }
+        }
+
+        if (TryCurveValue(position, out var fraction, out var multiplier))
+            AdjustCurvePoint(_curveSelected, fraction, multiplier);
+        return true;
+    }
+
+    private void MoveCurvePointTo(Vector2 position)
+    {
+        if (TryCurveValue(position, out var fraction, out var multiplier))
+            AdjustCurvePoint(_curveSelected, fraction, multiplier);
+    }
+
+    private void AdjustCurvePoint(
+        int index,
+        double? fraction = null,
+        double? multiplier = null,
+        double fractionDelta = 0,
+        double multiplierDelta = 0)
+    {
+        var points = CurvePoints();
+        if (index < 0 || index >= points.Count)
+            return;
+
+        var current = points[index];
+        var nextFraction = current.TimeFraction + fractionDelta;
+        if (fraction.HasValue)
+            nextFraction = fraction.Value;
+        else if (index == 0 || index == points.Count - 1)
+            nextFraction = current.TimeFraction;
+
+        var minFraction = index == 0 ? 0 : points[index - 1].TimeFraction + 0.01;
+        var maxFraction = index == points.Count - 1 ? 1 : points[index + 1].TimeFraction - 0.01;
+        var nextMultiplier = current.ThrustMultiplier + multiplierDelta;
+        if (multiplier.HasValue)
+            nextMultiplier = multiplier.Value;
+
+        points[index] = new EngineCurvePoint(
+            Math.Clamp(nextFraction, Math.Min(minFraction, maxFraction), Math.Max(minFraction, maxFraction)),
+            Math.Clamp(nextMultiplier, 0, EngineCurve.MaxMultiplier));
+        SetCurvePoints(points);
+    }
+
+    private void AddCurvePoint()
+    {
+        var points = CurvePoints();
+        if (points.Count >= 10)
+            return;
+
+        var gapStart = 0.0;
+        var gapEnd = 1.0;
+        for (var i = 1; i < points.Count; i++)
+        {
+            if (points[i].TimeFraction - points[i - 1].TimeFraction > gapEnd - gapStart)
+            {
+                gapStart = points[i - 1].TimeFraction;
+                gapEnd = points[i].TimeFraction;
+            }
+        }
+
+        var fraction = (gapStart + gapEnd) * 0.5;
+        points.Add(new EngineCurvePoint(fraction, EngineCurve.FactorAt(points, fraction)));
+        _curveSelected = points.Count - 1;
+        SetCurvePoints(points);
+    }
+
+    private void RemoveCurvePoint()
+    {
+        var points = CurvePoints();
+        if (points.Count <= 2)
+            return;
+
+        points.RemoveAt(_curveSelected);
+        SetCurvePoints(points);
+    }
+
+    private void BeginCurveEntry()
+    {
+        var points = CurvePoints();
+        if (points.Count == 0)
+            return;
+
+        _curveEntryBuffer = points[_curveSelected].ThrustMultiplier.ToString("0.####", CultureInfo.InvariantCulture);
+        _curveEntry = true;
+        RedrawRequested?.Invoke();
+    }
+
+    private void CommitCurveEntry()
+    {
+        if (double.TryParse(_curveEntryBuffer.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+            AdjustCurvePoint(_curveSelected, multiplier: parsed);
+        _curveEntry = false;
+        RedrawRequested?.Invoke();
+    }
+
+    private void CancelCurveEntry()
+    {
+        _curveEntry = false;
+        RedrawRequested?.Invoke();
+    }
+
+    private Vector2 CurveScreenPoint(EngineCurvePoint point) => new(
+        _curveGraph.Position.X + (float)point.TimeFraction * _curveGraph.Size.X,
+        _curveGraph.End.Y - (float)(point.ThrustMultiplier / EngineCurve.MaxMultiplier) * _curveGraph.Size.Y);
+
+    private bool TryCurveValue(Vector2 mouse, out double fraction, out double multiplier)
+    {
+        fraction = 0;
+        multiplier = 1;
+        if (!_curveGraph.HasPoint(mouse) || _curveGraph.Size.X <= 0 || _curveGraph.Size.Y <= 0)
+            return false;
+
+        fraction = Math.Clamp((mouse.X - _curveGraph.Position.X) / _curveGraph.Size.X, 0, 1);
+        multiplier = Math.Clamp(
+            (_curveGraph.End.Y - mouse.Y) / _curveGraph.Size.Y * EngineCurve.MaxMultiplier,
+            0,
+            EngineCurve.MaxMultiplier);
+        return true;
+    }
+
     private void Adjust(int index, int direction)
     {
         var controls = VisibleControls();
@@ -611,7 +951,14 @@ public sealed class HardwareDesigner
         if (control.Cycle is null)
             return;
 
+        var architecture = Design.Architecture;
         Design = control.Cycle(Design, direction);
+        if (control.Key == "architecture" && Design.Architecture != architecture)
+        {
+            _curvePreset = "flat";
+            _curveSelected = 0;
+        }
+
         Refresh();
     }
 
@@ -746,6 +1093,117 @@ public sealed class HardwareDesigner
         canvas.DrawRect(rect, hovered ? new Color(0.20f, 0.26f, 0.34f, 0.95f) : RowBg);
         canvas.DrawRect(rect, tint, filled: false, width: hovered ? 1.5f : 1f);
         DrawCentered(canvas, font, Center(rect) + new Vector2(0f, size * 0.36f), label, size, tint);
+    }
+
+    private void DrawCurveEditor(Node2D canvas, Font font, Rect2 panel, Vector2 mouse)
+    {
+        var area = new Rect2(
+            panel.Position + new Vector2(18f, 18f),
+            panel.Size - new Vector2(36f, 36f));
+        canvas.DrawRect(area, new Color(0.02f, 0.03f, 0.05f, 0.99f));
+        canvas.DrawRect(area, AccentColor, filled: false, width: 1f);
+        canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.Position.Y + 22f),
+            "THRUST CURVE · transient multiplier vs. burn fraction", HorizontalAlignment.Left, -1, 13, AccentColor);
+        canvas.DrawString(font, new Vector2(area.End.X - 12f, area.Position.Y + 22f),
+            "C or Esc to close", HorizontalAlignment.Right, -1, 11, MutedColor);
+
+        _curveGraph = new Rect2(
+            area.Position.X + 24f,
+            area.Position.Y + 54f,
+            Mathf.Max(160f, area.Size.X * 0.62f),
+            Mathf.Max(120f, area.Size.Y - 150f));
+        canvas.DrawRect(_curveGraph, RowBg);
+        canvas.DrawRect(_curveGraph, MutedColor, filled: false, width: 1f);
+
+        for (var i = 0; i <= 4; i++)
+        {
+            var fraction = i / 4f;
+            var x = _curveGraph.Position.X + fraction * _curveGraph.Size.X;
+            canvas.DrawLine(new Vector2(x, _curveGraph.Position.Y), new Vector2(x, _curveGraph.End.Y),
+                new Color(0.35f, 0.42f, 0.52f, 0.35f), 1f);
+            var multiplier = i * EngineCurve.MaxMultiplier / 4f;
+            var y = _curveGraph.End.Y - (float)(multiplier / EngineCurve.MaxMultiplier) * _curveGraph.Size.Y;
+            canvas.DrawLine(new Vector2(_curveGraph.Position.X, y), new Vector2(_curveGraph.End.X, y),
+                new Color(0.35f, 0.42f, 0.52f, 0.35f), 1f);
+            canvas.DrawString(font, new Vector2(_curveGraph.Position.X - 4f, y + 4f),
+                $"{multiplier:F1}x", HorizontalAlignment.Right, -1, 10, MutedColor);
+        }
+
+        var nominalY = CurveScreenPoint(new EngineCurvePoint(0, 1)).Y;
+        canvas.DrawLine(new Vector2(_curveGraph.Position.X, nominalY), new Vector2(_curveGraph.End.X, nominalY),
+            new Color(0.55f, 0.85f, 1f, 0.45f), 1f);
+
+        if (_testRun is not null)
+        {
+            var fraction = Mathf.Clamp(_testTimeS / Mathf.Max(0.01f, (float)_testRun.DurationS), 0f, 1f);
+            var x = _curveGraph.Position.X + fraction * _curveGraph.Size.X;
+            var marker = CurveScreenPoint(new EngineCurvePoint(fraction, EngineCurve.FactorAt(Design.ThrustCurve, fraction)));
+            canvas.DrawLine(new Vector2(x, _curveGraph.Position.Y), new Vector2(x, _curveGraph.End.Y),
+                new Color(0.98f, 0.72f, 0.35f, 0.6f), 1f);
+            canvas.DrawRect(new Rect2(marker - new Vector2(4f, 4f), new Vector2(8f, 8f)), GoodColor);
+            canvas.DrawString(font, new Vector2(Mathf.Min(x + 6f, _curveGraph.End.X - 58f), _curveGraph.Position.Y + 12f),
+                $"TEST {_testTimeS.ToString("F1", CultureInfo.InvariantCulture)}s",
+                HorizontalAlignment.Left, -1, 10, WarmColor);
+        }
+
+        var points = CurvePoints();
+        for (var i = 1; i < points.Count; i++)
+            canvas.DrawLine(CurveScreenPoint(points[i - 1]), CurveScreenPoint(points[i]), AccentColor, 2f);
+
+        for (var i = 0; i < points.Count; i++)
+        {
+            var point = CurveScreenPoint(points[i]);
+            var color = i == _curveSelected ? GoodColor : WarmColor;
+            canvas.DrawRect(new Rect2(point - new Vector2(5f, 5f), new Vector2(10f, 10f)), color);
+        }
+
+        var info = new Rect2(
+            _curveGraph.End.X + 18f,
+            _curveGraph.Position.Y,
+            Mathf.Max(180f, area.End.X - 24f - _curveGraph.End.X - 18f),
+            _curveGraph.Size.Y);
+        var metrics = EngineCurve.Metrics(points);
+        var lines = new[]
+        {
+            $"Preset      {_curvePreset}",
+            $"Points      {points.Count}",
+            $"Mean        {metrics.Mean:F3}x",
+            $"Swing       {metrics.Swing:F2}x",
+            $"Risk        {metrics.Severity:P0}",
+            $"Burn        {Performance.BurnTimeS:F1} s",
+            string.Empty,
+            "Drag points or click graph",
+            "# exact multiplier entry",
+            "↑↓ multiplier · ←→ time",
+            "+ add · - remove · R reset",
+        };
+        for (var i = 0; i < lines.Length; i++)
+        {
+            canvas.DrawString(font, new Vector2(info.Position.X, info.Position.Y + 12f + i * 17f), lines[i],
+                HorizontalAlignment.Left, -1, 11, i < 6 ? TextColor : MutedColor);
+        }
+
+        if (_curveEntry)
+        {
+            var entry = new Rect2(info.Position, new Vector2(info.Size.X, 30f));
+            canvas.DrawRect(entry, new Color(0.05f, 0.08f, 0.12f, 0.98f));
+            canvas.DrawRect(entry, WarmColor, filled: false, width: 1f);
+            canvas.DrawString(font, new Vector2(entry.Position.X + 8f, entry.Position.Y + 20f),
+                $"Multiplier {_curveEntryBuffer}  ·  Enter commit · Esc cancel",
+                HorizontalAlignment.Left, -1, 11, WarmColor);
+        }
+
+        var buttonY = area.End.Y - 40f;
+        var buttonGap = 8f;
+        var buttonWidth = Mathf.Max(80f, (area.Size.X - 48f - buttonGap * 3f) / 4f);
+        _curveAddRect = new Rect2(area.Position.X + 24f, buttonY, buttonWidth, 30f);
+        _curveRemoveRect = new Rect2(_curveAddRect.End.X + buttonGap, buttonY, buttonWidth, 30f);
+        _curveResetRect = new Rect2(_curveRemoveRect.End.X + buttonGap, buttonY, buttonWidth, 30f);
+        _curveDoneRect = new Rect2(_curveResetRect.End.X + buttonGap, buttonY, buttonWidth, 30f);
+        DrawButton(canvas, font, _curveAddRect, "Add (+)", mouse, AccentColor);
+        DrawButton(canvas, font, _curveRemoveRect, "Remove (-)", mouse, WarmColor);
+        DrawButton(canvas, font, _curveResetRect, "Reset curve (R)", mouse, ErrorColor);
+        DrawButton(canvas, font, _curveDoneRect, "Done (C)", mouse, GoodColor);
     }
 
     private void DrawCutaway(Node2D canvas, Font font, Rect2 area)

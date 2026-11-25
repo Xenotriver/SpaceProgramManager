@@ -182,6 +182,10 @@ jobs:
           run_smoke moon moon-hardware-test --hardware --hardware-test
           grep -q 'hardware test: outcome=' "$RUNNER_TEMP/spm-ci-moon-hardware-test.log"
 
+          # M6 C3 thrust curve editor: transient curve preset marker.
+          run_smoke moon moon-hardware-curve --hardware --hardware-curve=taper
+          grep -q 'hardware curve: preset=taper' "$RUNNER_TEMP/spm-ci-moon-hardware-curve.log"
+
           # Earth water, fluid overlay and barge/port coverage.
           run_smoke earth earth-globe-color --view=globe --overlay=color
           grep -q 'globe cell colours: imagery' "$RUNNER_TEMP/spm-ci-earth-globe-color.log"
