@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 complete (save v4, tech tree, rover logistics, missions, failures/repairs and docs/CI closure), Earth playable with real pinned geography, the 19-tile area window with mapped LMB/RMB navigation, a dedicated Move screen and shared isometric yaw, plus the M6 test-stand hardware designer, **235 C# tests + 22 pipeline tests + 41 headless Godot smokes passing**.
+Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 complete (save v4, tech tree, rover logistics, missions, failures/repairs and docs/CI closure), Earth playable with real pinned geography, the 19-tile area window with mapped LMB/RMB navigation, a dedicated Move screen and shared isometric yaw, plus the M6 test-stand hardware designer, **241 C# tests + 22 pipeline tests + 42 headless Godot smokes passing**.
 
 | Area | State |
 |---|---|
@@ -34,8 +34,8 @@ Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 c
 | Multi-body | **Done (M4, extended for Earth)** — Moon + Mars + Earth, body-keyed saves, cross-body refusal, system-map travel; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** — real Moon/Mars/Earth colour sidecars in globe, region and colony views; Earth CI uses a synthetic fixture; biome fallback |
 | Water presentation | **Done (Earth)** — presentation-only fluid sidecar with flat water fills and river strokes; biome byte remains authoritative |
-| Hardware designer | **Done (M6 C0/C1, D56/D57)** — deterministic liquid/SRM evaluator plus transient `H`/`--hardware` test-stand designer with altitude-based ambient pressure, clipped live cutaway and exact `#` entry; factories/TEST view parked |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 41 headless Godot smokes, 20 ms p95 frame budget |
+| Hardware designer | **Done (M6 C0/C1/C2, D56/D57/D58)** — deterministic liquid/SRM evaluator plus transient `H`/`--hardware` designer with altitude-based ambient pressure, clipped live cutaway, exact `#` entry and a deterministic `T` TEST run; factories remain parked |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 42 headless Godot smokes, 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
 mirrored in the working plan at `~/.opencode/plan/game_development_plan.md`.
@@ -104,7 +104,7 @@ mouse for the same actions.
 | `A` | Open the area view (the default drill-in from the globe) |
 | `R` | Open the fleet screen (garage/rover and port/barge) |
 | `V` | Open the Move screen (choose a ready unit, then click a destination region) |
-| `H` | Open the hardware designer (sliders/dropdowns, `#` exact entry, live cutaway) |
+| `H` | Open the hardware designer (sliders/dropdowns, `#` exact entry, live cutaway, `T` TEST run) |
 
 **Hardware designer**
 
@@ -116,7 +116,10 @@ solid motors use GALCIT 53, GALCIT 61-C or Ballistite with seven grain shapes.
 Test altitude runs from 0–100 km ASL and derives ambient pressure from a
 deterministic Earth-standard atmosphere. The result panel and clipped cutaway
 come from the same `Sim.Hardware` evaluation; combustion and exhaust stay inside
-the chamber/nozzle outline. Designs are transient and are not saved to the campaign.
+the chamber/nozzle outline. `T` or `Test (T)` runs a deterministic transient TEST:
+seeded reliability rolls produce nominal, anomaly or RUD outcomes and animate the
+failure inside the same clipped cutaway. Designs and test runs are transient and
+are not saved to the campaign.
 
 **Globe**
 
@@ -288,6 +291,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--missions` | Open the contracts and events screen after startup |
 | `--maintenance` | Open the failures and repairs screen after startup |
 | `--hardware` | Open the hardware designer and print its result line after startup |
+| `--hardware-test` | With `--hardware`, print the deterministic TEST outcome line |
 | `--hardware-preset=<pressure-fed\|turbopump\|solid>` | Designer preset for `--hardware` (default `pressure-fed`) |
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`) |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign |

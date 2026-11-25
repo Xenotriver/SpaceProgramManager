@@ -61,7 +61,7 @@ Projects: `SpaceProgramManager.slnx` → `Sim`, `Sim.Tests`, `Game`.
 | `Sim/Site` | `LocalGrid` (37-cell axial disk), `SiteScore`, `SiteFactors`, `SiteScorerConfig`, `RegionTileScoring` (sunlight, comms, terrain, resources, crater clearance, water exclusion by default) |
 | `Sim/Buildings` | `BuildingDef` (17 shared IDs plus Earth `offshore_pad`/`barge_port`), `BuildingCatalogue`, `BuildingRegistry`, `BuildingInstance` (`ParentHex` + `LocalCenter`), `BuildingStatus`, per-body biome restrictions, `buildOnWater` and local placement validation |
 | `Sim/Campaign` | `CampaignState`, `RegionState`, `SiteState`, `CampaignMeta`, `CampaignStore`, `CampaignSlotStore`, `SlotSummary`, `BakeFingerprint`, `RoverCatalogue` (Mk1 rover + barge), `TechCatalogue`, `ContractCatalogue`, `EventCatalogue`, `FailureCatalogue`, `CampaignMissions`, `CampaignMaintenance`, terrain-aware rover/barge purchase and dispatch, contract/event and damage/repair APIs |
-| `Sim/Hardware` | `EngineDesign`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`/`NozzleContour`, `StandardAtmosphere`, `EngineEvaluator` and result records; deterministic pressure-fed/turbopump/SRM parameter-to-outcome model (M6 C0/D57) |
+| `Sim/Hardware` | `EngineDesign`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`/`NozzleContour`, `StandardAtmosphere`, `EngineEvaluator`, `EngineTestRunner` and result records; deterministic pressure-fed/turbopump/SRM parameter-to-outcome model plus seeded test runs (M6 C0/C1/C2, D56–D58) |
 
 M5 gameplay definitions (tech, contracts, events, failure causes) are static
 catalogues in `Sim`; only generated or player-owned state — unlocks, contracts,
@@ -322,8 +322,9 @@ projected cell centre within a radius, not polygon containment.
   hardware designer screen. `HardwareDesigner.cs` is a transient, engine-facing
   view model: it holds one in-memory `EngineDesign`, calls `EngineEvaluator` on
   every change, draws the clipped cutaway/results and never touches campaign
-  state or disk. Test altitude feeds `StandardAtmosphere` before evaluation.
-  Further screen splitting remains deferred.
+  state or disk. Test altitude feeds `StandardAtmosphere` before evaluation;
+  `T` runs a seeded `EngineTestRunner` test whose RUD animation stays inside the
+  same cutaway and is never written to a save. Further screen splitting remains deferred.
 - CI covers build, C# and imagery tests, synthetic tile/imagery bakes and 41
   headless frame-gate smokes (including liquid and solid designer markers).
   Analyzers and automated screenshot regression are still absent.

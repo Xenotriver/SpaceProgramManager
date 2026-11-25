@@ -1487,6 +1487,44 @@ pushed.
 
 ---
 
+## D58 — Deterministic transient hardware TEST view
+
+**Date:** 2026-11-25 · **Status:** active
+
+**Decision.** M6 C2 adds `Sim.Hardware.EngineTestRunner`: a pure, seeded test run
+built from the normalized design, an attempt counter and the existing evaluator.
+The normalized design fields are hashed with invariant formatting, combined with
+the attempt, and fed to `Sim.Time.DeterministicRandom`; campaign RNG state is not
+read or advanced. Reliability, instability and stability flags produce nominal,
+anomaly or RUD outcomes, and the evaluator's burn curve is sampled into a time-
+ordered run. RUD truncates pressure and thrust from the deterministic event time;
+anomaly keeps reduced thrust. The designer exposes `T`/`Test (T)`, plays the run
+at 4×, shows progress, live chamber pressure/thrust/Isp, outcome and RUD time,
+and clips RUD flashes/cracks to the same chamber/nozzle interior as the existing
+cutaway. `--hardware-test` prints a stable `hardware test:` line for CI.
+
+**Why.** The player selected cleanup plus a TEST view so instability and RUD risk
+have visible consequences. Deriving the seed from design plus attempt keeps runs
+repeatable and explorable without persisting anything. Reusing
+`EngineEvaluator` keeps the test readouts and animation tied to the same
+parameter-to-outcome model as the designer, and preserves high-fidelity
+`EngineQuality.Accurate` evaluation.
+
+**Consequences.** Test runs are transient in-memory records: no `campaign.json`,
+`slot.json`, save schema, tile format or bake fingerprint changes. Existing
+`hardware designer:` markers stay unchanged; the new TEST marker is additive.
+Factories, delegated management, vehicle integration, engine families, TVC and
+the curve editor remain parked.
+
+**Evidence.** `EngineTestRunTests.cs` adds 6 tests for repeatability, attempt
+variation, nominal/anomaly/RUD outcomes, truncation and bounded samples; the
+hardware designer has 29 evaluator/test-run tests total. Full verification:
+clean build, 241/241 C#, 22/22 pipeline, 42/42 headless Godot smokes with
+unchanged liquid/solid markers and the new TEST marker (worst p95 `7.14 ms`),
+clean `git diff --check`. No files were pushed.
+
+---
+
 ## Open decisions
 
 Tracked in [`roadmap.md`](roadmap.md#open-questions): bake-change save migration,
@@ -1509,5 +1547,6 @@ high-zoom continuation. D54 settles the two-ring area window, mapped LMB/RMB
 navigation, direct site entry and the shared isometric yaw; D55 settles the
 separate Move screen. D56 settles the deterministic hardware parameter → outcome
 model and the transient test-stand designer; D57 replaces direct ambient pressure
-with altitude and contains the cutaway animation. Factories, the curve editor and
-the TEST view stay open.
+with altitude and contains the cutaway animation; D58 settles the deterministic
+transient TEST view. Factories, the curve editor, engine families, TVC and vehicle
+integration stay open.

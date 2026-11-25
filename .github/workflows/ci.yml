@@ -178,6 +178,10 @@ jobs:
           run_smoke moon moon-hardware-solid --hardware --hardware-preset=solid
           grep -q 'hardware designer: architecture=SolidMotor' "$RUNNER_TEMP/spm-ci-moon-hardware-solid.log"
 
+          # M6 C2 hardware TEST: deterministic transient run marker.
+          run_smoke moon moon-hardware-test --hardware --hardware-test
+          grep -q 'hardware test: outcome=' "$RUNNER_TEMP/spm-ci-moon-hardware-test.log"
+
           # Earth water, fluid overlay and barge/port coverage.
           run_smoke earth earth-globe-color --view=globe --overlay=color
           grep -q 'globe cell colours: imagery' "$RUNNER_TEMP/spm-ci-earth-globe-color.log"

@@ -335,6 +335,8 @@ public partial class Main : Node2D
         {
             _shell.OpenHardware(ArgumentValue("--hardware-preset"));
             GD.Print(_shell.HardwareStatusLine());
+            if (HasArgument("--hardware-test"))
+                GD.Print(_shell.HardwareTestStatusLine());
         }
 
         var shotPath = FindShotPath();

@@ -421,6 +421,9 @@ public partial class ShellOverlay : Node2D
     /// <summary>Stable CLI status line for the current designer design.</summary>
     public string HardwareStatusLine() => _designer.StatusLine();
 
+    /// <summary>Stable CLI status line for a deterministic hardware test run.</summary>
+    public string HardwareTestStatusLine() => _designer.TestStatusLine();
+
     /// <summary>Replaces the slot list, e.g. after a delete.</summary>
     public void SetSlots(IReadOnlyList<SlotSummary> slots, string? lastSlotId)
     {
@@ -1452,7 +1455,7 @@ public partial class ShellOverlay : Node2D
             case Screen.Hardware:
                 title = "HARDWARE DESIGNER · TEST STAND";
                 subtitle = "Pure deterministic model · transient design, nothing written to the campaign";
-                hint = "↑↓ select · ←/→ adjust · # exact entry · Enter edit/cycle · Esc back";
+                hint = "↑↓ select · ←/→ adjust · # exact entry · T test · Enter edit/cycle · Esc back";
                 fixedHeight = Mathf.Min(840f, size.Y - 20f);
                 break;
 

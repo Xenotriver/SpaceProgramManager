@@ -46,6 +46,7 @@ public sealed class HardwareDesigner
 
     private const float RowHeight = 27f;
     private const float RowGap = 4f;
+    private const float TestPlaybackRate = 4f;
 
     private static readonly Control[] Controls =
     {
@@ -212,6 +213,10 @@ public sealed class HardwareDesigner
     private string _editMessage = string.Empty;
     private Control? _dragging;
     private float _time;
+    private ulong _testAttempt;
+    private EngineTestRunResult? _testRun;
+    private float _testTimeS;
+    private bool _testPlaying;
 
     public EngineDesign Design { get; private set; } = EngineDesign.PressureFedDefault;
 
@@ -223,10 +228,20 @@ public sealed class HardwareDesigner
     /// <summary>Invoked after a design change so the owning shell redraws.</summary>
     public Action? RedrawRequested { get; set; }
 
-    /// <summary>Advances the cutaway animation; the shell owns its own tick.</summary>
+    /// <summary>Advances the cutaway animation and any running hardware test.</summary>
     public void Advance(float deltaSeconds)
     {
-        _time += Mathf.Clamp(deltaSeconds, 0f, 0.1f);
+        var delta = Mathf.Clamp(deltaSeconds, 0f, 0.1f);
+        _time += delta;
+        if (_testRun is null || !_testPlaying)
+            return;
+
+        _testTimeS += delta * TestPlaybackRate;
+        if (_testTimeS >= _testRun.DurationS)
+        {
+            _testTimeS = (float)_testRun.DurationS;
+            _testPlaying = false;
+        }
     }
 
     /// <summary>Applies a CLI preset without touching any save or preference.</summary>
@@ -249,6 +264,18 @@ public sealed class HardwareDesigner
         $"hardware designer: architecture={Design.Architecture} propellant={Performance.PropellantLabel} " +
         $"thrust={Performance.ThrustN:F0}N isp={Performance.SpecificImpulseS:F1}s " +
         $"burn={Performance.BurnTimeS:F1}s reliability={Performance.Reliability:P1}");
+
+    /// <summary>Stable, culture-invariant CLI line for a deterministic test run.</summary>
+    public string TestStatusLine()
+    {
+        var run = _testRun ?? EngineTestRunner.Create(Design);
+        var eventText = run.Outcome == EngineTestOutcome.Nominal
+            ? "none"
+            : $"{run.EventTimeS.ToString("F1", CultureInfo.InvariantCulture)}s";
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"hardware test: outcome={run.Outcome} seed={run.Seed} event={eventText}");
+    }
 
     public void Draw(Node2D canvas, Font font, Rect2 panel, Vector2 mouse)
     {
@@ -274,12 +301,16 @@ public sealed class HardwareDesigner
         }
 
         var buttonsY = controlsArea.Position.Y + Controls.Count(control => control.Visible(Design)) * (RowHeight + RowGap) + 6f;
-        var buttonWidth = (controlsArea.Size.X - 8f) * 0.5f;
+        var buttonGap = 8f;
+        var buttonWidth = (controlsArea.Size.X - buttonGap * 2f) / 3f;
         var resetRect = new Rect2(controlsArea.Position.X, buttonsY, buttonWidth, 30f);
-        var backRect = new Rect2(controlsArea.Position.X + buttonWidth + 8f, buttonsY, buttonWidth, 30f);
+        var testRect = new Rect2(controlsArea.Position.X + buttonWidth + buttonGap, buttonsY, buttonWidth, 30f);
+        var backRect = new Rect2(controlsArea.Position.X + (buttonWidth + buttonGap) * 2f, buttonsY, buttonWidth, 30f);
         DrawButton(canvas, font, resetRect, "Reset preset", mouse, AccentColor);
+        DrawButton(canvas, font, testRect, "Test (T)", mouse, GoodColor);
         DrawButton(canvas, font, backRect, "Back (Esc)", mouse, WarmColor);
         _resetRect = resetRect;
+        _testRect = testRect;
         _backRect = backRect;
 
         var cutawayArea = new Rect2(rightX, controlsArea.Position.Y, rightWidth, Mathf.Clamp(panel.Size.Y * 0.36f, 180f, 260f));
@@ -326,6 +357,12 @@ public sealed class HardwareDesigner
                 RedrawRequested?.Invoke();
             }
 
+            return true;
+        }
+
+        if (key.Keycode == Key.T)
+        {
+            StartTest();
             return true;
         }
 
@@ -396,6 +433,12 @@ public sealed class HardwareDesigner
             return true;
         }
 
+        if (_testRect.HasPoint(position))
+        {
+            StartTest();
+            return true;
+        }
+
         var controls = VisibleControls();
         for (var i = 0; i < _controlRects.Count && i < controls.Count; i++)
         {
@@ -442,6 +485,7 @@ public sealed class HardwareDesigner
     public void ReleaseDrag() => _dragging = null;
 
     private Rect2 _resetRect;
+    private Rect2 _testRect;
     private Rect2 _backRect;
     private Rect2 _editCommitRect;
     private Rect2 _editCancelRect;
@@ -516,8 +560,34 @@ public sealed class HardwareDesigner
     {
         Design = Design.Normalized();
         Performance = EngineEvaluator.Evaluate(Design);
+        _testRun = null;
+        _testTimeS = 0;
+        _testPlaying = false;
         _selected = Math.Clamp(_selected, 0, Math.Max(0, VisibleControls().Count - 1));
         RedrawRequested?.Invoke();
+    }
+
+    private void StartTest()
+    {
+        _testAttempt++;
+        _testRun = EngineTestRunner.Create(Design, _testAttempt);
+        _testTimeS = 0;
+        _testPlaying = true;
+        RedrawRequested?.Invoke();
+    }
+
+    private static EngineTestSample? SampleAt(EngineTestRunResult? run, float timeS)
+    {
+        if (run is null || run.Samples.Count == 0)
+            return null;
+
+        foreach (var sample in run.Samples)
+        {
+            if (timeS <= sample.TimeS)
+                return sample;
+        }
+
+        return run.Samples[^1];
     }
 
     private void Adjust(int index, int direction)
@@ -685,6 +755,14 @@ public sealed class HardwareDesigner
 
         var contour = Performance.Contour;
         var instability = (float)Performance.Instability;
+        var testSample = SampleAt(_testRun, _testTimeS);
+        var rud = _testRun?.Outcome == EngineTestOutcome.Rud && testSample?.Disturbed == true;
+        var anomaly = _testRun?.Outcome == EngineTestOutcome.Anomaly && testSample?.Disturbed == true;
+        var flowFraction = _testRun is null
+            ? 1f
+            : Mathf.Clamp((float)(testSample?.ThrustN ?? 0) / Mathf.Max(1f, (float)Performance.ThrustN), 0f, 1f);
+        var flowAlpha = rud ? 0f : Mathf.Max(0.15f, flowFraction);
+        var shake = rud ? 2.5f : anomaly ? 1.4f : 1f;
         var centerY = area.Position.Y + area.Size.Y * 0.44f;
         var startX = area.Position.X + 18f;
         var throatX = startX + area.Size.X * 0.32f;
@@ -735,7 +813,11 @@ public sealed class HardwareDesigner
         }
 
         var pulse = 0.5f + 0.5f * Mathf.Sin(_time * (4f + instability * 24f));
-        var chamberGlow = new Color(1f, 0.62f, 0.24f, 0.10f + 0.18f * pulse * (0.3f + instability));
+        var chamberGlow = rud
+            ? new Color(1f, 0.24f, 0.18f, 0.16f + 0.14f * pulse)
+            : anomaly
+                ? new Color(1f, 0.52f, 0.22f, 0.12f + 0.18f * pulse)
+                : new Color(1f, 0.62f, 0.24f, 0.10f + 0.18f * pulse * (0.3f + instability));
         var chamberTop = new[]
         {
             new Vector2(startX + 2f, centerY - chamberRadius + 3f),
@@ -753,8 +835,8 @@ public sealed class HardwareDesigner
             var x2 = Mathf.Min(throatX, x + 10f + phase * 10f);
             var radius1 = InteriorRadius(x);
             var radius2 = InteriorRadius(x2);
-            var wobble = Mathf.Sin(_time * (8f + i) + i * 1.3f) * instability * Mathf.Min(5f, radius1 * 0.25f);
-            var streakColor = new Color(1f, 0.74f, 0.36f, 0.16f + 0.20f * phase);
+            var wobble = Mathf.Sin(_time * (8f + i) + i * 1.3f) * instability * shake * Mathf.Min(5f, radius1 * 0.25f);
+            var streakColor = new Color(1f, 0.74f, 0.36f, (0.16f + 0.20f * phase) * flowAlpha);
             canvas.DrawLine(
                 new Vector2(x, ClampInside(centerY - radius1 * 0.55f + wobble, centerY, radius1, 2f)),
                 new Vector2(x2, ClampInside(centerY - radius2 * 0.55f + wobble * 1.1f, centerY, radius2, 2f)),
@@ -765,6 +847,24 @@ public sealed class HardwareDesigner
                 new Vector2(x2, ClampInside(centerY + radius2 * 0.55f - wobble * 1.1f, centerY, radius2, 2f)),
                 streakColor,
                 2f);
+        }
+
+        if (rud)
+        {
+            var crackColor = new Color(1f, 0.32f, 0.18f, 0.20f + 0.35f * pulse);
+            for (var i = 0; i < 5; i++)
+            {
+                var phase = (i + 0.5f) / 5f;
+                var x = Mathf.Lerp(startX + 10f, throatX - 6f, phase);
+                var radius = InteriorRadius(x);
+                var y1 = ClampInside(
+                    centerY - radius * 0.28f + Mathf.Sin(_time * 18f + i) * radius * 0.18f,
+                    centerY, radius, 3f);
+                var y2 = ClampInside(
+                    centerY + radius * 0.34f - Mathf.Sin(_time * 21f + i) * radius * 0.20f,
+                    centerY, radius, 3f);
+                canvas.DrawLine(new Vector2(x, y1), new Vector2(x + 9f, y2), crackColor, 2f);
+            }
         }
 
         var innerTop = new List<Vector2> { new(throatX, centerY - throatRadius * 0.86f) };
@@ -778,7 +878,7 @@ public sealed class HardwareDesigner
         var innerPolygon = innerTop.Concat(innerTop.AsEnumerable().Reverse().Select(point =>
             new Vector2(point.X, centerY * 2f - point.Y))).ToArray();
         canvas.DrawColoredPolygon(innerPolygon,
-            new Color(0.28f, 0.72f, 1f, 0.07f + 0.10f * pulse * (0.3f + instability)));
+            new Color(0.28f, 0.72f, 1f, (0.07f + 0.10f * pulse * (0.3f + instability)) * flowAlpha));
 
         for (var i = 0; i < 18; i++)
         {
@@ -787,8 +887,8 @@ public sealed class HardwareDesigner
             var x2 = Mathf.Min(nozzleEndX, x + 10f + phase * 14f);
             var radius1 = InteriorRadius(x);
             var radius2 = InteriorRadius(x2);
-            var wobble = Mathf.Sin(_time * (11f + i) + i * 1.7f) * instability * Mathf.Min(4f, radius1 * 0.22f);
-            var streakColor = new Color(0.38f, 0.82f, 1f, 0.18f + 0.18f * phase);
+            var wobble = Mathf.Sin(_time * (11f + i) + i * 1.7f) * instability * shake * Mathf.Min(4f, radius1 * 0.22f);
+            var streakColor = new Color(0.38f, 0.82f, 1f, (0.18f + 0.18f * phase) * flowAlpha);
             canvas.DrawLine(
                 new Vector2(x, ClampInside(centerY - radius1 * 0.68f + wobble, centerY, radius1, 2f)),
                 new Vector2(x2, ClampInside(centerY - radius2 * 0.68f + wobble * 1.1f, centerY, radius2, 2f)),
@@ -806,9 +906,9 @@ public sealed class HardwareDesigner
             var phase = (_time * (0.30f + instability * 0.25f) + i / 14f) % 1f;
             var x = Mathf.Lerp(nozzleEndX, area.End.X + 30f, phase);
             var radius = exitRadius + (x - nozzleEndX) * 0.20f;
-            var wobble = Mathf.Sin(_time * (10f + i) + i * 1.7f) * instability * 6f * phase;
+            var wobble = Mathf.Sin(_time * (10f + i) + i * 1.7f) * instability * shake * 6f * phase;
             var segment = 9f + phase * 12f;
-            var plumeColor = new Color(0.35f, 0.78f, 1f, 0.55f * (1f - phase * 0.6f));
+            var plumeColor = new Color(0.35f, 0.78f, 1f, 0.55f * (1f - phase * 0.6f) * flowAlpha);
             canvas.DrawLine(
                 new Vector2(x, centerY - radius * 0.86f + wobble),
                 new Vector2(x + segment, centerY - radius * 0.88f + wobble * 1.2f),
@@ -832,8 +932,12 @@ public sealed class HardwareDesigner
             : $"instability {Performance.Instability:P0} · nominal";
         canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.End.Y - 12f), stabilityText,
             HorizontalAlignment.Left, -1, 12, Performance.RudRisk ? ErrorColor : GoodColor);
+        var testText = _testRun is null
+            ? "TEST ready · T to run"
+            : $"TEST {_testTimeS:F1}/{_testRun.DurationS:F1}s · {_testRun.Outcome}";
         canvas.DrawString(font, new Vector2(area.End.X - 12f, area.End.Y - 12f),
-            "RUD animation reserved for TEST view", HorizontalAlignment.Right, -1, 10, MutedColor);
+            testText, HorizontalAlignment.Right, -1, 10,
+            _testRun?.Outcome == EngineTestOutcome.Rud ? ErrorColor : GoodColor);
     }
 
     private static float RadiusAtAxial(
@@ -872,12 +976,33 @@ public sealed class HardwareDesigner
         canvas.DrawRect(area, MutedColor, filled: false, width: 1f);
         canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.Position.Y + 18f),
             $"RESULTS · {Performance.PropellantFidelity}", HorizontalAlignment.Left, -1, 12, AccentColor);
+        var testSummary = _testRun is null
+            ? "TEST idle · T to run"
+            : $"TEST {_testTimeS:F1}/{_testRun.DurationS:F1}s · {_testRun.Outcome}";
+        canvas.DrawString(font, new Vector2(area.End.X - 12f, area.Position.Y + 18f), testSummary,
+            HorizontalAlignment.Right, -1, 11,
+            _testRun?.Outcome == EngineTestOutcome.Rud ? ErrorColor : GoodColor);
 
+        var progress = _testRun is null
+            ? 0f
+            : Mathf.Clamp(_testTimeS / Mathf.Max(0.01f, (float)_testRun.DurationS), 0f, 1f);
+        var bar = new Rect2(area.Position.X + 12f, area.Position.Y + 30f, area.Size.X - 24f, 4f);
+        canvas.DrawRect(bar, RowBg);
+        canvas.DrawRect(new Rect2(bar.Position, new Vector2(bar.Size.X * progress, bar.Size.Y)),
+            _testRun?.Outcome == EngineTestOutcome.Rud ? ErrorColor : AccentColor);
+
+        var live = SampleAt(_testRun, _testTimeS);
+        var liveThrust = live?.ThrustN ?? Performance.ThrustN;
+        var liveIsp = live?.SpecificImpulseS ?? Performance.SpecificImpulseS;
+        var livePressure = live?.ChamberPressureBar ?? Performance.ChamberPressureBar;
+        var rudTime = _testRun?.Outcome == EngineTestOutcome.Rud
+            ? $"{_testRun.EventTimeS:F1} s"
+            : "none";
         var lines = new[]
         {
-            $"Thrust        {Performance.ThrustN / 1000f:N2} kN",
+            $"Thrust        {liveThrust / 1000f:N2} kN",
             $"Vacuum        {Performance.VacuumThrustN / 1000f:N2} kN",
-            $"Isp           {Performance.SpecificImpulseS:F1} s",
+            $"Isp           {liveIsp:F1} s",
             $"Vac Isp       {Performance.VacuumSpecificImpulseS:F1} s",
             $"Burn          {Performance.BurnTimeS:F1} s",
             $"Mass flow     {Performance.MassFlowKgS:F2} kg/s",
@@ -888,14 +1013,16 @@ public sealed class HardwareDesigner
         var ambientBar = StandardAtmosphere.PressureBarAtAltitudeKm(Design.TestAltitudeKm);
         var rightLines = new[]
         {
-            $"Pc            {Performance.ChamberPressureBar:F1} bar",
+            $"Pc            {livePressure:F1} bar",
             $"L*            {Performance.CharacteristicLengthM:F2} m",
             $"Expansion     {Performance.ExpansionRatio:F1} : 1",
             $"Exit P        {Performance.ExitPressureBar:F2} bar",
             $"Dry mass      {Performance.DryMassKg:F0} kg",
             $"Cost          {Performance.CostCredits:N0} cr",
             $"Complexity    {Performance.ComplexityIndex:P0}",
-            $"Development   {Performance.DevelopmentMonths:F1} mo",
+            _testRun is null
+                ? $"Development   {Performance.DevelopmentMonths:F1} mo"
+                : $"RUD time      {rudTime}",
             $"Ambient       {ambientBar:F3} bar",
         };
 
