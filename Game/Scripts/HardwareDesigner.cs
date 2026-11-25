@@ -1,0 +1,874 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Godot;
+using Sim.Hardware;
+
+/// <summary>
+/// Transient, in-memory hardware designer. It owns no campaign state and writes
+/// nothing to disk: the engine model is deterministic, so every control change
+/// simply re-evaluates the current <see cref="EngineDesign"/>.
+/// </summary>
+public sealed class HardwareDesigner
+{
+    private enum ControlKind
+    {
+        Choice,
+        Slider,
+    }
+
+    private sealed record Control(
+        string Key,
+        string Label,
+        string Unit,
+        ControlKind Kind,
+        double Min,
+        double Max,
+        double Step,
+        Func<EngineDesign, bool> Visible,
+        Func<EngineDesign, string> Display,
+        Func<EngineDesign, double> Value,
+        Func<EngineDesign, double, EngineDesign>? WithValue,
+        Func<EngineDesign, int, EngineDesign>? Cycle);
+
+    private sealed record ControlRect(Control Definition, Rect2 Row, Rect2 Value, Rect2 Hash);
+
+    private static readonly Color PanelBg = new(0.035f, 0.045f, 0.065f, 0.96f);
+    private static readonly Color RowBg = new(0.10f, 0.12f, 0.16f, 0.92f);
+    private static readonly Color HoverBg = new(0.17f, 0.22f, 0.29f, 0.95f);
+    private static readonly Color TextColor = new(0.96f, 0.97f, 0.99f);
+    private static readonly Color MutedColor = new(0.66f, 0.71f, 0.78f);
+    private static readonly Color AccentColor = new(0.55f, 0.85f, 1f);
+    private static readonly Color WarmColor = new(0.98f, 0.72f, 0.35f);
+    private static readonly Color ErrorColor = new(0.96f, 0.45f, 0.42f);
+    private static readonly Color GoodColor = new(0.35f, 1f, 0.62f);
+
+    private const float RowHeight = 27f;
+    private const float RowGap = 4f;
+
+    private static readonly Control[] Controls =
+    {
+        new(
+            "architecture", "Architecture", "", ControlKind.Choice, 0, 0, 0,
+            _ => true,
+            d => d.Architecture == EngineArchitecture.TurbopumpOpenExhaust ? "Turbopump / open" : d.Architecture.ToString(),
+            _ => 0,
+            null,
+            CycleArchitecture),
+        new(
+            "propellant", "Propellant", "", ControlKind.Choice, 0, 0, 0,
+            _ => true,
+            d => d.Architecture == EngineArchitecture.SolidMotor
+                ? HardwareCatalogue.GetSolid(d.PropellantId).Label
+                : HardwareCatalogue.GetLiquid(d.PropellantId).Label,
+            _ => 0,
+            null,
+            CyclePropellant),
+        new(
+            "chamber-mode", "Chamber sizing", "", ControlKind.Choice, 0, 0, 0,
+            d => d.Architecture != EngineArchitecture.SolidMotor,
+            d => d.ChamberMode == ChamberSizingMode.Dimensions ? "Dimensions" : "Target L*",
+            _ => 0,
+            null,
+            (d, dir) => d with
+            {
+                ChamberMode = Step(Enum.GetValues<ChamberSizingMode>(), d.ChamberMode, dir),
+            }),
+        new(
+            "chamber-diameter", "Chamber Ø", "mm", ControlKind.Slider, 40, 600, 5,
+            d => d.Architecture != EngineArchitecture.SolidMotor && d.ChamberMode == ChamberSizingMode.Dimensions,
+            d => Format(d.ChamberDiameterMm, "mm"),
+            d => d.ChamberDiameterMm,
+            (d, v) => d with { ChamberDiameterMm = v },
+            null),
+        new(
+            "chamber-length", "Chamber length", "mm", ControlKind.Slider, 60, 2000, 10,
+            d => d.Architecture != EngineArchitecture.SolidMotor && d.ChamberMode == ChamberSizingMode.Dimensions,
+            d => Format(d.ChamberLengthMm, "mm"),
+            d => d.ChamberLengthMm,
+            (d, v) => d with { ChamberLengthMm = v },
+            null),
+        new(
+            "target-lstar", "Target L*", "m", ControlKind.Slider, 0.1, 5, 0.05,
+            d => d.Architecture != EngineArchitecture.SolidMotor && d.ChamberMode == ChamberSizingMode.TargetLStar,
+            d => Format(d.TargetLStarM, "m"),
+            d => d.TargetLStarM,
+            (d, v) => d with { TargetLStarM = v },
+            null),
+        new(
+            "chamber-pressure", "Chamber pressure", "bar", ControlKind.Slider, 1, 80, 1,
+            d => d.Architecture != EngineArchitecture.SolidMotor,
+            d => Format(d.ChamberPressureBar, "bar"),
+            d => d.ChamberPressureBar,
+            (d, v) => d with { ChamberPressureBar = v },
+            null),
+        new(
+            "injector-drop", "Injector ΔP", "bar", ControlKind.Slider, 0.1, 20, 0.1,
+            d => d.Architecture != EngineArchitecture.SolidMotor,
+            d => Format(d.InjectorPressureDropBar, "bar"),
+            d => d.InjectorPressureDropBar,
+            (d, v) => d with { InjectorPressureDropBar = v },
+            null),
+        new(
+            "pump-margin", "Pump margin", "%", ControlKind.Slider, 0, 100, 1,
+            d => d.Architecture == EngineArchitecture.TurbopumpOpenExhaust,
+            d => Format(d.PumpMarginPercent, "%"),
+            d => d.PumpMarginPercent,
+            (d, v) => d with { PumpMarginPercent = v },
+            null),
+        new(
+            "ambient", "Test stand ambient", "bar", ControlKind.Slider, 0, 1.5, 0.01,
+            _ => true,
+            d => Format(d.AmbientPressureBar, "bar"),
+            d => d.AmbientPressureBar,
+            (d, v) => d with { AmbientPressureBar = v },
+            null),
+        new(
+            "throat", "Throat Ø", "mm", ControlKind.Slider, 5, 300, 1,
+            _ => true,
+            d => Format(d.ThroatDiameterMm, "mm"),
+            d => d.ThroatDiameterMm,
+            (d, v) => d with { ThroatDiameterMm = v },
+            null),
+        new(
+            "nozzle-type", "Nozzle", "", ControlKind.Choice, 0, 0, 0,
+            _ => true,
+            d => d.Nozzle == NozzleType.Bell ? "Bell" : "Cone",
+            _ => 0,
+            null,
+            (d, dir) => d with { Nozzle = Step(Enum.GetValues<NozzleType>(), d.Nozzle, dir) }),
+        new(
+            "nozzle-length", "Nozzle length", "mm", ControlKind.Slider, 20, 2000, 10,
+            _ => true,
+            d => Format(d.NozzleLengthMm, "mm"),
+            d => d.NozzleLengthMm,
+            (d, v) => d with { NozzleLengthMm = v },
+            null),
+        new(
+            "exit-diameter", "Exit Ø", "mm", ControlKind.Slider, 20, 2000, 10,
+            _ => true,
+            d => Format(d.ExitDiameterMm, "mm"),
+            d => d.ExitDiameterMm,
+            (d, v) => d with { ExitDiameterMm = v },
+            null),
+        new(
+            "test-mass", "Test propellant", "kg", ControlKind.Slider, 1, 1000, 10,
+            d => d.Architecture != EngineArchitecture.SolidMotor,
+            d => Format(d.TestPropellantMassKg, "kg"),
+            d => d.TestPropellantMassKg,
+            (d, v) => d with { TestPropellantMassKg = v },
+            null),
+        new(
+            "grain", "Grain", "", ControlKind.Choice, 0, 0, 0,
+            d => d.Architecture == EngineArchitecture.SolidMotor,
+            d => BurnAreaCatalogue.Label(d.Grain),
+            _ => 0,
+            null,
+            (d, dir) => d with { Grain = Step(BurnAreaCatalogue.All, d.Grain, dir) }),
+        new(
+            "grain-outer", "Grain Ø", "mm", ControlKind.Slider, 50, 1200, 10,
+            d => d.Architecture == EngineArchitecture.SolidMotor,
+            d => Format(d.GrainOuterDiameterMm, "mm"),
+            d => d.GrainOuterDiameterMm,
+            (d, v) => d with { GrainOuterDiameterMm = v },
+            null),
+        new(
+            "grain-length", "Grain length", "mm", ControlKind.Slider, 100, 4000, 50,
+            d => d.Architecture == EngineArchitecture.SolidMotor,
+            d => Format(d.GrainLengthMm, "mm"),
+            d => d.GrainLengthMm,
+            (d, v) => d with { GrainLengthMm = v },
+            null),
+        new(
+            "grain-web", "Web", "mm", ControlKind.Slider, 5, 500, 1,
+            d => d.Architecture == EngineArchitecture.SolidMotor,
+            d => Format(d.GrainWebMm, "mm"),
+            d => d.GrainWebMm,
+            (d, v) => d with { GrainWebMm = v },
+            null),
+        new(
+            "development", "Development pace", "", ControlKind.Slider, 0, 1, 0.05,
+            _ => true,
+            d => $"{d.DevelopmentPace:P0}",
+            d => d.DevelopmentPace,
+            (d, v) => d with { DevelopmentPace = v },
+            null),
+        new(
+            "quality", "Model passes", "", ControlKind.Choice, 0, 0, 0,
+            _ => true,
+            d => d.Quality == EngineQuality.Accurate ? "Accurate (default)" : "Interactive",
+            _ => 0,
+            null,
+            (d, dir) => d with { Quality = Step(Enum.GetValues<EngineQuality>(), d.Quality, dir) }),
+    };
+
+    private readonly List<ControlRect> _controlRects = new();
+
+    private string _preset = "pressure-fed";
+    private int _selected;
+    private Control? _editing;
+    private string _editBuffer = string.Empty;
+    private string _editMessage = string.Empty;
+    private Control? _dragging;
+    private float _time;
+
+    public EngineDesign Design { get; private set; } = EngineDesign.PressureFedDefault;
+
+    public EnginePerformance Performance { get; private set; } = EngineEvaluator.Evaluate(EngineDesign.PressureFedDefault);
+
+    /// <summary>Invoked when the player presses the on-screen Back button.</summary>
+    public Action? CloseRequested { get; set; }
+
+    /// <summary>Invoked after a design change so the owning shell redraws.</summary>
+    public Action? RedrawRequested { get; set; }
+
+    /// <summary>Advances the cutaway animation; the shell owns its own tick.</summary>
+    public void Advance(float deltaSeconds)
+    {
+        _time += Mathf.Clamp(deltaSeconds, 0f, 0.1f);
+    }
+
+    /// <summary>Applies a CLI preset without touching any save or preference.</summary>
+    public void SetPreset(string? preset)
+    {
+        _preset = NormalizePreset(preset);
+        Design = _preset switch
+        {
+            "solid" => EngineDesign.SolidDefault,
+            "turbopump" => EngineDesign.TurbopumpDefault,
+            _ => EngineDesign.PressureFedDefault,
+        };
+        _editing = null;
+        Refresh();
+    }
+
+    /// <summary>Stable, culture-invariant line used by CLI smokes and CI.</summary>
+    public string StatusLine() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"hardware designer: architecture={Design.Architecture} propellant={Performance.PropellantLabel} " +
+        $"thrust={Performance.ThrustN:F0}N isp={Performance.SpecificImpulseS:F1}s " +
+        $"burn={Performance.BurnTimeS:F1}s reliability={Performance.Reliability:P1}");
+
+    public void Draw(Node2D canvas, Font font, Rect2 panel, Vector2 mouse)
+    {
+        canvas.DrawRect(panel, PanelBg);
+        var leftWidth = Mathf.Clamp(panel.Size.X * 0.50f, 320f, 610f);
+        var controlsArea = new Rect2(panel.Position.X + 20f, panel.Position.Y + 88f, leftWidth, panel.Size.Y - 140f);
+        var rightX = controlsArea.End.X + 18f;
+        var rightWidth = Mathf.Max(220f, panel.End.X - 20f - rightX);
+
+        _controlRects.Clear();
+        var y = controlsArea.Position.Y;
+        foreach (var control in Controls)
+        {
+            if (!control.Visible(Design))
+                continue;
+
+            var row = new Rect2(controlsArea.Position.X, y, controlsArea.Size.X, RowHeight);
+            var value = new Rect2(row.End.X - 194f, row.Position.Y + 4f, 132f, RowHeight - 8f);
+            var hash = new Rect2(row.End.X - 50f, row.Position.Y + 4f, 28f, RowHeight - 8f);
+            _controlRects.Add(new ControlRect(control, row, value, hash));
+            DrawControl(canvas, font, control, row, value, hash, mouse);
+            y += RowHeight + RowGap;
+        }
+
+        var buttonsY = controlsArea.Position.Y + Controls.Count(control => control.Visible(Design)) * (RowHeight + RowGap) + 6f;
+        var buttonWidth = (controlsArea.Size.X - 8f) * 0.5f;
+        var resetRect = new Rect2(controlsArea.Position.X, buttonsY, buttonWidth, 30f);
+        var backRect = new Rect2(controlsArea.Position.X + buttonWidth + 8f, buttonsY, buttonWidth, 30f);
+        DrawButton(canvas, font, resetRect, "Reset preset", mouse, AccentColor);
+        DrawButton(canvas, font, backRect, "Back (Esc)", mouse, WarmColor);
+        _resetRect = resetRect;
+        _backRect = backRect;
+
+        var cutawayArea = new Rect2(rightX, controlsArea.Position.Y, rightWidth, Mathf.Clamp(panel.Size.Y * 0.36f, 180f, 260f));
+        DrawCutaway(canvas, font, cutawayArea);
+
+        var resultsArea = new Rect2(
+            rightX,
+            cutawayArea.End.Y + 10f,
+            rightWidth,
+            Mathf.Max(90f, panel.End.Y - 44f - cutawayArea.End.Y - 10f));
+        DrawResults(canvas, font, resultsArea);
+
+        if (_editing is not null)
+            DrawEditOverlay(canvas, font, panel);
+    }
+
+    public bool HandleKey(InputEventKey key)
+    {
+        if (_editing is not null)
+        {
+            switch (key.Keycode)
+            {
+                case Key.Escape:
+                    CancelEdit();
+                    return true;
+
+                case Key.Enter or Key.KpEnter:
+                    CommitEdit();
+                    return true;
+
+                case Key.Backspace:
+                    if (_editBuffer.Length > 0)
+                        _editBuffer = _editBuffer[..^1];
+                    _editMessage = string.Empty;
+                    RedrawRequested?.Invoke();
+                    return true;
+            }
+
+            var unicode = key.Unicode;
+            if (!key.CtrlPressed && unicode > 0 && (char.IsDigit((char)unicode) || unicode is '-' or '+' or '.'))
+            {
+                _editBuffer += (char)unicode;
+                _editMessage = string.Empty;
+                RedrawRequested?.Invoke();
+            }
+
+            return true;
+        }
+
+        var controls = VisibleControls();
+        if (controls.Count == 0)
+            return false;
+
+        _selected = Math.Clamp(_selected, 0, controls.Count - 1);
+
+        switch (key.Keycode)
+        {
+            case Key.Up or Key.W:
+                _selected = (_selected - 1 + controls.Count) % controls.Count;
+                RedrawRequested?.Invoke();
+                return true;
+
+            case Key.Down or Key.S:
+                _selected = (_selected + 1) % controls.Count;
+                RedrawRequested?.Invoke();
+                return true;
+
+            case Key.Left or Key.A:
+                Adjust(_selected, -1);
+                return true;
+
+            case Key.Right or Key.D:
+                Adjust(_selected, 1);
+                return true;
+
+            case Key.Enter or Key.KpEnter or Key.Space:
+                var control = controls[_selected];
+                if (control.Kind == ControlKind.Slider)
+                    BeginEdit(control);
+                else
+                    Cycle(control, 1);
+                return true;
+        }
+
+        if (key.Unicode == '#')
+        {
+            BeginEdit(controls[_selected]);
+            return true;
+        }
+
+        return false;
+    }
+
+    public bool HandleClick(Vector2 position, Rect2 panel)
+    {
+        if (_editing is not null)
+        {
+            if (_editCommitRect.HasPoint(position))
+                CommitEdit();
+            else if (_editCancelRect.HasPoint(position))
+                CancelEdit();
+            return true;
+        }
+
+        if (_backRect.HasPoint(position))
+        {
+            CloseRequested?.Invoke();
+            return true;
+        }
+
+        if (_resetRect.HasPoint(position))
+        {
+            SetPreset(_preset);
+            return true;
+        }
+
+        var controls = VisibleControls();
+        for (var i = 0; i < _controlRects.Count && i < controls.Count; i++)
+        {
+            var rect = _controlRects[i];
+            if (!rect.Row.HasPoint(position))
+                continue;
+
+            _selected = i;
+            if (rect.Definition.Kind == ControlKind.Slider && rect.Hash.HasPoint(position))
+            {
+                BeginEdit(rect.Definition);
+                return true;
+            }
+
+            if (rect.Definition.Kind == ControlKind.Choice)
+            {
+                Cycle(rect.Definition, position.X < Center(rect.Row).X ? -1 : 1);
+            }
+            else if (rect.Value.HasPoint(position))
+            {
+                ApplyFraction(rect.Definition, (position.X - rect.Value.Position.X) / rect.Value.Size.X);
+                _dragging = rect.Definition;
+            }
+
+            RedrawRequested?.Invoke();
+            return true;
+        }
+
+        return false;
+    }
+
+    public void HandleMotion(Vector2 position)
+    {
+        if (_dragging is null)
+            return;
+
+        var rect = _controlRects.FirstOrDefault(candidate => ReferenceEquals(candidate.Definition, _dragging));
+        if (rect is null)
+            return;
+
+        ApplyFraction(rect.Definition, (position.X - rect.Value.Position.X) / rect.Value.Size.X);
+    }
+
+    public void ReleaseDrag() => _dragging = null;
+
+    private Rect2 _resetRect;
+    private Rect2 _backRect;
+    private Rect2 _editCommitRect;
+    private Rect2 _editCancelRect;
+
+    private List<Control> VisibleControls() => Controls.Where(control => control.Visible(Design)).ToList();
+
+    private static string NormalizePreset(string? preset) => (preset ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "solid" or "solid-motor" or "srm" => "solid",
+        "turbopump" or "pump" or "turbopump-open-exhaust" => "turbopump",
+        _ => "pressure-fed",
+    };
+
+    private static string Format(double value, string unit) =>
+        $"{value.ToString("0.####", CultureInfo.InvariantCulture)} {unit}";
+
+    private static T Step<T>(IReadOnlyList<T> values, T current, int direction)
+    {
+        var index = 0;
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (EqualityComparer<T>.Default.Equals(values[i], current))
+            {
+                index = i;
+                break;
+            }
+        }
+
+        return values[(index + direction + values.Count) % values.Count];
+    }
+
+    private static EngineDesign CycleArchitecture(EngineDesign design, int direction)
+    {
+        var next = Step(Enum.GetValues<EngineArchitecture>(), design.Architecture, direction);
+
+        return next switch
+        {
+            EngineArchitecture.SolidMotor => EngineDesign.SolidDefault with
+            {
+                Quality = design.Quality,
+                DevelopmentPace = design.DevelopmentPace,
+                AmbientPressureBar = design.AmbientPressureBar,
+            },
+            EngineArchitecture.TurbopumpOpenExhaust => EngineDesign.TurbopumpDefault with
+            {
+                Quality = design.Quality,
+                DevelopmentPace = design.DevelopmentPace,
+                AmbientPressureBar = design.AmbientPressureBar,
+            },
+            _ => EngineDesign.PressureFedDefault with
+            {
+                Quality = design.Quality,
+                DevelopmentPace = design.DevelopmentPace,
+                AmbientPressureBar = design.AmbientPressureBar,
+            },
+        };
+    }
+
+    private static EngineDesign CyclePropellant(EngineDesign design, int direction)
+    {
+        if (design.Architecture == EngineArchitecture.SolidMotor)
+        {
+            var ids = HardwareCatalogue.SolidPropellantIds;
+            return design with { PropellantId = Step(ids, design.PropellantId, direction) };
+        }
+
+        var liquids = HardwareCatalogue.LiquidPairIds;
+        return design with { PropellantId = Step(liquids, design.PropellantId, direction) };
+    }
+
+    private void Refresh()
+    {
+        Design = Design.Normalized();
+        Performance = EngineEvaluator.Evaluate(Design);
+        _selected = Math.Clamp(_selected, 0, Math.Max(0, VisibleControls().Count - 1));
+        RedrawRequested?.Invoke();
+    }
+
+    private void Adjust(int index, int direction)
+    {
+        var controls = VisibleControls();
+        if (index < 0 || index >= controls.Count)
+            return;
+
+        var control = controls[index];
+        if (control.Kind == ControlKind.Choice)
+        {
+            Cycle(control, direction);
+            return;
+        }
+
+        ApplyValue(control, control.Value(Design) + direction * control.Step);
+    }
+
+    private void Cycle(Control control, int direction)
+    {
+        if (control.Cycle is null)
+            return;
+
+        Design = control.Cycle(Design, direction);
+        Refresh();
+    }
+
+    private void ApplyFraction(Control control, double fraction)
+    {
+        var t = Math.Clamp(fraction, 0, 1);
+        ApplyValue(control, control.Min + (control.Max - control.Min) * t);
+    }
+
+    private void ApplyValue(Control control, double value, bool snap = true)
+    {
+        if (control.WithValue is null)
+            return;
+
+        value = Math.Clamp(value, control.Min, control.Max);
+        if (control.Key == "exit-diameter")
+            value = Math.Max(value, Design.ThroatDiameterMm + 1);
+
+        var applied = snap && control.Step >= 1
+            ? Math.Round(value)
+            : snap ? Math.Round(value / control.Step) * control.Step : value;
+        Design = control.WithValue(Design, applied);
+        Refresh();
+    }
+
+    private void BeginEdit(Control control)
+    {
+        if (control.Kind != ControlKind.Slider)
+            return;
+
+        _editing = control;
+        _editBuffer = control.Value(Design).ToString("0.####", CultureInfo.InvariantCulture);
+        _editMessage = $"Exact {control.Label} ({control.Unit}) · decimal value";
+        RedrawRequested?.Invoke();
+    }
+
+    private void CommitEdit()
+    {
+        if (_editing is null)
+            return;
+
+        if (double.TryParse(_editBuffer.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        {
+            var control = _editing;
+            _editing = null;
+            ApplyValue(control, parsed, snap: false);
+            return;
+        }
+
+        _editMessage = "Invalid number — use digits and a decimal point";
+        RedrawRequested?.Invoke();
+    }
+
+    private void CancelEdit()
+    {
+        _editing = null;
+        _editMessage = string.Empty;
+        RedrawRequested?.Invoke();
+    }
+
+    private void DrawControl(
+        Node2D canvas,
+        Font font,
+        Control control,
+        Rect2 row,
+        Rect2 valueRect,
+        Rect2 hashRect,
+        Vector2 mouse)
+    {
+        var index = _controlRects.FindIndex(rect => ReferenceEquals(rect.Definition, control));
+        var selected = index == _selected;
+        var hovered = row.HasPoint(mouse);
+        canvas.DrawRect(row, selected ? HoverBg : hovered ? new Color(0.14f, 0.18f, 0.24f, 0.95f) : RowBg);
+        if (selected)
+            canvas.DrawRect(new Rect2(row.Position, new Vector2(3f, row.Size.Y)), AccentColor);
+
+        var labelY = row.Position.Y + 19f;
+        canvas.DrawString(font, new Vector2(row.Position.X + 12f, labelY), control.Label,
+            HorizontalAlignment.Left, -1, 14, TextColor);
+
+        if (control.Kind == ControlKind.Choice)
+        {
+            canvas.DrawRect(valueRect, new Color(0.08f, 0.12f, 0.17f, 0.95f));
+            canvas.DrawRect(valueRect, AccentColor, filled: false, width: 1f);
+            canvas.DrawString(font, new Vector2(valueRect.Position.X + 8f, valueRect.Position.Y + 17f), "‹",
+                HorizontalAlignment.Left, -1, 13, MutedColor);
+            DrawCentered(canvas, font, Center(valueRect) + new Vector2(0f, 5f), control.Display(Design), 12, TextColor);
+            canvas.DrawString(font, new Vector2(valueRect.End.X - 16f, valueRect.Position.Y + 17f), "›",
+                HorizontalAlignment.Left, -1, 13, MutedColor);
+            return;
+        }
+
+        var current = control.Value(Design);
+        var fraction = (float)Math.Clamp((current - control.Min) / Math.Max(1e-9, control.Max - control.Min), 0, 1);
+        canvas.DrawRect(valueRect, new Color(0.05f, 0.07f, 0.10f, 0.95f));
+        canvas.DrawRect(new Rect2(valueRect.Position, new Vector2(valueRect.Size.X * fraction, valueRect.Size.Y)),
+            new Color(0.12f, 0.34f, 0.46f, 0.95f));
+        canvas.DrawRect(valueRect, MutedColor, filled: false, width: 1f);
+        canvas.DrawRect(new Rect2(valueRect.Position.X + valueRect.Size.X * fraction - 2f, valueRect.Position.Y, 4f, valueRect.Size.Y),
+            AccentColor);
+
+        canvas.DrawString(font, new Vector2(row.Position.X + 190f, labelY), control.Display(Design),
+            HorizontalAlignment.Left, -1, 13, AccentColor);
+        DrawButton(canvas, font, hashRect, "#", mouse, WarmColor, size: 14);
+    }
+
+    private static Vector2 Center(Rect2 rect) => rect.Position + rect.Size * 0.5f;
+
+    private static void DrawCentered(Node2D canvas, Font font, Vector2 center, string text, int size, Color color)
+    {
+        var width = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
+        canvas.DrawString(font, new Vector2(center.X - width * 0.5f, center.Y), text,
+            HorizontalAlignment.Left, -1, size, color);
+    }
+
+    private static void DrawButton(
+        Node2D canvas,
+        Font font,
+        Rect2 rect,
+        string label,
+        Vector2 mouse,
+        Color tint,
+        int size = 12)
+    {
+        var hovered = rect.HasPoint(mouse);
+        canvas.DrawRect(rect, hovered ? new Color(0.20f, 0.26f, 0.34f, 0.95f) : RowBg);
+        canvas.DrawRect(rect, tint, filled: false, width: hovered ? 1.5f : 1f);
+        DrawCentered(canvas, font, Center(rect) + new Vector2(0f, size * 0.36f), label, size, tint);
+    }
+
+    private void DrawCutaway(Node2D canvas, Font font, Rect2 area)
+    {
+        canvas.DrawRect(area, new Color(0.025f, 0.035f, 0.055f, 0.97f));
+        canvas.DrawRect(area, new Color(0.38f, 0.52f, 0.68f, 0.5f), filled: false, width: 1f);
+
+        var contour = Performance.Contour;
+        var instability = (float)Performance.Instability;
+        var centerY = area.Position.Y + area.Size.Y * 0.44f;
+        var startX = area.Position.X + 18f;
+        var throatX = startX + area.Size.X * 0.32f;
+        var nozzleEndX = area.End.X - 18f;
+        var nozzleSpan = Mathf.Max(20f, nozzleEndX - throatX);
+        var maxRadius = Mathf.Min(area.Size.Y * 0.24f, 58f);
+        var exitRadius = maxRadius;
+        var throatRadius = Mathf.Clamp(
+            (float)(exitRadius * contour.Throat.RadiusMm / Mathf.Max(0.01, contour.Exit.RadiusMm)),
+            3f,
+            exitRadius * 0.85f);
+        var chamberRadius = Mathf.Clamp(
+            (float)(throatRadius * Design.ChamberDiameterMm / Mathf.Max(1f, Design.ThroatDiameterMm)),
+            throatRadius + 5f,
+            maxRadius * 1.25f);
+
+        var top = new List<Vector2>
+        {
+            new(startX, centerY - chamberRadius),
+            new(throatX - 18f, centerY - chamberRadius),
+            new(throatX, centerY - throatRadius),
+        };
+        var exitRadiusMm = (float)Mathf.Max(0.01, contour.Exit.RadiusMm);
+        var radiusScale = exitRadius / exitRadiusMm;
+        foreach (var sample in contour.Samples)
+        {
+            var x = throatX + nozzleSpan * (float)sample.AxialMm / Mathf.Max(1f, (float)contour.Exit.AxialMm);
+            top.Add(new Vector2(x, centerY - (float)sample.RadiusMm * radiusScale));
+        }
+
+        var polygon = top.Concat(top.AsEnumerable().Reverse().Select(point =>
+            new Vector2(point.X, centerY * 2f - point.Y))).ToArray();
+        canvas.DrawColoredPolygon(polygon, new Color(0.16f, 0.20f, 0.26f, 0.98f));
+        canvas.DrawPolyline(polygon.Append(polygon[0]).ToArray(), AccentColor, 1.5f, true);
+
+        var pulse = 0.5f + 0.5f * Mathf.Sin(_time * (4f + instability * 24f));
+        var chamberGlow = new Color(1f, 0.62f, 0.24f, 0.10f + 0.18f * pulse * (0.3f + instability));
+        canvas.DrawRect(new Rect2(startX, centerY - chamberRadius, throatX - startX, chamberRadius * 2f), chamberGlow);
+        canvas.DrawLine(new Vector2(startX, centerY), new Vector2(area.End.X - 8f, centerY),
+            new Color(0.55f, 0.65f, 0.78f, 0.35f), 1f);
+
+        var plumeColor = new Color(0.35f, 0.78f, 1f, 0.75f);
+        for (var i = 0; i < 22; i++)
+        {
+            var phase = (_time * (0.35f + instability * 0.35f) + i / 22f) % 1f;
+            var x = throatX + phase * (area.End.X + 26f - throatX);
+            var radius = RadiusAtAxial(contour, x, throatX, nozzleSpan, throatRadius, exitRadius);
+            var spread = x > nozzleEndX ? (x - nozzleEndX) * 0.24f : 0f;
+            var wobble = Mathf.Sin(_time * (12f + i) + i * 1.7f) * instability * 7f * phase;
+            var r = radius + spread;
+            var segment = new Vector2(9f + phase * 12f, 0f);
+            canvas.DrawLine(
+                new Vector2(x, centerY - r + wobble),
+                new Vector2(x + segment.X, centerY - r * 1.02f + wobble * 1.2f),
+                plumeColor,
+                Mathf.Clamp(3f - phase * 1.5f, 1f, 3f));
+            canvas.DrawLine(
+                new Vector2(x, centerY + r + wobble),
+                new Vector2(x + segment.X, centerY + r * 1.02f + wobble * 1.2f),
+                plumeColor,
+                Mathf.Clamp(3f - phase * 1.5f, 1f, 3f));
+        }
+
+        canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.Position.Y + 18f),
+            "CUTAWAY · chamber → throat → nozzle", HorizontalAlignment.Left, -1, 12, MutedColor);
+        var stabilityText = Performance.RudRisk
+            ? $"instability {Performance.Instability:P0} · RUD risk flagged"
+            : $"instability {Performance.Instability:P0} · nominal";
+        canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.End.Y - 12f), stabilityText,
+            HorizontalAlignment.Left, -1, 12, Performance.RudRisk ? ErrorColor : GoodColor);
+        canvas.DrawString(font, new Vector2(area.End.X - 12f, area.End.Y - 12f),
+            "RUD animation reserved for TEST view", HorizontalAlignment.Right, -1, 10, MutedColor);
+    }
+
+    private static float RadiusAtAxial(
+        NozzleContour contour,
+        float x,
+        float throatX,
+        float nozzleSpan,
+        float throatRadius,
+        float exitRadius)
+    {
+        if (x <= throatX)
+            return throatRadius;
+
+        var fraction = Mathf.Clamp((x - throatX) / nozzleSpan, 0f, 1f);
+        var axial = fraction * (float)contour.Exit.AxialMm;
+        var samples = contour.Samples;
+        for (var i = 1; i < samples.Count; i++)
+        {
+            if (axial > samples[i].AxialMm && i < samples.Count - 1)
+                continue;
+
+            var previous = samples[i - 1];
+            var current = samples[i];
+            var t = (axial - (float)previous.AxialMm)
+                    / Mathf.Max(1e-6f, (float)(current.AxialMm - previous.AxialMm));
+            var radiusMm = previous.RadiusMm + (current.RadiusMm - previous.RadiusMm) * t;
+            return Mathf.Lerp(throatRadius, exitRadius, (float)(radiusMm / Mathf.Max(0.01, contour.Exit.RadiusMm)));
+        }
+
+        return exitRadius;
+    }
+
+    private void DrawResults(Node2D canvas, Font font, Rect2 area)
+    {
+        canvas.DrawRect(area, new Color(0.03f, 0.04f, 0.06f, 0.95f));
+        canvas.DrawRect(area, MutedColor, filled: false, width: 1f);
+        canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.Position.Y + 18f),
+            $"RESULTS · {Performance.PropellantFidelity}", HorizontalAlignment.Left, -1, 12, AccentColor);
+
+        var lines = new[]
+        {
+            $"Thrust        {Performance.ThrustN / 1000f:N2} kN",
+            $"Vacuum        {Performance.VacuumThrustN / 1000f:N2} kN",
+            $"Isp           {Performance.SpecificImpulseS:F1} s",
+            $"Vac Isp       {Performance.VacuumSpecificImpulseS:F1} s",
+            $"Burn          {Performance.BurnTimeS:F1} s",
+            $"Mass flow     {Performance.MassFlowKgS:F2} kg/s",
+            $"Total impulse {Performance.TotalImpulseNs / 1000f:N0} kN·s",
+            $"Propellant    {Performance.PropellantMassKg:F0} kg",
+        };
+        var rightLines = new[]
+        {
+            $"Pc            {Performance.ChamberPressureBar:F1} bar",
+            $"L*            {Performance.CharacteristicLengthM:F2} m",
+            $"Expansion     {Performance.ExpansionRatio:F1} : 1",
+            $"Exit P        {Performance.ExitPressureBar:F2} bar",
+            $"Dry mass      {Performance.DryMassKg:F0} kg",
+            $"Cost          {Performance.CostCredits:N0} cr",
+            $"Complexity    {Performance.ComplexityIndex:P0}",
+            $"Development   {Performance.DevelopmentMonths:F1} mo",
+        };
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var y = area.Position.Y + 40f + i * 17f;
+            canvas.DrawString(font, new Vector2(area.Position.X + 12f, y), lines[i],
+                HorizontalAlignment.Left, -1, 12, TextColor);
+            canvas.DrawString(font, new Vector2(Center(area).X + 8f, y), rightLines[i],
+                HorizontalAlignment.Left, -1, 12, TextColor);
+        }
+
+        var reliabilityY = area.Position.Y + 40f + lines.Length * 17f + 6f;
+        canvas.DrawString(font, new Vector2(area.Position.X + 12f, reliabilityY),
+            $"Reliability {Performance.Reliability:P1} · instability {Performance.Instability:P0}",
+            HorizontalAlignment.Left, -1, 12,
+            Performance.Reliability < 0.7f ? ErrorColor : GoodColor);
+
+        var flagY = reliabilityY + 18f;
+        var flags = Performance.Flags.Take(3).ToList();
+        if (flags.Count == 0)
+        {
+            canvas.DrawString(font, new Vector2(area.Position.X + 12f, flagY),
+                "No stability flags — nominal combustion", HorizontalAlignment.Left, -1, 11, GoodColor);
+            return;
+        }
+
+        foreach (var flag in flags)
+        {
+            canvas.DrawString(font, new Vector2(area.Position.X + 12f, flagY),
+                $"! {flag.Title} · {flag.Detail}", HorizontalAlignment.Left, -1, 10,
+                flag.Severity > 0.5 ? ErrorColor : WarmColor);
+            flagY += 14f;
+        }
+    }
+
+    private void DrawEditOverlay(Node2D canvas, Font font, Rect2 panel)
+    {
+        var size = new Vector2(430f, 150f);
+        var position = panel.Position + (panel.Size - size) * 0.5f;
+        var rect = new Rect2(position, size);
+        canvas.DrawRect(new Rect2(Vector2.Zero, canvas.GetViewportRect().Size), new Color(0f, 0f, 0f, 0.45f));
+        canvas.DrawRect(rect, PanelBg);
+        canvas.DrawRect(rect, AccentColor, filled: false, width: 2f);
+        canvas.DrawString(font, new Vector2(position.X + 16f, position.Y + 26f),
+            _editMessage, HorizontalAlignment.Left, -1, 13, AccentColor);
+
+        var field = new Rect2(position.X + 16f, position.Y + 42f, size.X - 32f, 38f);
+        canvas.DrawRect(field, new Color(0.05f, 0.07f, 0.10f, 0.98f));
+        canvas.DrawRect(field, MutedColor, filled: false, width: 1f);
+        canvas.DrawString(font, new Vector2(field.Position.X + 10f, field.Position.Y + 25f),
+            _editBuffer, HorizontalAlignment.Left, -1, 18, TextColor);
+        var width = font.GetStringSize(_editBuffer, HorizontalAlignment.Left, -1, 18).X;
+        canvas.DrawRect(new Rect2(field.Position.X + 12f + width, field.Position.Y + 8f, 2f, 22f), AccentColor);
+
+        var buttonWidth = (size.X - 44f) * 0.5f;
+        _editCommitRect = new Rect2(position.X + 16f, position.Y + 100f, buttonWidth, 32f);
+        _editCancelRect = new Rect2(position.X + 28f + buttonWidth, position.Y + 100f, buttonWidth, 32f);
+        DrawButton(canvas, font, _editCommitRect, "Commit (Enter)", Vector2.Zero, GoodColor);
+        DrawButton(canvas, font, _editCancelRect, "Cancel (Esc)", Vector2.Zero, WarmColor);
+    }
+}

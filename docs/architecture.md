@@ -61,6 +61,7 @@ Projects: `SpaceProgramManager.slnx` → `Sim`, `Sim.Tests`, `Game`.
 | `Sim/Site` | `LocalGrid` (37-cell axial disk), `SiteScore`, `SiteFactors`, `SiteScorerConfig`, `RegionTileScoring` (sunlight, comms, terrain, resources, crater clearance, water exclusion by default) |
 | `Sim/Buildings` | `BuildingDef` (17 shared IDs plus Earth `offshore_pad`/`barge_port`), `BuildingCatalogue`, `BuildingRegistry`, `BuildingInstance` (`ParentHex` + `LocalCenter`), `BuildingStatus`, per-body biome restrictions, `buildOnWater` and local placement validation |
 | `Sim/Campaign` | `CampaignState`, `RegionState`, `SiteState`, `CampaignMeta`, `CampaignStore`, `CampaignSlotStore`, `SlotSummary`, `BakeFingerprint`, `RoverCatalogue` (Mk1 rover + barge), `TechCatalogue`, `ContractCatalogue`, `EventCatalogue`, `FailureCatalogue`, `CampaignMissions`, `CampaignMaintenance`, terrain-aware rover/barge purchase and dispatch, contract/event and damage/repair APIs |
+| `Sim/Hardware` | `EngineDesign`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`/`NozzleContour`, `EngineEvaluator` and result records; deterministic pressure-fed/turbopump/SRM parameter-to-outcome model (M6 C0) |
 
 M5 gameplay definitions (tech, contracts, events, failure causes) are static
 catalogues in `Sim`; only generated or player-owned state — unlocks, contracts,
@@ -317,8 +318,11 @@ projected cell centre within a radius, not polygon containment.
 - Building models are still procedural prisms. 3D assets and the fixed 2.5D art
   pipeline remain deferred (roadmap questions 11–12).
 - `Main.cs` owns world HUD/input, simulation clock, mode wiring and startup;
-  `ShellOverlay` owns the menu/pause/time/settings screens since M2. Further
-  screen splitting remains deferred.
-- CI covers build, C# and imagery tests, synthetic tile/imagery bakes and 11
-  headless frame-gate smokes. Analyzers and automated screenshot regression are
-  still absent.
+  `ShellOverlay` owns the menu/pause/time/settings screens since M2 and the M6
+  hardware designer screen. `HardwareDesigner.cs` is a transient, engine-facing
+  view model: it holds one in-memory `EngineDesign`, calls `EngineEvaluator` on
+  every change, draws the cutaway/results and never touches campaign state or
+  disk. Further screen splitting remains deferred.
+- CI covers build, C# and imagery tests, synthetic tile/imagery bakes and 41
+  headless frame-gate smokes (including liquid and solid designer markers).
+  Analyzers and automated screenshot regression are still absent.

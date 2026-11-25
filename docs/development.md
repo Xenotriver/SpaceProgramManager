@@ -26,7 +26,7 @@ dotnet build SpaceProgramManager.slnx
 dotnet test Sim.Tests/Sim.Tests.csproj
 ```
 
-Expected: `powodzenie: 209` — 209 passed, 0 failed, 0 skipped on a machine with
+Expected: `powodzenie: 232` — 232 passed, 0 failed, 0 skipped on a machine with
 `data/moon`, `data/mars` and `data/earth` present. Tests that need a real bake **skip** when it
 is absent — do not make them fail. Set `SPM_REQUIRE_DATA=1` to turn those skips
 into failures (intended for CI).
@@ -39,12 +39,13 @@ installs.
 
 | File | Tests | Covers |
 |---|---:|---|
-| `BuildingTests.cs` | 29 | Registry consistency, placement rejection paths, footprint shape, tech filtering, per-body catalogues, Mars biome restrictions, water placement/scoring, Earth catalogue, real-bake biome ids |
+| `BuildingTests.cs` | 32 | Registry consistency, placement rejection paths, footprint shape, tech filtering, per-body catalogues, Mars biome restrictions, water placement/scoring, Earth catalogue, real-bake biome ids |
 | `CampaignSlotTests.cs` | 16 | Slot discovery/ordering, `slot.json` creation + rebuild, fingerprint/cross-body/unreadable states, delete safety, view-state round-trip |
 | `CampaignStoreTests.cs` | 31 | Meta/shard round-trip, v1 meta + v1/v2/v3 → v4 migration, v4 contracts/events/rovers + typed failure round-trip, fingerprint + cross-body + version + format rejection, backups, corrupt quarantine, missing-shard delete, unknown ids, state value filtering, site view state |
 | `CampaignTests.cs` | 16 | Site-scoped place/remove/clear, local preview footprint, two installations in one hex, independent sites, local overlap/clipping, install-from-save validation, visited tracking, change events |
 | `ChildOrderTests.cs` | 2 | H3 child enumeration order matches h3-py (343 and 286 cells) |
 | `DominantBiomeResolverTests.cs` | 7 | Area share, neighbour majority, distance fallback, priority order |
+| `EngineDesignerTests.cs` | 20 | Static hardware catalogues, burn-area curves, nozzle math/contour, liquid and SRM performance, stability flags, deterministic evaluation |
 | `FailureTests.cs` | 11 | Static cause catalogue, damaged/destroyed thresholds, repair bills and timing, event-linked damage, hazard guards, v4 shard round-trip |
 | `HexGridTests.cs` | 5 | H3 index ↔ lat/long round-trip, 6 neighbours on a normal cell, region parent/children, canonical H3 example |
 | `KnownBodiesTests.cs` | 6 | Ready bodies are Moon + Mars + Earth; case-insensitive normalization rejects unknown keys |
@@ -58,7 +59,7 @@ installs.
 | `TechCatalogueTests.cs` | 3 | Tech ids/prerequisites/unlocks, coverage of every building tech requirement, deterministic display order |
 | `WorldLoaderTests.cs` | 20 | Data-root resolution, manifest + tile-header validation, synthetic bake (343 + 286), real Moon, Mars and Earth bakes, water biome parsing, sampled Mars empty-hex elevation |
 
-**Total: 209 test cases.** Real-bake tests skip gracefully when `data/` is
+**Total: 232 test cases.** Real-bake tests skip gracefully when `data/` is
 absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
 
 ## 3. Run the game
@@ -140,6 +141,8 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--missions` | Open the contracts and events screen after startup. |
 | `--maintenance` | Open the failures and repairs screen after startup. |
 | `--fleet` | Open the rover fleet/garage screen after startup. |
+| `--hardware` | Open the transient hardware designer after startup and print its deterministic result line. |
+| `--hardware-preset=<pressure-fed\|turbopump\|solid>` | Initial designer preset (default `pressure-fed`); requires `--hardware`. |
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`). |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign. |
 | `--nosave` | Disable persistence for this run. |
@@ -165,15 +168,20 @@ Notes:
   `--place` places several installations in the same site in command order.
 - `--rot` applies **after** `Load`, so the log can print `camera: 0°` first and
   the effective `camera: <n>°` / `area camera: <n>°` afterwards. That is expected.
-- `M` toggles the Solar System Map from any view; `C`, `X`, `R` and `V` open the
-  missions, maintenance, fleet and move screens, and `A` opens the area view
-  from any gameplay view. Globe clicks and `--region` open the area view by
+- `M` toggles the Solar System Map from any view; `C`, `X`, `R`, `V` and `H` open
+  the missions, maintenance, fleet, move and hardware-designer screens, and `A`
+  opens the area view from any gameplay view. Globe clicks and `--region` open the area view by
   default. In area view, LMB opens the true region view unless a mover is armed,
   RMB recentres the 19-tile window on the clicked region, and RMB drag still
   pans. `G` toggles the area between its flat tangent-plane map and the same
   two-ring window drawn as an isometric diorama; colony view is entered from
   region view. In region view, LMB enters a buildable fine hex directly;
   non-buildable biome clicks show a status message instead.
+- In the hardware designer, `↑`/`↓` selects a control, `←`/`→` steps or cycles
+  it, and `#`/`Enter` opens exact numeric entry. Typed values are kept verbatim
+  (subject to the control's range) until a slider drag or arrow key snaps them
+  to the step. `Reset preset` restores the current architecture's defaults; the
+  designer is transient and never writes to a campaign slot.
 - `Tab` toggles surface imagery/biome on the globe and cycles overlays in area,
   region and colony views; `1`–`5` select an overlay directly in those views.
   `Q`/`E` rotate the shared isometric yaw in 60° steps in both isometric area
@@ -199,18 +207,19 @@ Notes:
 `--frame-budget=<ms>` forces redraws, measures p95 frame time and exits 0 on PASS
 or 1 on FAIL. The current **20.00 ms** limit came from three Moon globe runs with
 p95 `16.82 / 16.67 / 16.67 ms` (about 19% headroom). CI uses `--frames=30` across
-39 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
+41 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
 on Moon and Mars, the unchanged Moon site view, the tech tree, the missions and
 maintenance screens on both legacy bodies, the area view on Moon and Mars, the
 fleet screen, the area terrain-slope toggle, five isometric area-overlay runs,
 the 19-tile window (flat and isometric), shared-yaw checks for both isometric
 views, the mapped LMB/RMB navigation hooks, direct fine-hex site entry, the move
-screen, and seven Earth runs covering globe colour, region colour/biome, colony
-colour, flat/isometric area and the fleet screen.
+screen, liquid and solid hardware-designer runs, and seven Earth runs covering
+globe colour, region colour/biome, colony colour, flat/isometric area and the
+fleet screen.
 
 ### Full verification
 
-Run these before closing an M5 milestone; CI runs the same set in
+Run these before closing a milestone; CI runs the same set in
 `.github/workflows/ci.yml` with synthetic fixtures:
 
 ```powershell
@@ -223,9 +232,9 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 212/212 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 232/232 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
-is not a diff error). Then run all 39 headless smokes with `--frame-budget=20
+is not a diff error). Then run all 41 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same
 argument sets as the CI step. Each must exit 0 and print `PASS`; any `FAIL`
 means the milestone is not done. The CI step also greps each new log for its
@@ -358,11 +367,12 @@ Mars and Earth tile fixtures plus imagery sidecars and the Earth fluid sidecar,
 runs all Python sidecar unit tests, builds and tests .NET, then downloads the
 pinned Godot 4.7.2 mono Linux archive
 (SHA-256 `129f82db7bafd54ae14bb5bb284041c73860e8c7a009a3a026ca5e946cbff247`).
-The Godot step runs 32 `--frame-budget=20 --frames=30` smokes: colour and
+The Godot step runs 41 `--frame-budget=20 --frames=30` smokes: colour and
 biome coverage for globe/region on Moon and Mars, colour for colony on both
 legacy bodies, the unchanged Moon site view, the tech screen, the area view on
 both legacy bodies, the fleet screen, the area terrain-slope toggle, the five
-isometric area-overlay combinations, and seven Earth runs covering globe colour,
+isometric area-overlay combinations, navigation/move and yaw markers, two
+hardware-designer result markers, and seven Earth runs covering globe colour,
 region colour/biome, colony colour, flat/isometric area and the fleet screen.
 Headless `--shot` is deliberately not used because it
 hangs in automation; the frame-gate run is the smoke and exit-code check. No

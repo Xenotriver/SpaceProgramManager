@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-11-24**, M4.5 true-colour overlay, faceted colony terrain, M5 complete (save v4, tech tree, rover logistics, missions, failures/repairs and docs/CI closure), Earth playable with real pinned geography, the 19-tile area window with mapped LMB/RMB navigation, a dedicated Move screen and shared isometric yaw, **212 C# tests + 22 pipeline tests + 39 headless Godot smokes passing**.
+Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 complete (save v4, tech tree, rover logistics, missions, failures/repairs and docs/CI closure), Earth playable with real pinned geography, the 19-tile area window with mapped LMB/RMB navigation, a dedicated Move screen and shared isometric yaw, plus the M6 test-stand hardware designer, **232 C# tests + 22 pipeline tests + 41 headless Godot smokes passing**.
 
 | Area | State |
 |---|---|
@@ -34,7 +34,8 @@ Snapshot: **2026-11-24**, M4.5 true-colour overlay, faceted colony terrain, M5 c
 | Multi-body | **Done (M4, extended for Earth)** — Moon + Mars + Earth, body-keyed saves, cross-body refusal, system-map travel; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** — real Moon/Mars/Earth colour sidecars in globe, region and colony views; Earth CI uses a synthetic fixture; biome fallback |
 | Water presentation | **Done (Earth)** — presentation-only fluid sidecar with flat water fills and river strokes; biome byte remains authoritative |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation)** — synthetic tile + imagery + fluid bakes, 39 headless Godot smokes, 20 ms p95 frame budget |
+| Hardware designer | **Done (M6 C0/C1, D56)** — deterministic liquid/SRM evaluator plus transient `H`/`--hardware` test-stand designer with live cutaway and exact `#` entry; factories/TEST view parked |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 41 headless Godot smokes, 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
 mirrored in the working plan at `~/.opencode/plan/game_development_plan.md`.
@@ -94,7 +95,7 @@ mouse for the same actions.
 | New campaign | Create an auto-named slot and start immediately |
 | Load campaign | Pick a slot; `×` deletes after confirmation |
 | Settings | Save root, keybind reference, open save folder |
-| Pause (`Esc` in game) | Resume, time speed (Pause / `1` / `2` / `4`), save now (`F5`), tech, missions, maintenance, fleet, move, load, settings, main menu, quit |
+| Pause (`Esc` in game) | Resume, time speed (Pause / `1` / `2` / `4`), save now (`F5`), tech, missions, maintenance, fleet, move, hardware, load, settings, main menu, quit |
 | `/` on the globe | Search a region or fine-hex H3 index |
 | `M` | Open/close the schematic Solar System Map (Moon, Mars and Earth are ready) |
 | `T` | Open/close the tech tree |
@@ -103,6 +104,17 @@ mouse for the same actions.
 | `A` | Open the area view (the default drill-in from the globe) |
 | `R` | Open the fleet screen (garage/rover and port/barge) |
 | `V` | Open the Move screen (choose a ready unit, then click a destination region) |
+| `H` | Open the hardware designer (sliders/dropdowns, `#` exact entry, live cutaway) |
+
+**Hardware designer**
+
+`↑`/`↓` selects a control, `←`/`→` steps a slider or cycles a dropdown, and
+`#` (or `Enter`) opens exact numeric entry; typed values stick until a drag or
+arrow key snaps them to the control step. Pressure-fed/turbopump liquids use
+Aniline/RFNA, Tonka-250/SV-Stoff, 75% ethanol/LOX or gasoline/kerosene + LOX;
+solid motors use GALCIT 53, GALCIT 61-C or Ballistite with seven grain shapes.
+The cutaway and result panel come from the same deterministic `Sim.Hardware`
+evaluation. Designs are transient and are not saved to the campaign.
 
 **Globe**
 
@@ -273,6 +285,8 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--fleet` | Open the fleet/garage/port screen after startup |
 | `--missions` | Open the contracts and events screen after startup |
 | `--maintenance` | Open the failures and repairs screen after startup |
+| `--hardware` | Open the hardware designer and print its result line after startup |
+| `--hardware-preset=<pressure-fed\|turbopump\|solid>` | Designer preset for `--hardware` (default `pressure-fed`) |
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`) |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign |
 | `--nosave` | Disable persistence for this run |

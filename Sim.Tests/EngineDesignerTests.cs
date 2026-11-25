@@ -1,0 +1,280 @@
+using Sim.Hardware;
+
+namespace Sim.Tests;
+
+public class EngineDesignerTests
+{
+    [Fact]
+    public void Catalogues_HaveUniqueIdsAndKnownDefaults()
+    {
+        Assert.Equal(HardwareCatalogue.LiquidPairs.Count, HardwareCatalogue.LiquidPairs.Select(p => p.Id).Distinct().Count());
+        Assert.Equal(HardwareCatalogue.SolidPropellants.Count, HardwareCatalogue.SolidPropellants.Select(p => p.Id).Distinct().Count());
+        Assert.True(HardwareCatalogue.TryGetLiquid(HardwareCatalogue.DefaultLiquidPairId, out var liquid));
+        Assert.True(HardwareCatalogue.TryGetSolid(HardwareCatalogue.DefaultSolidPropellantId, out var solid));
+        Assert.NotNull(liquid);
+        Assert.NotNull(solid);
+        Assert.Contains("rfna-aniline", HardwareCatalogue.LiquidPairIds);
+        Assert.Contains("lox-kerosene", HardwareCatalogue.LiquidPairIds);
+        Assert.Contains("galcit-61c", HardwareCatalogue.SolidPropellantIds);
+        Assert.Contains("ballistite", HardwareCatalogue.SolidPropellantIds);
+    }
+
+    [Fact]
+    public void BurnAreaCurves_AreFiniteAndEndAtASliver()
+    {
+        foreach (var geometry in BurnAreaCatalogue.All)
+        {
+            var curve = BurnAreaCatalogue.For(geometry);
+            for (var i = 0; i <= 20; i++)
+            {
+                Assert.True(double.IsFinite(curve.At(i / 20.0)), $"{geometry} curve at {i}/20");
+                Assert.True(curve.At(i / 20.0) > 0, $"{geometry} area at {i}/20");
+            }
+
+            Assert.Equal(1.0, curve.At(0), 6);
+            Assert.True(curve.At(1) < 0.2, $"{geometry} should end in a sliver");
+        }
+    }
+
+    [Fact]
+    public void NozzleMath_AreaRatioAndMach_AreSupersonicAndMonotonic()
+    {
+        var gamma = 1.22;
+        var mach4 = NozzleMath.SupersonicMachForAreaRatio(4, gamma);
+        var mach10 = NozzleMath.SupersonicMachForAreaRatio(10, gamma);
+        Assert.True(mach4 > 1);
+        Assert.True(mach10 > mach4);
+        Assert.Equal(4, NozzleMath.AreaRatioAtMach(mach4, gamma), 3);
+        Assert.Equal(10, NozzleMath.AreaRatioAtMach(mach10, gamma), 3);
+        Assert.InRange(NozzleMath.StaticPressureRatio(mach4, gamma), 0.01, 0.5);
+    }
+
+    [Fact]
+    public void NozzleContour_HitsBothEndpointsAndKeepsDivergenceEfficiencyInRange()
+    {
+        var design = new EngineDesign();
+        foreach (var type in new[] { NozzleType.Conical, NozzleType.Bell })
+        {
+            var contour = NozzleMath.Build(
+                design with { Nozzle = type },
+                design.ThroatDiameterMm,
+                design.ExitDiameterMm,
+                design.NozzleLengthMm,
+                EngineQuality.Accurate);
+            Assert.Equal(0, contour.Throat.AxialMm, 6);
+            Assert.Equal(design.ThroatDiameterMm / 2, contour.Throat.RadiusMm, 6);
+            Assert.Equal(design.NozzleLengthMm, contour.Exit.AxialMm, 6);
+            Assert.Equal(design.ExitDiameterMm / 2, contour.Exit.RadiusMm, 6);
+            Assert.InRange(contour.DivergenceEfficiency, 0.55, 1.0);
+            Assert.Equal(Math.Pow(design.ExitDiameterMm / design.ThroatDiameterMm, 2), contour.ExpansionRatio, 2);
+        }
+    }
+
+    [Fact]
+    public void PressureFedBaseline_ProducesPlausibleThrustAndIsp()
+    {
+        var result = EngineEvaluator.Evaluate(new EngineDesign());
+        Assert.Equal("RFNA / Aniline", result.PropellantLabel);
+        Assert.Equal("historical benchmark", result.PropellantFidelity);
+        Assert.InRange(result.ThrustN, 8000, 60000);
+        Assert.InRange(result.SpecificImpulseS, 170, 240);
+        Assert.InRange(result.VacuumSpecificImpulseS, result.SpecificImpulseS, 280);
+        Assert.InRange(result.BurnTimeS, 1, 60);
+        Assert.True(result.TotalImpulseNs > 0);
+        Assert.NotEmpty(result.BurnCurve);
+    }
+
+    [Fact]
+    public void LiquidDesign_LargerThroatRaisesThrustAndMassFlow()
+    {
+        var small = EngineEvaluator.Evaluate(new EngineDesign { ThroatDiameterMm = 40 });
+        var large = EngineEvaluator.Evaluate(new EngineDesign { ThroatDiameterMm = 55 });
+        Assert.True(large.ThrustN > small.ThrustN);
+        Assert.True(large.MassFlowKgS > small.MassFlowKgS);
+        Assert.True(large.BurnTimeS < small.BurnTimeS);
+    }
+
+    [Fact]
+    public void LiquidDesign_HigherChamberPressureRaisesThrust()
+    {
+        var low = EngineEvaluator.Evaluate(new EngineDesign { ChamberPressureBar = 8 });
+        var high = EngineEvaluator.Evaluate(new EngineDesign { ChamberPressureBar = 16 });
+        Assert.True(high.ThrustN > low.ThrustN);
+        Assert.True(high.SpecificImpulseS >= low.SpecificImpulseS - 0.5);
+    }
+
+    [Fact]
+    public void LiquidDesign_MoreExpansionRaisesVacuumIspButSeparatesAtSeaLevel()
+    {
+        var compact = EngineEvaluator.Evaluate(new EngineDesign
+        {
+            ExitDiameterMm = 110,
+            NozzleLengthMm = 500,
+            AmbientPressureBar = 0,
+        });
+        var large = EngineEvaluator.Evaluate(new EngineDesign
+        {
+            ExitDiameterMm = 260,
+            NozzleLengthMm = 900,
+            AmbientPressureBar = 0,
+        });
+        Assert.True(large.VacuumSpecificImpulseS > compact.VacuumSpecificImpulseS);
+
+        var seaLevel = EngineEvaluator.Evaluate(new EngineDesign
+        {
+            ExitDiameterMm = 260,
+            NozzleLengthMm = 900,
+            AmbientPressureBar = 1.01325,
+        });
+        Assert.Contains(seaLevel.Flags, f => f.Code == "FLOW_SEPARATION");
+    }
+
+    [Fact]
+    public void LiquidDesign_LStarModesResolveToTheSameCharacteristicLength()
+    {
+        var dimensions = EngineEvaluator.Evaluate(new EngineDesign
+        {
+            ChamberMode = ChamberSizingMode.Dimensions,
+            ChamberDiameterMm = 180,
+            ChamberLengthMm = 320,
+        });
+        var lStar = EngineEvaluator.Evaluate(new EngineDesign
+        {
+            ChamberMode = ChamberSizingMode.TargetLStar,
+            ChamberDiameterMm = 180,
+            TargetLStarM = dimensions.CharacteristicLengthM,
+        });
+        Assert.Equal(dimensions.CharacteristicLengthM, lStar.CharacteristicLengthM, 6);
+        Assert.Equal(dimensions.ThrustN, lStar.ThrustN, 3);
+    }
+
+    [Fact]
+    public void LiquidDesign_LowInjectorDropAddsChuggingFlagAndLowersReliability()
+    {
+        var stable = EngineEvaluator.Evaluate(new EngineDesign { InjectorPressureDropBar = 4 });
+        var unstable = EngineEvaluator.Evaluate(new EngineDesign { InjectorPressureDropBar = 0.5 });
+        Assert.DoesNotContain(stable.Flags, f => f.Code == "LOW_INJECTOR_DP");
+        Assert.Contains(unstable.Flags, f => f.Code == "LOW_INJECTOR_DP");
+        Assert.True(unstable.Instability > stable.Instability);
+        Assert.True(unstable.Reliability < stable.Reliability);
+    }
+
+    [Fact]
+    public void LiquidDesign_OverPressureFlagsTheFeedSystemLimit()
+    {
+        var result = EngineEvaluator.Evaluate(new EngineDesign
+        {
+            PropellantId = "rfna-aniline",
+            Architecture = EngineArchitecture.PressureFed,
+            ChamberPressureBar = 40,
+        });
+        Assert.Contains(result.Flags, f => f.Code == "FEED_LIMIT");
+        Assert.True(result.Instability > 0);
+    }
+
+    [Fact]
+    public void LiquidDesign_ShortChamberFlagsLStar()
+    {
+        var result = EngineEvaluator.Evaluate(new EngineDesign
+        {
+            ChamberMode = ChamberSizingMode.TargetLStar,
+            TargetLStarM = 0.35,
+            InjectorPressureDropBar = 3,
+        });
+        Assert.Contains(result.Flags, f => f.Code == "LSTAR_SHORT");
+    }
+
+    [Fact]
+    public void DevelopmentPace_TradesTimeCostAndReliability()
+    {
+        var slow = EngineEvaluator.Evaluate(new EngineDesign { DevelopmentPace = 0 });
+        var rushed = EngineEvaluator.Evaluate(new EngineDesign { DevelopmentPace = 1 });
+        Assert.True(rushed.DevelopmentMonths < slow.DevelopmentMonths);
+        Assert.True(rushed.CostCredits > slow.CostCredits);
+        Assert.True(rushed.Reliability < slow.Reliability);
+        Assert.Contains(rushed.Flags, f => f.Code == "RUSHED_DEVELOPMENT");
+    }
+
+    [Fact]
+    public void SolidBaseline_IntegratesBurnIntoPositiveImpulseAndMass()
+    {
+        var result = EngineEvaluator.Evaluate(EngineDesign.SolidDefault);
+        Assert.Equal("GALCIT 53", result.PropellantLabel);
+        Assert.InRange(result.ChamberPressureBar, 5, 120);
+        Assert.InRange(result.BurnTimeS, 0.5, 120);
+        Assert.True(result.PropellantMassKg > 1);
+        Assert.True(result.TotalImpulseNs > 1000);
+        Assert.InRange(result.SpecificImpulseS, 150, 230);
+        Assert.NotEmpty(result.BurnCurve);
+    }
+
+    [Fact]
+    public void SolidDesign_LargerThroatLowersPressureAndExtendsBurn()
+    {
+        var small = EngineEvaluator.Evaluate(EngineDesign.SolidDefault with { ThroatDiameterMm = 28 });
+        var large = EngineEvaluator.Evaluate(EngineDesign.SolidDefault);
+        Assert.True(large.ChamberPressureBar < small.ChamberPressureBar);
+        Assert.True(large.BurnTimeS > small.BurnTimeS);
+        Assert.True(large.PropellantMassKg > 0);
+    }
+
+    [Fact]
+    public void SolidGrainGeometry_ChangesBurnAreaShape()
+    {
+        var endBurner = EngineEvaluator.Evaluate(EngineDesign.SolidDefault with { Grain = GrainGeometry.EndBurner });
+        var wagonWheel = EngineEvaluator.Evaluate(EngineDesign.SolidDefault with { Grain = GrainGeometry.WagonWheel });
+        var endKn = endBurner.BurnCurve.Select(s => s.Kn);
+        var wagonKn = wagonWheel.BurnCurve.Select(s => s.Kn);
+        Assert.True(wagonKn.Max() / wagonKn.Min() > endKn.Max() / endKn.Min());
+    }
+
+    [Fact]
+    public void AccurateQuality_UsesMoreBurnSamplesThanInteractive()
+    {
+        var design = EngineDesign.SolidDefault;
+        var interactive = EngineEvaluator.Evaluate(design with { Quality = EngineQuality.Interactive });
+        var accurate = EngineEvaluator.Evaluate(design with { Quality = EngineQuality.Accurate });
+        Assert.True(accurate.BurnCurve.Count > interactive.BurnCurve.Count);
+        Assert.Equal(accurate.TotalImpulseNs, accurate.TotalImpulseNs, 6);
+    }
+
+    [Fact]
+    public void Evaluate_IsDeterministicForTheSameDesign()
+    {
+        var design = EngineDesign.SolidDefault with
+        {
+            PropellantId = "ballistite",
+            Grain = GrainGeometry.DogBone,
+        };
+        var first = EngineEvaluator.Evaluate(design);
+        var second = EngineEvaluator.Evaluate(design);
+        Assert.Equal(first.ThrustN, second.ThrustN, 9);
+        Assert.Equal(first.BurnTimeS, second.BurnTimeS, 9);
+        Assert.Equal(first.Reliability, second.Reliability, 9);
+        Assert.Equal(first.BurnCurve.Count, second.BurnCurve.Count);
+    }
+
+    [Fact]
+    public void Evaluate_UnknownPropellantThrows()
+    {
+        Assert.Throws<ArgumentException>(() => HardwareCatalogue.GetLiquid("nope"));
+        Assert.Throws<ArgumentException>(() => HardwareCatalogue.GetSolid("nope"));
+        Assert.False(HardwareCatalogue.TryGetLiquid("nope", out _));
+        Assert.False(HardwareCatalogue.TryGetSolid("nope", out _));
+    }
+
+    [Fact]
+    public void Evaluate_BadDesignClampsInputsInsteadOfProducingNaNs()
+    {
+        var result = EngineEvaluator.Evaluate(new EngineDesign
+        {
+            ThroatDiameterMm = -5,
+            ChamberPressureBar = double.NaN,
+            ExitDiameterMm = 0,
+            AmbientPressureBar = -3,
+        });
+        Assert.True(double.IsFinite(result.ThrustN));
+        Assert.True(result.ThrustN > 0);
+        Assert.True(double.IsFinite(result.Reliability));
+    }
+}

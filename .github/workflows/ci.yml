@@ -172,6 +172,12 @@ jobs:
           run_smoke moon moon-maintenance --maintenance
           run_smoke mars mars-maintenance --maintenance
 
+          # M6 C1 hardware designer: both liquid and solid parameter-to-outcome paths.
+          run_smoke moon moon-hardware --hardware
+          grep -q 'hardware designer: architecture=PressureFed' "$RUNNER_TEMP/spm-ci-moon-hardware.log"
+          run_smoke moon moon-hardware-solid --hardware --hardware-preset=solid
+          grep -q 'hardware designer: architecture=SolidMotor' "$RUNNER_TEMP/spm-ci-moon-hardware-solid.log"
+
           # Earth water, fluid overlay and barge/port coverage.
           run_smoke earth earth-globe-color --view=globe --overlay=color
           grep -q 'globe cell colours: imagery' "$RUNNER_TEMP/spm-ci-earth-globe-color.log"

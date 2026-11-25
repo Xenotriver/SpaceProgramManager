@@ -1406,6 +1406,50 @@ No files were pushed.
 
 ---
 
+## D56 — Deterministic hardware model and transient test-stand designer
+
+**Date:** 2026-11-25 · **Status:** active
+
+**Decision.** M6 C0/C1 ships a pure `Sim.Hardware` evaluator and a Godot
+test-stand designer screen. The model supports two liquid architectures
+(pressure-fed and turbopump open exhaust) and three early solid propellants with
+seven grain burn-area curves. Player controls cover architecture, propellant,
+chamber sizing by dimensions or target L*, chamber pressure, injector drop, pump
+margin, ambient test-stand pressure, throat, cone/bell nozzle, nozzle length,
+exit diameter, solid grain dimensions, test propellant mass, development pace and
+model passes. The shell draws a cutaway from the same sampled nozzle contour the
+thrust model uses; plume/chamber jitter is a function of the computed
+instability, and an RUD animation is explicitly reserved for a future TEST view.
+
+**Why.** The player asked for a real parameter → outcome designer rather than a
+menu of fixed engines, with both chamber sizing modes and both nozzle types in
+the first slice. Keeping the formulas in `Sim.Hardware` preserves the engine-free
+deterministic core, makes the cutaway and numbers share one source of truth, and
+lets xUnit pin the historical/paper-only tuning. Keeping the design transient
+avoids a save-schema change: `campaign.json`, `slot.json`, tile format and the
+bake fingerprint are untouched for this slice. High-fidelity multi-pass
+evaluation stays the default; a reduction in fidelity would need the player's
+approval before implementation.
+
+**Consequences.** The designer is a second immediate-mode `ShellOverlay` screen
+using the existing raw draw/input pattern, with custom sliders, dropdowns and a
+`#` exact-entry box. Typed numbers are stored verbatim within the control range
+until a slider drag or arrow key re-snaps them. `H` opens it from gameplay, the
+pause menu has a row, and `--hardware` plus optional
+`--hardware-preset=pressure-fed|turbopump|solid` prints a stable result line for
+CI. Factories, delegated management, vehicle integration, the curve editor and
+the TEST/RUD view remain parked.
+
+**Evidence.** `EngineDesignerTests.cs` adds 20 deterministic evaluator tests;
+liquid and solid designer smokes print
+`hardware designer: architecture=PressureFed …` and
+`hardware designer: architecture=SolidMotor …` and pass the 20 ms frame gate at
+p95 `7.14 ms` and `6.94 ms` in the final replay. Full verification: clean build,
+232/232 C#, 22/22 pipeline, 41/41 headless Godot smokes (worst p95 `7.14 ms`),
+clean `git diff --check`. No files were pushed.
+
+---
+
 ## Open decisions
 
 Tracked in [`roadmap.md`](roadmap.md#open-questions): bake-change save migration,
@@ -1426,4 +1470,6 @@ default-off presentation port in `main` after closing the reprojection and
 isolated-timing gaps, and D53 folds that presentation into the globe as a
 high-zoom continuation. D54 settles the two-ring area window, mapped LMB/RMB
 navigation, direct site entry and the shared isometric yaw; D55 settles the
-separate Move screen.
+separate Move screen. D56 settles the deterministic hardware parameter → outcome
+model and the transient test-stand designer; factories, the curve editor and the
+TEST view stay open.

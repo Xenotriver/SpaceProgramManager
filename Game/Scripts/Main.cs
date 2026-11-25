@@ -32,17 +32,17 @@ public partial class Main : Node2D
     private const int MaximumBenchmarkFrames = 3600;
 
     private const string GlobeStatus =
-        "Drag to rotate · wheel zoom · right-drag pan · Tab surface/biome · click a region · / search · M map · T tech · Esc pause";
+        "Drag to rotate · wheel zoom · right-drag pan · Tab surface/biome · click a region · / search · M map · T tech · H hardware · Esc pause";
     private const string RegionStatus =
-        "Wheel zoom · right-drag pan · Tab overlay · 1-5 mode · LMB buildable hex opens site · Enter site · G colony · M map · T tech · Esc back";
+        "Wheel zoom · right-drag pan · Tab overlay · 1-5 mode · LMB buildable hex opens site · Enter site · G colony · M map · T tech · H hardware · Esc back";
     private const string ManagementStatus =
-        "Wheel zoom · right-drag pan · Q/E rotate 60° · 1-5 overlay · Tab cycle · [ ] relief · Enter site · M map · T tech · Esc back";
+        "Wheel zoom · right-drag pan · Q/E rotate 60° · 1-5 overlay · Tab cycle · [ ] relief · Enter site · M map · T tech · H hardware · Esc back";
     private const string SiteStatus =
-        "Wheel zoom · right-drag pan · click cell to place · , / . building · Del remove · C clear · M map · T tech · Esc back";
+        "Wheel zoom · right-drag pan · click cell to place · , / . building · Del remove · C clear · M map · T tech · H hardware · Esc back";
     private const string AreaStatus =
-        "wheel zoom · right-drag pan · G isometric · 1-5 overlay · Tab cycle · LMB region → region · RMB recentre · V move · M map · T tech · Esc globe";
+        "wheel zoom · right-drag pan · G isometric · 1-5 overlay · Tab cycle · LMB region → region · RMB recentre · V move · M map · T tech · H hardware · Esc globe";
     private const string AreaIsoStatus =
-        "wheel zoom · right-drag pan · G flat · Q/E yaw · [ ] relief · 1-5 overlay · Tab cycle · LMB region → region · RMB recentre · V move · M map · T tech · Esc globe";
+        "wheel zoom · right-drag pan · G flat · Q/E yaw · [ ] relief · 1-5 overlay · Tab cycle · LMB region → region · RMB recentre · V move · M map · T tech · H hardware · Esc globe";
     private const string LodStatus =
         "LOD · wheel zoom · right-drag pan · click tile to open area · zoom out for globe · decorative detail only";
 
@@ -330,6 +330,12 @@ public partial class Main : Node2D
 
         if (HasArgument("--maintenance"))
             _shell.OpenMaintenance();
+
+        if (HasArgument("--hardware"))
+        {
+            _shell.OpenHardware(ArgumentValue("--hardware-preset"));
+            GD.Print(_shell.HardwareStatusLine());
+        }
 
         var shotPath = FindShotPath();
         if (shotPath is not null)
@@ -1523,6 +1529,10 @@ public partial class Main : Node2D
                 _areaView.ToggleProjection();
                 _status = AreaStatusText();
                 QueueRedraw();
+                break;
+
+            case Key.H when !_shell.IsOpen:
+                _shell.OpenHardware();
                 break;
 
             case Key.A when !_shell.IsOpen:

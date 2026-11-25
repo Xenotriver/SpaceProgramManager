@@ -58,6 +58,7 @@ public partial class ShellOverlay : Node2D
         Move,
         Missions,
         Maintenance,
+        Hardware,
     }
 
     private const float RowHeight = 46f;
@@ -113,6 +114,7 @@ public partial class ShellOverlay : Node2D
     private static readonly float[] MapOrbits = { 0.08f, 0.14f, 0.20f, 0.26f, 0.33f, 0.39f, 0.44f, 0.47f, 0.49f };
 
     private readonly List<Toast> _toasts = new();
+    private readonly HardwareDesigner _designer = new();
 
     private Screen _screen = Screen.Closed;
     private Screen _returnScreen = Screen.Main;
@@ -273,6 +275,8 @@ public partial class ShellOverlay : Node2D
         _font = ThemeDB.FallbackFont;
         _fontReady = true;
         SetProcess(true);
+        _designer.CloseRequested = Back;
+        _designer.RedrawRequested = QueueRedraw;
     }
 
     /// <summary>Opens the main menu.</summary>
@@ -396,6 +400,27 @@ public partial class ShellOverlay : Node2D
         QueueRedraw();
     }
 
+    /// <summary>Opens the transient hardware designer from gameplay, pause or <c>--hardware</c>.</summary>
+    public void OpenHardware(string? preset = null)
+    {
+        if (_screen == Screen.Hardware && preset is null)
+        {
+            Close();
+            return;
+        }
+
+        if (preset is not null)
+            _designer.SetPreset(preset);
+
+        _returnScreen = _screen == Screen.Pause ? Screen.Pause : Screen.Closed;
+        _screen = Screen.Hardware;
+        _selected = 0;
+        QueueRedraw();
+    }
+
+    /// <summary>Stable CLI status line for the current designer design.</summary>
+    public string HardwareStatusLine() => _designer.StatusLine();
+
     /// <summary>Replaces the slot list, e.g. after a delete.</summary>
     public void SetSlots(IReadOnlyList<SlotSummary> slots, string? lastSlotId)
     {
@@ -421,6 +446,7 @@ public partial class ShellOverlay : Node2D
         _screen = Screen.Closed;
         _pendingDelete = null;
         _search = string.Empty;
+        _designer.ReleaseDrag();
         QueueRedraw();
     }
 
@@ -439,6 +465,12 @@ public partial class ShellOverlay : Node2D
 
     public override void _Process(double delta)
     {
+        if (_screen == Screen.Hardware)
+        {
+            _designer.Advance((float)delta);
+            QueueRedraw();
+        }
+
         if (_toasts.Count == 0)
             return;
 
@@ -475,7 +507,11 @@ public partial class ShellOverlay : Node2D
             DrawString(_font, new Vector2(layout.Panel.Position.X + 28f, layout.Panel.Position.Y + 68f), layout.Subtitle!,
                 HorizontalAlignment.Left, -1, 12, MutedText);
 
-        if (_screen == Screen.SystemMap)
+        if (_screen == Screen.Hardware)
+        {
+            _designer.Draw(this, _font, layout.Panel, _mouse);
+        }
+        else if (_screen == Screen.SystemMap)
         {
             DrawSystemMap(layout.Panel, layout.Rows);
         }
@@ -646,6 +682,8 @@ public partial class ShellOverlay : Node2D
 
             case InputEventMouseMotion motion:
                 _mouse = motion.Position;
+                if (_screen == Screen.Hardware)
+                    _designer.HandleMotion(motion.Position);
                 QueueRedraw();
                 GetViewport().SetInputAsHandled();
                 break;
@@ -653,6 +691,12 @@ public partial class ShellOverlay : Node2D
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } button:
                 _mouse = button.Position;
                 HandleClick(button.Position);
+                GetViewport().SetInputAsHandled();
+                break;
+
+            case InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left }:
+                if (_screen == Screen.Hardware)
+                    _designer.ReleaseDrag();
                 GetViewport().SetInputAsHandled();
                 break;
         }
@@ -694,6 +738,9 @@ public partial class ShellOverlay : Node2D
 
             return;
         }
+
+        if (_screen == Screen.Hardware && _designer.HandleKey(key))
+            return;
 
         switch (key.Keycode)
         {
@@ -758,6 +805,9 @@ public partial class ShellOverlay : Node2D
     private void HandleClick(Vector2 position)
     {
         var layout = BuildLayout();
+
+        if (_screen == Screen.Hardware && _designer.HandleClick(position, layout.Panel))
+            return;
 
         for (var i = 0; i < layout.Rows.Count; i++)
         {
@@ -908,6 +958,10 @@ public partial class ShellOverlay : Node2D
                 QueueRedraw();
                 break;
 
+            case "screen:hardware":
+                OpenHardware();
+                break;
+
             case "screen:main":
                 _screen = Screen.Main;
                 _selected = 0;
@@ -948,6 +1002,7 @@ public partial class ShellOverlay : Node2D
             case Screen.Move:
             case Screen.Missions:
             case Screen.Maintenance:
+            case Screen.Hardware:
                 _screen = _returnScreen;
                 break;
 
@@ -988,7 +1043,9 @@ public partial class ShellOverlay : Node2D
     private Layout BuildLayout()
     {
         var size = GetViewportRect().Size;
-        var width = Mathf.Min(780f, size.X - 80f);
+        var width = _screen == Screen.Hardware
+            ? Mathf.Min(1180f, size.X - 32f)
+            : Mathf.Min(780f, size.X - 80f);
 
         var specs = new List<RowSpec>();
         string title;
@@ -1062,7 +1119,7 @@ public partial class ShellOverlay : Node2D
                     VisualLodEnabled ? "ON" : "OFF",
                     true, ShellCommand.ToggleVisualLod, null));
                 specs.Add(new RowSpec("Keybinds",
-                    "F5 save · Esc pause/back · / search · M system map · T tech · C missions · X maintenance · A area · R fleet · V move · G colony/iso · Q/E iso yaw · Home active region", null,
+                    "F5 save · Esc pause/back · / search · M system map · T tech · C missions · X maintenance · H hardware · A area · R fleet · V move · G colony/iso · Q/E iso yaw · Home active region", null,
                     false, ShellCommand.None, null));
                 specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "screen:main"));
                 break;
@@ -1084,6 +1141,8 @@ public partial class ShellOverlay : Node2D
                     true, ShellCommand.None, "screen:missions"));
                 specs.Add(new RowSpec("Maintenance", "Repair damaged installations", "X",
                     true, ShellCommand.None, "screen:maintenance"));
+                specs.Add(new RowSpec("Hardware designer", "Design engines and solid motors on the test stand", "H",
+                    true, ShellCommand.None, "screen:hardware"));
                 specs.Add(new RowSpec("Load campaign", "Switch slot and reload the scene", null,
                     true, ShellCommand.None, "screen:slots"));
                 specs.Add(new RowSpec("Settings", null, null, true, ShellCommand.None, "screen:settings"));
@@ -1388,6 +1447,13 @@ public partial class ShellOverlay : Node2D
                 }
 
                 specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "close"));
+                break;
+
+            case Screen.Hardware:
+                title = "HARDWARE DESIGNER · TEST STAND";
+                subtitle = "Pure deterministic model · transient design, nothing written to the campaign";
+                hint = "↑↓ select · ←/→ adjust · # exact entry · Enter edit/cycle · Esc back";
+                fixedHeight = Mathf.Min(840f, size.Y - 20f);
                 break;
 
             default:
