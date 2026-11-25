@@ -450,11 +450,12 @@ follow-up.
 
 ### M6 — Hardware designer
 
-**Status: C0 + C1 shipped (D56, 2026-11-25).** `Sim/Hardware` holds the
+**Status: C0 + C1 shipped (D56/D57, 2026-11-25).** `Sim/Hardware` holds the
 engine-free parameter → outcome model: pressure-fed and turbopump open-exhaust
 liquids, plus GALCIT 53 / GALCIT 61-C / Ballistite solid motors with seven grain
-curves. The evaluator converts UI units to SI, solves nozzle flow, integrates
-the SRM burn curve, and returns thrust, Isp, burn time, mass flow, mass, cost,
+curves. The evaluator converts UI units to SI, derives ambient pressure from
+0–100 km ASL through `StandardAtmosphere`, solves nozzle flow, integrates the
+SRM burn curve, and returns thrust, Isp, burn time, mass flow, mass, cost,
 complexity, stability flags and reliability. No save schema, tile format or bake
 fingerprint changed; designs are transient and are not written to `campaign.json`
 or `slot.json`.
@@ -462,9 +463,9 @@ or `slot.json`.
 C1 is a test-stand-only `ShellOverlay` screen (`H`/`--hardware`) with custom
 dropdowns, sliders and a `#` exact-entry button; typed values stick until a
 slider or arrow key snaps them. The live cutaway draws chamber → throat → nozzle
-from the same sampled contour as the thrust model, with plume jitter driven by
-computed instability. RUD animation is deliberately reserved for the future TEST
-view; a bad design only flags RUD risk here.
+from the same sampled contour as the thrust model; combustion and exhaust jitter
+are clipped inside that outline. RUD animation is deliberately reserved for the
+future TEST view; a bad design only flags RUD risk here.
 
 **Remaining from plan §6.2 (parked):** curve editor, factories, delegated
 manager, vehicle integration and the TEST view. Repository rule: if a
