@@ -14,7 +14,7 @@ playable; Earth is the launch default when its bake exists.
 
 ```powershell
 dotnet build SpaceProgramManager.slnx
-dotnet test Sim.Tests/Sim.Tests.csproj     # expect 232 passing
+dotnet test Sim.Tests/Sim.Tests.csproj     # expect 235 passing
 ```
 
 Godot (machine-specific path):

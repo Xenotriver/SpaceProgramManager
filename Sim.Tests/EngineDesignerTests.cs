@@ -71,6 +71,41 @@ public class EngineDesignerTests
     }
 
     [Fact]
+    public void StandardAtmosphere_FollowsGeopotentialPressureProfile()
+    {
+        Assert.Equal(101_325.0, StandardAtmosphere.PressurePaAtAltitudeKm(0), 1);
+        Assert.Equal(22_699.94, StandardAtmosphere.PressurePaAtAltitudeKm(11), 1);
+        Assert.Equal(5_529.31, StandardAtmosphere.PressurePaAtAltitudeKm(20), 1);
+        Assert.Equal(115.9, StandardAtmosphere.PressurePaAtAltitudeKm(47), 1);
+    }
+
+    [Fact]
+    public void StandardAtmosphere_FallsMonotonicallyToNearVacuum()
+    {
+        var previous = double.MaxValue;
+        for (var altitudeKm = 0; altitudeKm <= 100; altitudeKm += 5)
+        {
+            var pressure = StandardAtmosphere.PressurePaAtAltitudeKm(altitudeKm);
+            Assert.True(pressure < previous, $"pressure at {altitudeKm} km");
+            previous = pressure;
+        }
+
+        Assert.InRange(previous, 0.01, 0.1);
+        Assert.Equal(1.01325, StandardAtmosphere.PressureBarAtAltitudeKm(0), 5);
+    }
+
+    [Fact]
+    public void StandardAtmosphere_ClampsOutOfRangeAndNonFiniteAltitudes()
+    {
+        Assert.Equal(101_325.0, StandardAtmosphere.PressurePaAtAltitudeKm(-10), 1);
+        Assert.Equal(101_325.0, StandardAtmosphere.PressurePaAtAltitudeKm(double.NaN), 1);
+        Assert.Equal(
+            StandardAtmosphere.PressurePaAtAltitudeKm(100),
+            StandardAtmosphere.PressurePaAtAltitudeKm(250),
+            1);
+    }
+
+    [Fact]
     public void PressureFedBaseline_ProducesPlausibleThrustAndIsp()
     {
         var result = EngineEvaluator.Evaluate(new EngineDesign());
@@ -110,13 +145,13 @@ public class EngineDesignerTests
         {
             ExitDiameterMm = 110,
             NozzleLengthMm = 500,
-            AmbientPressureBar = 0,
+            TestAltitudeKm = 100,
         });
         var large = EngineEvaluator.Evaluate(new EngineDesign
         {
             ExitDiameterMm = 260,
             NozzleLengthMm = 900,
-            AmbientPressureBar = 0,
+            TestAltitudeKm = 100,
         });
         Assert.True(large.VacuumSpecificImpulseS > compact.VacuumSpecificImpulseS);
 
@@ -124,7 +159,7 @@ public class EngineDesignerTests
         {
             ExitDiameterMm = 260,
             NozzleLengthMm = 900,
-            AmbientPressureBar = 1.01325,
+            TestAltitudeKm = 0,
         });
         Assert.Contains(seaLevel.Flags, f => f.Code == "FLOW_SEPARATION");
     }
@@ -271,7 +306,7 @@ public class EngineDesignerTests
             ThroatDiameterMm = -5,
             ChamberPressureBar = double.NaN,
             ExitDiameterMm = 0,
-            AmbientPressureBar = -3,
+            TestAltitudeKm = -3,
         });
         Assert.True(double.IsFinite(result.ThrustN));
         Assert.True(result.ThrustN > 0);

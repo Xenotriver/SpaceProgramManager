@@ -26,7 +26,7 @@ dotnet build SpaceProgramManager.slnx
 dotnet test Sim.Tests/Sim.Tests.csproj
 ```
 
-Expected: `powodzenie: 232` — 232 passed, 0 failed, 0 skipped on a machine with
+Expected: `powodzenie: 235` — 235 passed, 0 failed, 0 skipped on a machine with
 `data/moon`, `data/mars` and `data/earth` present. Tests that need a real bake **skip** when it
 is absent — do not make them fail. Set `SPM_REQUIRE_DATA=1` to turn those skips
 into failures (intended for CI).
@@ -45,7 +45,7 @@ installs.
 | `CampaignTests.cs` | 16 | Site-scoped place/remove/clear, local preview footprint, two installations in one hex, independent sites, local overlap/clipping, install-from-save validation, visited tracking, change events |
 | `ChildOrderTests.cs` | 2 | H3 child enumeration order matches h3-py (343 and 286 cells) |
 | `DominantBiomeResolverTests.cs` | 7 | Area share, neighbour majority, distance fallback, priority order |
-| `EngineDesignerTests.cs` | 20 | Static hardware catalogues, burn-area curves, nozzle math/contour, liquid and SRM performance, stability flags, deterministic evaluation |
+| `EngineDesignerTests.cs` | 23 | Static hardware catalogues, burn-area curves, nozzle math/contour, standard atmosphere, liquid and SRM performance, stability flags, deterministic evaluation |
 | `FailureTests.cs` | 11 | Static cause catalogue, damaged/destroyed thresholds, repair bills and timing, event-linked damage, hazard guards, v4 shard round-trip |
 | `HexGridTests.cs` | 5 | H3 index ↔ lat/long round-trip, 6 neighbours on a normal cell, region parent/children, canonical H3 example |
 | `KnownBodiesTests.cs` | 6 | Ready bodies are Moon + Mars + Earth; case-insensitive normalization rejects unknown keys |
@@ -59,7 +59,7 @@ installs.
 | `TechCatalogueTests.cs` | 3 | Tech ids/prerequisites/unlocks, coverage of every building tech requirement, deterministic display order |
 | `WorldLoaderTests.cs` | 20 | Data-root resolution, manifest + tile-header validation, synthetic bake (343 + 286), real Moon, Mars and Earth bakes, water biome parsing, sampled Mars empty-hex elevation |
 
-**Total: 232 test cases.** Real-bake tests skip gracefully when `data/` is
+**Total: 235 test cases.** Real-bake tests skip gracefully when `data/` is
 absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
 
 ## 3. Run the game
@@ -180,8 +180,10 @@ Notes:
 - In the hardware designer, `↑`/`↓` selects a control, `←`/`→` steps or cycles
   it, and `#`/`Enter` opens exact numeric entry. Typed values are kept verbatim
   (subject to the control's range) until a slider drag or arrow key snaps them
-  to the step. `Reset preset` restores the current architecture's defaults; the
-  designer is transient and never writes to a campaign slot.
+  to the step. `Test altitude` replaces direct ambient pressure: 0–100 km ASL
+  maps through `StandardAtmosphere` to ambient pressure for thrust/separation.
+  `Reset preset` restores the current architecture's defaults; the designer is
+  transient and never writes to a campaign slot.
 - `Tab` toggles surface imagery/biome on the globe and cycles overlays in area,
   region and colony views; `1`–`5` select an overlay directly in those views.
   `Q`/`E` rotate the shared isometric yaw in 60° steps in both isometric area
@@ -232,7 +234,7 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 232/232 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 235/235 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
 is not a diff error). Then run all 41 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same

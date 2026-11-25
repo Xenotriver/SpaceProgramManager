@@ -37,7 +37,7 @@ public static class EngineEvaluator
         var chamberLengthM = chamberVolume / chamberArea;
         var lStar = chamberVolume / throatArea;
         var chamberPressurePa = design.ChamberPressureBar * 1e5;
-        var ambientPa = design.AmbientPressureBar * 1e5;
+        var ambientPa = StandardAtmosphere.PressurePaAtAltitudeKm(design.TestAltitudeKm);
         var injectorRatio = design.InjectorPressureDropBar / Math.Max(0.1, design.ChamberPressureBar);
 
         var contour = NozzleMath.Build(
@@ -199,7 +199,7 @@ public static class EngineEvaluator
         var propellant = HardwareCatalogue.GetSolid(design.PropellantId);
         var curve = BurnAreaCatalogue.For(design.Grain);
         var throatArea = ThroatArea(design.ThroatDiameterMm);
-        var ambientPa = design.AmbientPressureBar * 1e5;
+        var ambientPa = StandardAtmosphere.PressurePaAtAltitudeKm(design.TestAltitudeKm);
         var contour = NozzleMath.Build(
             design,
             design.ThroatDiameterMm,

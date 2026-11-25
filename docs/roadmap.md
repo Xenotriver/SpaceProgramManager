@@ -7,7 +7,7 @@
 
 ## Status snapshot
 
-Anchor: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 C0 save v4, C1 tech tree, C2 rover logistics, area-first navigation, C3 missions, C4 failures/repairs and C5 docs/CI closure, Earth playable with water rules, a presentation-only fluid overlay, real pinned geography and a seam-free globe, **232 C# tests + 22 pipeline tests + 41 headless Godot smokes passing**. M5 and Earth are complete; D46 replaces the Earth fixture with real data for local play, D48 removes the gaps between globe cells, D53 folds the visual LOD into the globe (now parked), D54/D55 widen the area window, map its mouse actions and add the dedicated Move screen, and D56 ships the M6 C0/C1 hardware model and test-stand designer.
+Anchor: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 C0 save v4, C1 tech tree, C2 rover logistics, area-first navigation, C3 missions, C4 failures/repairs and C5 docs/CI closure, Earth playable with water rules, a presentation-only fluid overlay, real pinned geography and a seam-free globe, **235 C# tests + 22 pipeline tests + 41 headless Godot smokes passing**. M5 and Earth are complete; D46 replaces the Earth fixture with real data for local play, D48 removes the gaps between globe cells, D53 folds the visual LOD into the globe (now parked), D54/D55 widen the area window, map its mouse actions and add the dedicated Move screen, D56 ships the M6 C0/C1 hardware model and test-stand designer, and D57 adds altitude-driven ambient pressure plus clipped cutaway animation.
 
 | Area | State | Evidence |
 |---|---|---|
@@ -31,8 +31,8 @@ Anchor: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 C0 
 | CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 41 headless Godot smokes with navigation/yaw and hardware-result log assertions, `--frame-budget=20` p95 gate |
 | M5 verification | **Done (M5 C5)** | Clean build, 190/190 C# tests, 5/5 pipeline tests, 25/25 smokes PASS (worst p95 7.14 ms), `git diff --check` clean; D43. Earth verification after D48: 212/212 C#, 22/22 pipeline, 32/32 smokes (worst p95 7.14 ms) |
 | Navigation verification | **Done (D54/D55)** | 19-tile flat window measured at p95 6.67 ms, isometric at p95 6.94 ms; shared-yaw, LMB/RMB, site-entry and Move-screen smokes added to CI; 212/212 C#, 22/22 pipeline, 39/39 smokes (worst p95 7.14 ms) |
-| Hardware verification | **Done (M6 C0/C1, D56)** | 20 evaluator tests cover catalogues, burn curves, nozzle math, liquid/SRM outputs and determinism; liquid and solid designer smokes print stable result lines at p95 6.94–7.14 ms; 232/232 C#, 22/22 pipeline, 41/41 smokes (worst p95 7.14 ms) |
-| Hardware designer | **Done (M6 C0/C1, D56)** | `Sim/Hardware` deterministic liquid/SRM evaluator + transient `H`/`--hardware` designer with cutaway, sliders, dropdowns and exact `#` entry; factories/delegated manager remain parked |
+| Hardware verification | **Done (M6 C0/C1, D56/D57)** | 23 evaluator tests cover catalogues, burn curves, nozzle math, standard atmosphere, liquid/SRM outputs and determinism; liquid and solid designer smokes print stable result lines; 235/235 C#, 22/22 pipeline, 41/41 smokes (worst p95 7.14 ms) |
+| Hardware designer | **Done (M6 C0/C1, D56/D57)** | `Sim/Hardware` deterministic liquid/SRM evaluator + transient `H`/`--hardware` designer with altitude-driven ambient pressure, clipped cutaway, sliders, dropdowns and exact `#` entry; factories/delegated manager remain parked |
 
 ### What "done" means today
 

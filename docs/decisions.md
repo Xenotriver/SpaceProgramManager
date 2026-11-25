@@ -1415,7 +1415,7 @@ test-stand designer screen. The model supports two liquid architectures
 (pressure-fed and turbopump open exhaust) and three early solid propellants with
 seven grain burn-area curves. Player controls cover architecture, propellant,
 chamber sizing by dimensions or target L*, chamber pressure, injector drop, pump
-margin, ambient test-stand pressure, throat, cone/bell nozzle, nozzle length,
+margin, test altitude (D57), throat, cone/bell nozzle, nozzle length,
 exit diameter, solid grain dimensions, test propellant mass, development pace and
 model passes. The shell draws a cutaway from the same sampled nozzle contour the
 thrust model uses; plume/chamber jitter is a function of the computed
@@ -1450,6 +1450,43 @@ clean `git diff --check`. No files were pushed.
 
 ---
 
+## D57 — Altitude-driven test stand and contained cutaway animation
+
+**Date:** 2026-11-25 · **Status:** active
+
+**Decision.** Replace the direct Test Stand Ambient Pressure slider with
+`Test altitude` from 0 to 100 km ASL. `Sim.Hardware.StandardAtmosphere` converts
+geometric altitude through geopotential height, integrates ISA layers to 86 km,
+and extends isothermally to 100 km; `EngineEvaluator` derives ambient pressure
+from that value for liquid and solid nozzle flow. The CLI hardware result line
+stays unchanged so existing CI markers remain stable. In the cutaway, the
+outline is drawn last: chamber glow and streaks are clipped to the chamber and
+shoulder, nozzle streaks are clipped to the sampled contour, and only the free
+plume widens after the exit. RUD animation remains reserved for the TEST view.
+
+**Why.** Altitude is the familiar player-facing control in this genre and gives
+one intuitive range from sea-level testing to vacuum, while the deterministic
+atmosphere keeps thrust/separation honest. The previous glow was a rectangle
+and the plume wobble was applied at the wall, so both could paint outside the
+cutaway; clipping keeps the visual tied to the same contour the evaluator uses.
+
+**Consequences.** `EngineDesign.AmbientPressureBar` becomes `TestAltitudeKm`;
+designs remain transient, so no save schema, tile format or bake fingerprint
+changed. The slider steps by 0.5 km ASL and keeps exact `#` entry, typed values
+still stick until a drag or arrow key snaps them, and the results panel shows
+the derived ambient pressure. Default altitude is 0 km, so hardware smoke
+result lines are unchanged. Factories, delegated management, vehicle
+integration, the curve editor and the TEST/RUD view remain parked.
+
+**Evidence.** `EngineDesignerTests.cs` now has 23 tests covering the geopotential
+pressure profile, monotonic decay to near-vacuum and clamping, alongside the
+existing liquid/SRM evaluator coverage. Full verification: clean build, 235/235
+C#, 22/22 pipeline, 41/41 headless Godot smokes with unchanged liquid/solid
+hardware markers, worst p95 `7.14 ms`, clean `git diff --check`. No files were
+pushed.
+
+---
+
 ## Open decisions
 
 Tracked in [`roadmap.md`](roadmap.md#open-questions): bake-change save migration,
@@ -1471,5 +1508,6 @@ isolated-timing gaps, and D53 folds that presentation into the globe as a
 high-zoom continuation. D54 settles the two-ring area window, mapped LMB/RMB
 navigation, direct site entry and the shared isometric yaw; D55 settles the
 separate Move screen. D56 settles the deterministic hardware parameter → outcome
-model and the transient test-stand designer; factories, the curve editor and the
-TEST view stay open.
+model and the transient test-stand designer; D57 replaces direct ambient pressure
+with altitude and contains the cutaway animation. Factories, the curve editor and
+the TEST view stay open.

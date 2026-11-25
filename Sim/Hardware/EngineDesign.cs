@@ -55,7 +55,7 @@ public sealed record EngineDesign
     public NozzleType Nozzle { get; init; } = NozzleType.Conical;
     public double NozzleLengthMm { get; init; } = 650;
     public double ExitDiameterMm { get; init; } = 260;
-    public double AmbientPressureBar { get; init; } = 1.01325;
+    public double TestAltitudeKm { get; init; } = 0;
 
     public double InjectorPressureDropBar { get; init; } = 4;
     public double PumpMarginPercent { get; init; } = 25;
@@ -120,7 +120,7 @@ public sealed record EngineDesign
             ThroatDiameterMm = Clamp(ThroatDiameterMm, 5, 600),
             NozzleLengthMm = Clamp(NozzleLengthMm, 20, 4000),
             ExitDiameterMm = Clamp(ExitDiameterMm, ThroatDiameterMm + 1, 3000),
-            AmbientPressureBar = Clamp(AmbientPressureBar, 0, 5),
+            TestAltitudeKm = Clamp(TestAltitudeKm, 0, 100),
             InjectorPressureDropBar = Clamp(InjectorPressureDropBar, 0.1, 40),
             PumpMarginPercent = Clamp(PumpMarginPercent, 0, 100),
             GrainOuterDiameterMm = Clamp(GrainOuterDiameterMm, 50, 2000),

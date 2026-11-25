@@ -118,11 +118,11 @@ public sealed class HardwareDesigner
             (d, v) => d with { PumpMarginPercent = v },
             null),
         new(
-            "ambient", "Test stand ambient", "bar", ControlKind.Slider, 0, 1.5, 0.01,
+            "altitude", "Test altitude", "km ASL", ControlKind.Slider, 0, 100, 0.5,
             _ => true,
-            d => Format(d.AmbientPressureBar, "bar"),
-            d => d.AmbientPressureBar,
-            (d, v) => d with { AmbientPressureBar = v },
+            d => Format(d.TestAltitudeKm, "km ASL"),
+            d => d.TestAltitudeKm,
+            (d, v) => d with { TestAltitudeKm = v },
             null),
         new(
             "throat", "Throat Ø", "mm", ControlKind.Slider, 5, 300, 1,
@@ -483,19 +483,19 @@ public sealed class HardwareDesigner
             {
                 Quality = design.Quality,
                 DevelopmentPace = design.DevelopmentPace,
-                AmbientPressureBar = design.AmbientPressureBar,
+                TestAltitudeKm = design.TestAltitudeKm,
             },
             EngineArchitecture.TurbopumpOpenExhaust => EngineDesign.TurbopumpDefault with
             {
                 Quality = design.Quality,
                 DevelopmentPace = design.DevelopmentPace,
-                AmbientPressureBar = design.AmbientPressureBar,
+                TestAltitudeKm = design.TestAltitudeKm,
             },
             _ => EngineDesign.PressureFedDefault with
             {
                 Quality = design.Quality,
                 DevelopmentPace = design.DevelopmentPace,
-                AmbientPressureBar = design.AmbientPressureBar,
+                TestAltitudeKm = design.TestAltitudeKm,
             },
         };
     }
@@ -650,6 +650,12 @@ public sealed class HardwareDesigner
 
     private static Vector2 Center(Rect2 rect) => rect.Position + rect.Size * 0.5f;
 
+    private static float ClampInside(float y, float centerY, float radius, float margin = 2f)
+    {
+        var limit = Mathf.Max(1f, radius - margin);
+        return centerY + Mathf.Clamp(y - centerY, -limit, limit);
+    }
+
     private static void DrawCentered(Node2D canvas, Font font, Vector2 center, string text, int size, Color color)
     {
         var width = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
@@ -682,6 +688,7 @@ public sealed class HardwareDesigner
         var centerY = area.Position.Y + area.Size.Y * 0.44f;
         var startX = area.Position.X + 18f;
         var throatX = startX + area.Size.X * 0.32f;
+        var shoulderStartX = throatX - 18f;
         var nozzleEndX = area.End.X - 18f;
         var nozzleSpan = Mathf.Max(20f, nozzleEndX - throatX);
         var maxRadius = Mathf.Min(area.Size.Y * 0.24f, 58f);
@@ -698,7 +705,7 @@ public sealed class HardwareDesigner
         var top = new List<Vector2>
         {
             new(startX, centerY - chamberRadius),
-            new(throatX - 18f, centerY - chamberRadius),
+            new(shoulderStartX, centerY - chamberRadius),
             new(throatX, centerY - throatRadius),
         };
         var exitRadiusMm = (float)Mathf.Max(0.01, contour.Exit.RadiusMm);
@@ -712,35 +719,111 @@ public sealed class HardwareDesigner
         var polygon = top.Concat(top.AsEnumerable().Reverse().Select(point =>
             new Vector2(point.X, centerY * 2f - point.Y))).ToArray();
         canvas.DrawColoredPolygon(polygon, new Color(0.16f, 0.20f, 0.26f, 0.98f));
-        canvas.DrawPolyline(polygon.Append(polygon[0]).ToArray(), AccentColor, 1.5f, true);
+
+        float InteriorRadius(float x)
+        {
+            if (x <= shoulderStartX)
+                return chamberRadius;
+            if (x < throatX)
+                return Mathf.Lerp(
+                    chamberRadius,
+                    throatRadius,
+                    (x - shoulderStartX) / Mathf.Max(1f, throatX - shoulderStartX));
+            if (x <= nozzleEndX)
+                return RadiusAtAxial(contour, x, throatX, nozzleSpan, throatRadius, exitRadius);
+            return exitRadius;
+        }
 
         var pulse = 0.5f + 0.5f * Mathf.Sin(_time * (4f + instability * 24f));
         var chamberGlow = new Color(1f, 0.62f, 0.24f, 0.10f + 0.18f * pulse * (0.3f + instability));
-        canvas.DrawRect(new Rect2(startX, centerY - chamberRadius, throatX - startX, chamberRadius * 2f), chamberGlow);
-        canvas.DrawLine(new Vector2(startX, centerY), new Vector2(area.End.X - 8f, centerY),
-            new Color(0.55f, 0.65f, 0.78f, 0.35f), 1f);
-
-        var plumeColor = new Color(0.35f, 0.78f, 1f, 0.75f);
-        for (var i = 0; i < 22; i++)
+        var chamberTop = new[]
         {
-            var phase = (_time * (0.35f + instability * 0.35f) + i / 22f) % 1f;
-            var x = throatX + phase * (area.End.X + 26f - throatX);
-            var radius = RadiusAtAxial(contour, x, throatX, nozzleSpan, throatRadius, exitRadius);
-            var spread = x > nozzleEndX ? (x - nozzleEndX) * 0.24f : 0f;
-            var wobble = Mathf.Sin(_time * (12f + i) + i * 1.7f) * instability * 7f * phase;
-            var r = radius + spread;
-            var segment = new Vector2(9f + phase * 12f, 0f);
+            new Vector2(startX + 2f, centerY - chamberRadius + 3f),
+            new Vector2(shoulderStartX, centerY - chamberRadius + 3f),
+            new Vector2(throatX, centerY - throatRadius + 2f),
+        };
+        var chamberPolygon = chamberTop.Concat(chamberTop.Reverse().Select(point =>
+            new Vector2(point.X, centerY * 2f - point.Y))).ToArray();
+        canvas.DrawColoredPolygon(chamberPolygon, chamberGlow);
+
+        for (var i = 0; i < 14; i++)
+        {
+            var phase = (_time * (0.28f + instability * 0.20f) + i / 14f) % 1f;
+            var x = Mathf.Lerp(startX + 5f, throatX - 4f, phase);
+            var x2 = Mathf.Min(throatX, x + 10f + phase * 10f);
+            var radius1 = InteriorRadius(x);
+            var radius2 = InteriorRadius(x2);
+            var wobble = Mathf.Sin(_time * (8f + i) + i * 1.3f) * instability * Mathf.Min(5f, radius1 * 0.25f);
+            var streakColor = new Color(1f, 0.74f, 0.36f, 0.16f + 0.20f * phase);
             canvas.DrawLine(
-                new Vector2(x, centerY - r + wobble),
-                new Vector2(x + segment.X, centerY - r * 1.02f + wobble * 1.2f),
+                new Vector2(x, ClampInside(centerY - radius1 * 0.55f + wobble, centerY, radius1, 2f)),
+                new Vector2(x2, ClampInside(centerY - radius2 * 0.55f + wobble * 1.1f, centerY, radius2, 2f)),
+                streakColor,
+                2f);
+            canvas.DrawLine(
+                new Vector2(x, ClampInside(centerY + radius1 * 0.55f - wobble, centerY, radius1, 2f)),
+                new Vector2(x2, ClampInside(centerY + radius2 * 0.55f - wobble * 1.1f, centerY, radius2, 2f)),
+                streakColor,
+                2f);
+        }
+
+        var innerTop = new List<Vector2> { new(throatX, centerY - throatRadius * 0.86f) };
+        foreach (var sample in contour.Samples.Skip(1))
+        {
+            var x = throatX + nozzleSpan * (float)sample.AxialMm / Mathf.Max(1f, (float)contour.Exit.AxialMm);
+            var radius = Mathf.Max(1f, (float)sample.RadiusMm * radiusScale * 0.86f);
+            innerTop.Add(new Vector2(x, centerY - radius));
+        }
+
+        var innerPolygon = innerTop.Concat(innerTop.AsEnumerable().Reverse().Select(point =>
+            new Vector2(point.X, centerY * 2f - point.Y))).ToArray();
+        canvas.DrawColoredPolygon(innerPolygon,
+            new Color(0.28f, 0.72f, 1f, 0.07f + 0.10f * pulse * (0.3f + instability)));
+
+        for (var i = 0; i < 18; i++)
+        {
+            var phase = (_time * (0.42f + instability * 0.24f) + i / 18f) % 1f;
+            var x = Mathf.Lerp(throatX, nozzleEndX, phase);
+            var x2 = Mathf.Min(nozzleEndX, x + 10f + phase * 14f);
+            var radius1 = InteriorRadius(x);
+            var radius2 = InteriorRadius(x2);
+            var wobble = Mathf.Sin(_time * (11f + i) + i * 1.7f) * instability * Mathf.Min(4f, radius1 * 0.22f);
+            var streakColor = new Color(0.38f, 0.82f, 1f, 0.18f + 0.18f * phase);
+            canvas.DrawLine(
+                new Vector2(x, ClampInside(centerY - radius1 * 0.68f + wobble, centerY, radius1, 2f)),
+                new Vector2(x2, ClampInside(centerY - radius2 * 0.68f + wobble * 1.1f, centerY, radius2, 2f)),
+                streakColor,
+                Mathf.Clamp(2.5f - phase, 1f, 2.5f));
+            canvas.DrawLine(
+                new Vector2(x, ClampInside(centerY + radius1 * 0.68f - wobble, centerY, radius1, 2f)),
+                new Vector2(x2, ClampInside(centerY + radius2 * 0.68f - wobble * 1.1f, centerY, radius2, 2f)),
+                streakColor,
+                Mathf.Clamp(2.5f - phase, 1f, 2.5f));
+        }
+
+        for (var i = 0; i < 14; i++)
+        {
+            var phase = (_time * (0.30f + instability * 0.25f) + i / 14f) % 1f;
+            var x = Mathf.Lerp(nozzleEndX, area.End.X + 30f, phase);
+            var radius = exitRadius + (x - nozzleEndX) * 0.20f;
+            var wobble = Mathf.Sin(_time * (10f + i) + i * 1.7f) * instability * 6f * phase;
+            var segment = 9f + phase * 12f;
+            var plumeColor = new Color(0.35f, 0.78f, 1f, 0.55f * (1f - phase * 0.6f));
+            canvas.DrawLine(
+                new Vector2(x, centerY - radius * 0.86f + wobble),
+                new Vector2(x + segment, centerY - radius * 0.88f + wobble * 1.2f),
                 plumeColor,
                 Mathf.Clamp(3f - phase * 1.5f, 1f, 3f));
             canvas.DrawLine(
-                new Vector2(x, centerY + r + wobble),
-                new Vector2(x + segment.X, centerY + r * 1.02f + wobble * 1.2f),
+                new Vector2(x, centerY + radius * 0.86f + wobble),
+                new Vector2(x + segment, centerY + radius * 0.88f + wobble * 1.2f),
                 plumeColor,
                 Mathf.Clamp(3f - phase * 1.5f, 1f, 3f));
         }
+
+        canvas.DrawLine(new Vector2(startX, centerY), new Vector2(area.End.X - 8f, centerY),
+            new Color(0.55f, 0.65f, 0.78f, 0.35f), 1f);
+        canvas.DrawPolyline(polygon.Append(polygon[0]).ToArray(), AccentColor, 1.5f, true);
 
         canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.Position.Y + 18f),
             "CUTAWAY · chamber → throat → nozzle", HorizontalAlignment.Left, -1, 12, MutedColor);
@@ -800,7 +883,9 @@ public sealed class HardwareDesigner
             $"Mass flow     {Performance.MassFlowKgS:F2} kg/s",
             $"Total impulse {Performance.TotalImpulseNs / 1000f:N0} kN·s",
             $"Propellant    {Performance.PropellantMassKg:F0} kg",
+            $"Altitude      {Design.TestAltitudeKm:F1} km ASL",
         };
+        var ambientBar = StandardAtmosphere.PressureBarAtAltitudeKm(Design.TestAltitudeKm);
         var rightLines = new[]
         {
             $"Pc            {Performance.ChamberPressureBar:F1} bar",
@@ -811,6 +896,7 @@ public sealed class HardwareDesigner
             $"Cost          {Performance.CostCredits:N0} cr",
             $"Complexity    {Performance.ComplexityIndex:P0}",
             $"Development   {Performance.DevelopmentMonths:F1} mo",
+            $"Ambient       {ambientBar:F3} bar",
         };
 
         for (var i = 0; i < lines.Length; i++)

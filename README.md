@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 complete (save v4, tech tree, rover logistics, missions, failures/repairs and docs/CI closure), Earth playable with real pinned geography, the 19-tile area window with mapped LMB/RMB navigation, a dedicated Move screen and shared isometric yaw, plus the M6 test-stand hardware designer, **232 C# tests + 22 pipeline tests + 41 headless Godot smokes passing**.
+Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 complete (save v4, tech tree, rover logistics, missions, failures/repairs and docs/CI closure), Earth playable with real pinned geography, the 19-tile area window with mapped LMB/RMB navigation, a dedicated Move screen and shared isometric yaw, plus the M6 test-stand hardware designer, **235 C# tests + 22 pipeline tests + 41 headless Godot smokes passing**.
 
 | Area | State |
 |---|---|
@@ -34,7 +34,7 @@ Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 c
 | Multi-body | **Done (M4, extended for Earth)** — Moon + Mars + Earth, body-keyed saves, cross-body refusal, system-map travel; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** — real Moon/Mars/Earth colour sidecars in globe, region and colony views; Earth CI uses a synthetic fixture; biome fallback |
 | Water presentation | **Done (Earth)** — presentation-only fluid sidecar with flat water fills and river strokes; biome byte remains authoritative |
-| Hardware designer | **Done (M6 C0/C1, D56)** — deterministic liquid/SRM evaluator plus transient `H`/`--hardware` test-stand designer with live cutaway and exact `#` entry; factories/TEST view parked |
+| Hardware designer | **Done (M6 C0/C1, D56/D57)** — deterministic liquid/SRM evaluator plus transient `H`/`--hardware` test-stand designer with altitude-based ambient pressure, clipped live cutaway and exact `#` entry; factories/TEST view parked |
 | CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 41 headless Godot smokes, 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
@@ -113,8 +113,10 @@ mouse for the same actions.
 arrow key snaps them to the control step. Pressure-fed/turbopump liquids use
 Aniline/RFNA, Tonka-250/SV-Stoff, 75% ethanol/LOX or gasoline/kerosene + LOX;
 solid motors use GALCIT 53, GALCIT 61-C or Ballistite with seven grain shapes.
-The cutaway and result panel come from the same deterministic `Sim.Hardware`
-evaluation. Designs are transient and are not saved to the campaign.
+Test altitude runs from 0–100 km ASL and derives ambient pressure from a
+deterministic Earth-standard atmosphere. The result panel and clipped cutaway
+come from the same `Sim.Hardware` evaluation; combustion and exhaust stay inside
+the chamber/nozzle outline. Designs are transient and are not saved to the campaign.
 
 **Globe**
 
