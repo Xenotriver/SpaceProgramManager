@@ -1568,6 +1568,39 @@ No files were pushed.
 
 ---
 
+## D60 — Persistent engine production and 1940s presets
+
+**Date:** 2026-12-04 · **Status:** active
+
+**Decision.** Add a shared Engine Factory building and seven ready-made catalogue
+entries. Each finished factory can hold eight paid orders, processed in FIFO
+order while powered and operational. The normal clock runs when the player
+returns from the modal screen. Empty queues draw no power. Completed engines
+go into campaign inventory; clearing a queue requires confirmation, gives no
+refund, and is required before demolition. Costs and durations are game balance
+values. Tiny Tim, A-4 Model 39 and RD-100 use labeled stylized game models.
+WAC Corporal uses the RFNA/Aniline benchmark; Viking has its own ethanol label
+and uses the existing alcohol model coefficients as a proxy. The XLR11 represents
+four identical liquid chambers with a shared test propellant load and a cutaway
+of one chamber.
+
+**Why.** The player chose persistent infrastructure. Keeping payment, work
+remaining and completed inventory together makes factory operations atomic at
+the metadata-file boundary. Region shards still provide placement and operating
+conditions; they do not carry a second copy of factory state.
+
+**Consequences.** Save v5 migrates v1–v4 in memory, seeds empty factory state
+and keeps the bake fingerprint and `slot.json` contract. Designer edits, curves
+and TEST runs stay transient. Factory output is a catalogue item, independent
+of the current test-stand edits. Vehicle integration, families, delegated
+management, TVC, and advanced factory mechanics stay parked.
+
+**Evidence.** Unit tests cover gates, payments, FIFO progress, power and pause,
+reload, cancellation, preset evaluation and v4 migration. The Godot smoke
+submits an order, saves mid-production and resumes it on a second launch.
+
+---
+
 ## Open decisions
 
 Tracked in [`roadmap.md`](roadmap.md#open-questions): bake-change save migration,
@@ -1591,5 +1624,6 @@ navigation, direct site entry and the shared isometric yaw; D55 settles the
 separate Move screen. D56 settles the deterministic hardware parameter → outcome
 model and the transient test-stand designer; D57 replaces direct ambient pressure
 with altitude and contains the cutaway animation; D58 settles the deterministic
-transient TEST view; D59 settles the transient thrust-vs-time curve editor.
-Factories, engine families, TVC and vehicle integration stay open.
+transient TEST view; D59 settles the transient thrust-vs-time curve editor;
+D60 adds persistent catalogue production. Advanced factory mechanics, delegated
+management, engine families, TVC and vehicle integration stay open.

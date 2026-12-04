@@ -276,6 +276,13 @@ public partial class SiteView : Node2D
         if (_campaign is null || _tile is null)
             return false;
 
+        if (_campaign.TryGetAt(_tile, _hexOrdinal, cell, out var selected)
+            && selected?.DefId == EngineFactoryState.BuildingId && _campaign.Factory(selected.Id) is not null)
+        {
+            EmitSignal(SignalName.PlacementFeedback, false, "Cancel this factory's orders in Hardware → Factories before removing it.");
+            return false;
+        }
+
         if (!_campaign.TryRemove(_tile, _hexOrdinal, cell, out var building) || building is null)
         {
             EmitSignal(SignalName.PlacementFeedback, false, $"No installation at {cell}");
@@ -308,6 +315,12 @@ public partial class SiteView : Node2D
             .Where(site => (ulong)site.ParentHex == (ulong)_tile.Cells[_hexOrdinal])
             .SelectMany(site => site.Installations)
             .ToArray();
+
+        if (snapshot.Any(building => building.DefId == EngineFactoryState.BuildingId && _campaign.Factory(building.Id) is not null))
+        {
+            EmitSignal(SignalName.PlacementFeedback, false, "Cancel the factory orders in Hardware → Factories before clearing.");
+            return 0;
+        }
 
         var removed = 0;
         foreach (var installation in snapshot)

@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 complete (save v4, tech tree, rover logistics, missions, failures/repairs and docs/CI closure), Earth playable with real pinned geography, the 19-tile area window with mapped LMB/RMB navigation, a dedicated Move screen and shared isometric yaw, plus the M6 test-stand hardware designer with a transient thrust-curve editor, **250 C# tests + 22 pipeline tests + 43 headless Godot smokes passing**.
+Snapshot: **2026-12-04**. Moon, Mars and Earth are playable. M6 C4b adds ready-made 1940s engine presets and persistent factory production with save v5. Verification includes **258 C# tests, 22 pipeline tests and 46 headless Godot checks**.
 
 | Area | State |
 |---|---|
@@ -22,7 +22,7 @@ Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 c
 | Sim core (engine-free) | **Done** — H3, biomes, water placement, movement, routing, tiles, site scoring, per-body building catalogues, sites, campaign, save store, slot catalogue |
 | Godot runtime | **Done** — main menu, slots, body selection, system map, seam-free H3-boundary globe, region/colony inspectors, site placement, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** — new/continue/load, manual save, toasts, pause, region search, settings, per-body last slots |
-| M5 save contract | **Done (M5 C0)** — schema v4 for contracts, events, rover fleet and typed failure/repair; v1–v3 migrate in memory |
+| Campaign saves | **v5 (M6 C4b)** — adds factory queues and finished inventory to the M5 state; v1–v4 migrate in memory |
 | Tech tree | **Done (M5 C1)** — science-point purchases, prerequisites, `T` screen and `--tech` automation |
 | Rover logistics | **Done (M5 C2, extended for Earth)** — garage/rover and port/barge purchases, terrain-aware cross-region routing, fleet and Move screens, `A`/`R`/`V` keys, area view; D39/D55 |
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
@@ -34,8 +34,9 @@ Snapshot: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 c
 | Multi-body | **Done (M4, extended for Earth)** — Moon + Mars + Earth, body-keyed saves, cross-body refusal, system-map travel; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** — real Moon/Mars/Earth colour sidecars in globe, region and colony views; Earth CI uses a synthetic fixture; biome fallback |
 | Water presentation | **Done (Earth)** — presentation-only fluid sidecar with flat water fills and river strokes; biome byte remains authoritative |
-| Hardware designer | **Done (M6 C0/C1/C2/C3, D56–D59)** — deterministic liquid/SRM evaluator plus transient `H`/`--hardware` designer with altitude-based ambient pressure, clipped live cutaway, exact `#` entry, a deterministic `T` TEST run and a transient thrust-vs-time curve editor; factories remain parked |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 43 headless Godot smokes, 20 ms p95 frame budget |
+| Hardware designer | **Done (M6 C0–C3)** — deterministic liquid/SRM test stand with an Earth-standard atmosphere, clipped live cutaway, exact `#` entry, seeded TEST runs and a transient curve editor |
+| Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 46 headless Godot checks, 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
 mirrored in the working plan at `~/.opencode/plan/game_development_plan.md`.
@@ -125,6 +126,17 @@ TEST samples and the cutaway, with a playback marker on the curve graph. `T` or
 nominal, anomaly or RUD outcomes and animate the failure inside the same clipped
 cutaway. Designs, curves and test runs are transient and are not saved to the
 campaign.
+
+**Engine production**
+
+Place an **Engine Factory** from the site building catalogue, then finish
+construction and give it 5 kW of regional power. Open `H` → `F` (**Factories**),
+cycle to the installation and the engine you want, then choose **Queue one engine**.
+Each factory holds up to eight prepaid orders. Return to the map and run the clock
+to produce them; finished units go to campaign inventory. You can see the count
+for each design by changing the selected preset. Cancel pending orders before
+demolishing a factory; cancellation requires confirmation and gives no refund.
+`H` → `P` (**Presets**) loads a catalogue design for transient testing.
 
 **Globe**
 
@@ -282,7 +294,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--rot=<degrees>` | Colony or isometric-area camera angle, quantised to the nearest 60° |
 | `--relief=<scale>` | Colony or isometric-area relief exaggeration (default `1.0`) |
 | `--active=<defId>` | Select the building definition to place; site view only |
-| `--place=<q>,<r>` | Place the active building at a local grid cell; repeat the flag for more installations; requires `--view=site` |
+| `--place=<q>,<r>[,<building-id>]` | Place at a local grid cell; optional building id selects the building; repeat the flag for more installations; requires `--view=site` |
 | `--route=<from>,<to>` | Plan a rover route between two fine-hex ordinals in the region view |
 | `--dispatch=<rover-id>,<region>,<hex>` | Dispatch a rover along a planned cross-region route |
 | `--speed=<km/h>` | Rover base speed (default `8`) |
@@ -298,7 +310,10 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--hardware` | Open the hardware designer and print its result line after startup |
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its marker |
 | `--hardware-test` | With `--hardware`, print the deterministic TEST outcome line |
-| `--hardware-preset=<pressure-fed\|turbopump\|solid>` | Designer preset for `--hardware` (default `pressure-fed`) |
+| `--hardware-preset=<id>` | Designer preset for `--hardware`: `pressure-fed`, `turbopump`, `solid` or a catalogue id such as `xlr11_rmi6000c4` |
+| `--factories` | Open the factory screen and print the active region's queue count and campaign inventory |
+| `--factory-queue=<id>` | Queue one catalogue unit in a completed factory in the open region; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1) |
+| `--factory-work=<hours>` | With `--factories` or `--factory-queue`, advance the campaign after startup orders |
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`) |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign |
 | `--nosave` | Disable persistence for this run |

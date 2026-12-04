@@ -474,6 +474,12 @@ public sealed partial class CampaignState
         if (!state.TryGetAt(tile.Cells[hexOrdinal], localCell, out removed) || removed is null)
             return false;
 
+        if (HasEngineOrders(removed))
+        {
+            removed = null;
+            return false;
+        }
+
         state.Remove(removed);
         Touch(regionIndex);
         return true;
@@ -485,7 +491,11 @@ public sealed partial class CampaignState
         ArgumentNullException.ThrowIfNull(tile);
 
         var regionIndex = tile.Entry.Index;
-        var removed = GetRegion(regionIndex).Clear();
+        var region = GetRegion(regionIndex);
+        if (region.Buildings.Any(HasEngineOrders))
+            return 0;
+
+        var removed = region.Clear();
 
         if (removed > 0)
             Touch(regionIndex);
@@ -684,7 +694,7 @@ public sealed partial class CampaignState
             {
                 case BuildingStatus.Operational:
                     operational++;
-                    if (building.Paused)
+                    if (building.Paused || (building.DefId == EngineFactoryState.BuildingId && !HasEngineOrders(building)))
                         break;
                     if (def.PowerKw < 0.0)
                         supply += -def.PowerKw;
@@ -789,7 +799,7 @@ public sealed partial class CampaignState
                 building.StatusReason = string.Empty;
                 building.Progress = Math.Min(1.0, building.Progress + hours / def.BuildTimeHours);
 
-                if (building.Progress >= 1.0)
+                if (building.Progress >= 1.0 - 1e-9)
                 {
                     CompleteConstruction(building, now);
                     completed++;
@@ -803,7 +813,7 @@ public sealed partial class CampaignState
             building.Status = BuildingStatus.Operational;
             building.StatusReason = building.Paused ? "paused" : string.Empty;
 
-            if (!building.Paused)
+            if (!building.Paused && (def.Id != EngineFactoryState.BuildingId || HasEngineOrders(building)))
                 candidates.Add(new Candidate(building, def));
         }
 
@@ -814,6 +824,11 @@ public sealed partial class CampaignState
         ApplyInputBalance(active, hours, ref idled);
         ApplyThroughput(active, hours);
         ApplyMaintenance(region, ref idled);
+        foreach (var candidate in active)
+        {
+            if (candidate.Def.Id == EngineFactoryState.BuildingId && candidate.Building.Status == BuildingStatus.Operational)
+                AdvanceFactory(candidate.Building.Id, hours);
+        }
     }
 
     private List<Candidate> ApplyPowerBalance(List<Candidate> candidates, ref int idled)

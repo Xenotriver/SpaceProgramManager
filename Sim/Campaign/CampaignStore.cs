@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using H3;
 using Sim.Buildings;
+using Sim.Hardware;
 using Sim.Site;
 
 namespace Sim.Campaign;
@@ -22,8 +23,8 @@ public sealed class CampaignStore
     /// <summary>Format id written into every save file.</summary>
     public const string FormatId = "spm-campaign";
 
-    /// <summary>Current save schema version (v4 adds contracts, events and rovers).</summary>
-    public const int Version = 4;
+    /// <summary>Current save schema version (v5 adds engine production).</summary>
+    public const int Version = 5;
 
     /// <summary>Oldest schema that can be read and migrated in place.</summary>
     public const int OldestSupportedVersion = 1;
@@ -125,6 +126,10 @@ public sealed class CampaignStore
                 .OrderBy(rover => rover.Id, StringComparer.Ordinal)
                 .Select(ToDto)
                 .ToList(),
+            EngineFactories = meta.EngineFactories.OrderBy(pair => pair.Key)
+                .ToDictionary(pair => pair.Key, pair => pair.Value.Queue.ToList()),
+            EngineInventory = meta.EngineInventory.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
         };
 
         WriteAtomic(MetaPath, JsonSerializer.Serialize(dto, JsonOptions));
@@ -215,7 +220,39 @@ public sealed class CampaignStore
         }
 
         ApplyM5Blocks(dto, meta);
+        if (dto.Version >= 5)
+            ApplyEngineProduction(dto, meta, path);
         return meta;
+    }
+
+    private static void ApplyEngineProduction(CampaignDto dto, CampaignMeta meta, string path)
+    {
+        foreach (var (installationId, orders) in dto.EngineFactories ?? new())
+        {
+            if (installationId == Guid.Empty || orders is null || orders.Count is < 1 or > EngineFactoryState.QueueCapacity)
+                throw new InvalidDataException($"{path}: invalid engine factory queue.");
+
+            var factory = new EngineFactoryState();
+            foreach (var order in orders)
+            {
+                if (order is null || string.IsNullOrEmpty(order.PresetId)
+                    || EnginePresetCatalogue.Find(order.PresetId)?.Id != order.PresetId
+                    || !double.IsFinite(order.RemainingHours) || order.RemainingHours <= 0)
+                    throw new InvalidDataException($"{path}: invalid or unsupported engine order.");
+
+                factory.Orders.Add(order);
+            }
+
+            meta.EngineFactories.Add(installationId, factory);
+        }
+
+        foreach (var (presetId, count) in dto.EngineInventory ?? new())
+        {
+            if (count <= 0 || EnginePresetCatalogue.Find(presetId)?.Id != presetId)
+                throw new InvalidDataException($"{path}: invalid or unsupported engine inventory entry.");
+
+            meta.EngineInventory.Add(presetId, count);
+        }
     }
 
     /// <summary>
@@ -424,7 +461,12 @@ public sealed class CampaignStore
         RegionDto? dto;
         try
         {
-            dto = JsonSerializer.Deserialize<RegionDto>(File.ReadAllText(path, Encoding.UTF8), JsonOptions);
+            var json = File.ReadAllText(path, Encoding.UTF8);
+            var header = JsonSerializer.Deserialize<RegionHeaderDto>(json, JsonOptions);
+            if (header is null)
+                throw new InvalidDataException($"{path}: empty region file.");
+            EnsureSupported(header.Format, header.Version, path);
+            dto = JsonSerializer.Deserialize<RegionDto>(json, JsonOptions);
         }
         catch (JsonException ex)
         {
@@ -433,8 +475,6 @@ public sealed class CampaignStore
 
         if (dto is null)
             throw new InvalidDataException($"{path}: empty region file.");
-
-        EnsureSupported(dto.Format, dto.Version, path);
 
         if (!TryParseHex(dto.Region, out var storedRegion) || (ulong)storedRegion != regionIndex)
             throw new InvalidDataException($"{path}: region index does not match the file name.");
@@ -461,16 +501,16 @@ public sealed class CampaignStore
         }
         else
         {
-            // A v3/v4 shard must declare its sites explicitly. A missing `sites`
+            // A v3+ shard must declare its sites explicitly. A missing `sites`
             // field or a legacy `buildings` field means this file was not written
             // by the current schema. Loading it as an empty region would drop its
             // installations on the next save, so refuse it and let the caller
             // quarantine the shard instead of silently overwriting it.
             if (dto.Sites is null)
-                throw new InvalidDataException($"{path}: v3/v4 shard is missing 'sites'.");
+                throw new InvalidDataException($"{path}: v3+ shard is missing 'sites'.");
 
-            if (dto.Buildings is { Count: > 0 })
-                throw new InvalidDataException($"{path}: v3/v4 shard contains legacy 'buildings'.");
+            if (dto.Buildings is not null)
+                throw new InvalidDataException($"{path}: v3+ shard contains legacy 'buildings'.");
 
             foreach (var site in dto.Sites)
             {
@@ -927,12 +967,13 @@ public sealed class CampaignStore
     private static void EnsureSupported(string format, int version, string path)
     {
         if (!string.Equals(format, FormatId, StringComparison.Ordinal))
-            throw new InvalidDataException($"{path}: expected format '{FormatId}', got '{format}'.");
+            throw new InvalidDataException($"{path}: expected format '{FormatId}', got '{format}'.",
+                new NotSupportedException());
 
         if (version < OldestSupportedVersion || version > Version)
             throw new InvalidDataException(
                 $"{path}: save version {version} is not supported (runtime supports " +
-                $"{OldestSupportedVersion}..{Version}).");
+                $"{OldestSupportedVersion}..{Version}).", new NotSupportedException());
     }
 
     private static object? ToPrimitive(object? value) => value switch
@@ -995,8 +1036,8 @@ public sealed class CampaignStore
 
     private sealed class CampaignDto
     {
-        public string Format { get; set; } = FormatId;
-        public int Version { get; set; } = CampaignStore.Version;
+        public string Format { get; set; } = string.Empty;
+        public int Version { get; set; }
         public string BodyKey { get; set; } = string.Empty;
         public int FineResolution { get; set; }
         public int RegionResolution { get; set; }
@@ -1016,6 +1057,8 @@ public sealed class CampaignStore
         public ContractBlockDto? Contracts { get; set; }
         public EventBlockDto? Events { get; set; }
         public List<RoverDto>? Rovers { get; set; }
+        public Dictionary<Guid, List<EngineProductionOrder>>? EngineFactories { get; set; }
+        public Dictionary<string, long>? EngineInventory { get; set; }
     }
 
     private sealed class ContractBlockDto
@@ -1077,10 +1120,14 @@ public sealed class CampaignStore
         public Dictionary<string, double> Cargo { get; set; } = new(StringComparer.Ordinal);
     }
 
-    private sealed class RegionDto
+    private class RegionHeaderDto
     {
-        public string Format { get; set; } = FormatId;
-        public int Version { get; set; } = CampaignStore.Version;
+        public string Format { get; set; } = string.Empty;
+        public int Version { get; set; }
+    }
+
+    private sealed class RegionDto : RegionHeaderDto
+    {
         public string Region { get; set; } = string.Empty;
 
         /// <summary>v1/v2 shards: one flat record per centre hex.</summary>

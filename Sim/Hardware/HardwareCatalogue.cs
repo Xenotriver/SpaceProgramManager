@@ -107,6 +107,13 @@ public static class HardwareCatalogue
             DevelopmentDifficulty: 0.48,
             Fidelity: "historical benchmark",
             Notes: "AJ-10 class lineage; tuned as an early-era benchmark, not a modern staged-combustion engine."),
+        new LiquidPropellantPair(
+            "lox-ethanol", "LOX / ethanol", "Liquid oxygen", "Ethyl alcohol",
+            "Cryogenic alcohol", false,
+            Gamma: 1.22, MolarMassKgPerMol: 0.0230, CharacteristicVelocityMps: 1660,
+            OptimalMixtureRatio: 1.30, OptimalLStarM: 1.40, MinLStarM: 0.85, MaxLStarM: 2.40,
+            MaxPressureFedPcBar: 14, MaxPumpPcBar: 26, DevelopmentDifficulty: 0.50,
+            Fidelity: "gameplay proxy", Notes: "Uses the alcohol benchmark coefficients pending separate calibration."),
     };
 
     public static IReadOnlyList<SolidPropellant> SolidPropellants { get; } = new[]

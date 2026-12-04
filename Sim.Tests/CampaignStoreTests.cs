@@ -169,15 +169,17 @@ public class CampaignStoreTests : IDisposable
         Assert.Equal(new[] { "nuclear_power" }, loaded.UnlockedTechs);
     }
 
-    [Fact]
-    public void Meta_MigratesV3SaveToV4Defaults()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Meta_MigratesV2AndV3ToCurrentDefaults(int version)
     {
         var store = new CampaignStore(_root);
         Directory.CreateDirectory(_root);
         File.WriteAllText(store.MetaPath, $$"""
             {
               "format": "spm-campaign",
-              "version": 3,
+              "version": {{version}},
               "bodyKey": "{{Fingerprint.BodyKey}}",
               "fineResolution": {{Fingerprint.FineResolution}},
               "regionResolution": {{Fingerprint.RegionResolution}},
@@ -209,10 +211,12 @@ public class CampaignStoreTests : IDisposable
 
         store.SaveMeta(loaded, Fingerprint);
         var json = File.ReadAllText(store.MetaPath);
-        Assert.Contains("\"version\": 4", json);
+        Assert.Contains($"\"version\": {CampaignStore.Version}", json);
         Assert.Contains("\"contracts\"", json);
         Assert.Contains("\"events\"", json);
         Assert.Contains("\"rovers\"", json);
+        Assert.Contains("\"engineFactories\": {}", json);
+        Assert.Contains("\"engineInventory\": {}", json);
     }
 
     [Fact]
@@ -311,12 +315,85 @@ public class CampaignStoreTests : IDisposable
     }
 
     [Fact]
+    public void V4Slot_LoadsWithoutFactoryStateAndKeepsEconomyAndSiteIdentity()
+    {
+        var store = new CampaignStore(_root);
+        Directory.CreateDirectory(Path.Combine(_root, "regions"));
+        File.WriteAllText(store.MetaPath, $$"""
+            {
+              "format": "spm-campaign", "version": 4,
+              "bodyKey": "{{Fingerprint.BodyKey}}", "fineResolution": {{Fingerprint.FineResolution}},
+              "regionResolution": {{Fingerprint.RegionResolution}}, "regionCount": {{Fingerprint.RegionCount}},
+              "generatedUtc": "{{Fingerprint.GeneratedUtc}}", "credits": 421500, "gameTimeHours": 25,
+              "stockpile": { "metals": 19 }, "activeRegion": "123"
+            }
+            """);
+        File.WriteAllText(store.RegionPath(123), $$"""
+            {
+              "format": "spm-campaign", "version": 4, "region": "123",
+              "sites": [{ "parentHex": "{{(ulong)CenterHex}}", "installations": [
+                { "id": "11111111-1111-1111-1111-111111111111", "defId": "rtg_generator", "paused": true }
+              ] }]
+            }
+            """);
+        var originalMetadata = File.ReadAllText(store.MetaPath);
+        var originalShard = File.ReadAllText(store.RegionPath(123));
+
+        var meta = store.LoadMeta(Fingerprint);
+        var region = store.LoadRegion(123);
+        Assert.Equal(421500, meta.Credits);
+        Assert.Equal(19, meta.Stockpile["metals"]);
+        Assert.Equal(123UL, meta.ActiveRegionIndex);
+        Assert.Equal(originalMetadata, File.ReadAllText(store.MetaPath));
+        Assert.Equal(originalShard, File.ReadAllText(store.RegionPath(123)));
+        var building = Assert.Single(region.Buildings);
+        Assert.Equal(Guid.Parse("11111111-1111-1111-1111-111111111111"), building.Id);
+        Assert.True(building.Paused);
+
+        store.SaveMeta(meta, Fingerprint);
+        store.SaveRegion(123, region.Buildings);
+        Assert.Contains("\"engineFactories\": {}", File.ReadAllText(store.MetaPath));
+        Assert.Contains("\"engineInventory\": {}", File.ReadAllText(store.MetaPath));
+        Assert.Equal(originalMetadata, File.ReadAllText(store.MetaPath + ".bak"));
+        Assert.Equal(originalShard, File.ReadAllText(store.RegionPath(123) + ".bak"));
+    }
+
+    [Fact]
+    public void Meta_RejectsUnknownInventoryItemsWithoutOverwriting()
+    {
+        var store = new CampaignStore(_root);
+        store.SaveMeta(new CampaignMeta(), Fingerprint);
+        var json = File.ReadAllText(store.MetaPath)
+            .Replace("\"engineInventory\": {}", "\"engineInventory\": { \"unknown\": 1 }", StringComparison.Ordinal);
+        File.WriteAllText(store.MetaPath, json);
+
+        Assert.Throws<InvalidDataException>(() => store.LoadMeta(Fingerprint));
+        Assert.Equal(json, File.ReadAllText(store.MetaPath));
+    }
+
+    [Fact]
+    public void Region_RejectsFutureVersionEvenWhenItsSitesUseAnotherShape()
+    {
+        var store = new CampaignStore(_root);
+        Directory.CreateDirectory(Path.Combine(_root, "regions"));
+        var path = store.RegionPath(123);
+        var json = $$"""
+            { "format": "spm-campaign", "version": {{CampaignStore.Version + 1}}, "region": "123", "sites": {} }
+            """;
+        File.WriteAllText(path, json);
+
+        var error = Assert.Throws<InvalidDataException>(() => store.LoadRegion(123));
+        Assert.IsType<NotSupportedException>(error.InnerException);
+        Assert.Equal(json, File.ReadAllText(path));
+    }
+
+    [Fact]
     public void Meta_RejectsFutureVersionWithoutOverwriting()
     {
         var store = new CampaignStore(_root);
         store.SaveMeta(new CampaignMeta(), Fingerprint);
         var json = File.ReadAllText(store.MetaPath)
-            .Replace("\"version\": 4", "\"version\": 5", StringComparison.Ordinal);
+            .Replace($"\"version\": {CampaignStore.Version}", $"\"version\": {CampaignStore.Version + 1}", StringComparison.Ordinal);
         File.WriteAllText(store.MetaPath, json);
         var before = File.ReadAllBytes(store.MetaPath);
 
@@ -327,7 +404,7 @@ public class CampaignStoreTests : IDisposable
     }
 
     [Fact]
-    public void Meta_RejectsFingerprintMismatchWithV4State()
+    public void Meta_RejectsFingerprintMismatchWithCurrentState()
     {
         var store = new CampaignStore(_root);
         var meta = new CampaignMeta();
@@ -595,7 +672,7 @@ public class CampaignStoreTests : IDisposable
     }
 
     [Fact]
-    public void Region_V3RoundTripsTwoInstallationsInOneSite()
+    public void Region_RoundTripsTwoInstallationsInOneSite()
     {
         var store = new CampaignStore(_root);
         var parent = new H3Index(12345);
@@ -623,7 +700,7 @@ public class CampaignStoreTests : IDisposable
 
         store.SaveRegion(123, buildings);
         var json = File.ReadAllText(store.RegionPath(123));
-        Assert.Contains("\"version\": 4", json);
+        Assert.Contains($"\"version\": {CampaignStore.Version}", json);
         Assert.Contains("\"sites\"", json);
         Assert.Contains("\"localCenter\"", json);
         Assert.DoesNotContain("\"footprint\"", json);
@@ -766,7 +843,7 @@ public class CampaignStoreTests : IDisposable
         store.SaveRegion(123, loaded.Buildings);
         var upgraded = store.LoadRegion(123);
         Assert.Equal(2, upgraded.Buildings.Count);
-        Assert.Contains("\"version\": 4", File.ReadAllText(store.RegionPath(123)));
+        Assert.Contains($"\"version\": {CampaignStore.Version}", File.ReadAllText(store.RegionPath(123)));
     }
 
     [Fact]

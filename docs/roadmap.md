@@ -7,7 +7,7 @@
 
 ## Status snapshot
 
-Anchor: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 C0 save v4, C1 tech tree, C2 rover logistics, area-first navigation, C3 missions, C4 failures/repairs and C5 docs/CI closure, Earth playable with water rules, a presentation-only fluid overlay, real pinned geography and a seam-free globe, **250 C# tests + 22 pipeline tests + 43 headless Godot smokes passing**. M5 and Earth are complete; D46 replaces the Earth fixture with real data for local play, D48 removes the gaps between globe cells, D53 folds the visual LOD into the globe (now parked), D54/D55 widen the area window, map its mouse actions and add the dedicated Move screen, D56/D57 ship the M6 C0/C1 hardware model and altitude-driven test-stand designer, D58 adds a deterministic transient TEST view, and D59 adds the transient thrust-curve editor.
+Anchor: **2026-12-04**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. Verification covers **258 C# tests, 22 pipeline tests and 46 headless Godot checks**.
 
 | Area | State | Evidence |
 |---|---|---|
@@ -31,8 +31,9 @@ Anchor: **2026-11-25**, M4.5 true-colour overlay, faceted colony terrain, M5 C0 
 | CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 43 headless Godot smokes with navigation/yaw, hardware/test-result and curve-preset log assertions, `--frame-budget=20` p95 gate |
 | M5 verification | **Done (M5 C5)** | Clean build, 190/190 C# tests, 5/5 pipeline tests, 25/25 smokes PASS (worst p95 7.14 ms), `git diff --check` clean; D43. Earth verification after D48: 212/212 C#, 22/22 pipeline, 32/32 smokes (worst p95 7.14 ms) |
 | Navigation verification | **Done (D54/D55)** | 19-tile flat window measured at p95 6.67 ms, isometric at p95 6.94 ms; shared-yaw, LMB/RMB, site-entry and Move-screen smokes added to CI; 212/212 C#, 22/22 pipeline, 39/39 smokes (worst p95 7.14 ms) |
-| Hardware verification | **Done (M6 C0/C1/C2/C3, D56–D59)** | 38 evaluator/test-run/curve tests cover catalogues, burn curves, nozzle math, standard atmosphere, curve validation/interpolation, seeded outcomes, liquid/SRM outputs and determinism; liquid, solid, TEST and curve smokes print stable result lines; 250/250 C#, 22/22 pipeline, 43/43 smokes (worst p95 7.14 ms) |
-| Hardware designer | **Done (M6 C0/C1/C2/C3, D56–D59)** | `Sim/Hardware` deterministic liquid/SRM evaluator + transient `H`/`--hardware` designer with altitude-driven ambient pressure, clipped cutaway, exact `#` entry, a seeded TEST run and a thrust-vs-time curve editor; factories/delegated manager remain parked |
+| Hardware verification | **Done (M6 C0–C4b)** | Preset and cluster tests, stable test-stand markers, production/save migration tests and a two-launch factory resume smoke |
+| Hardware designer | **Done (M6 C0–C3)** | Deterministic liquid/SRM evaluator, Earth-standard test atmosphere, clipped cutaway, exact `#` entry, seeded TEST and thrust-curve editing |
+| Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 
 ### What "done" means today
 
@@ -451,16 +452,15 @@ follow-up.
 
 ### M6 — Hardware designer
 
-**Status: C0 + C1 + C2 + C3 shipped (D56–D59, 2026-11-25).** `Sim/Hardware` holds
+**Status: C0–C3 and C4b shipped (D56–D60).** `Sim/Hardware` holds
 the engine-free parameter → outcome and transient test-run model:
 pressure-fed and turbopump open-exhaust
 liquids, plus GALCIT 53 / GALCIT 61-C / Ballistite solid motors with seven grain
 curves. The evaluator converts UI units to SI, derives ambient pressure from
 0–100 km ASL through `StandardAtmosphere`, solves nozzle flow, integrates the
 SRM burn curve, and returns thrust, Isp, burn time, mass flow, mass, cost,
-complexity, stability flags and reliability. No save schema, tile format or bake
-fingerprint changed; designs and test runs are transient and are not written to
-`campaign.json` or `slot.json`.
+complexity, stability flags and reliability. Designs and test runs are
+transient and are not written to `campaign.json` or `slot.json`.
 
 C1 is a test-stand-only `ShellOverlay` screen (`H`/`--hardware`) with custom
 dropdowns, sliders and a `#` exact-entry button; typed values stick until a
@@ -482,8 +482,16 @@ results, TEST samples and cutaway playback agree; preset curves are available
 through `--hardware-curve` with a stable `hardware curve:` CLI marker. The default
 flat curve is `null`, preserving every existing result and TEST seed.
 
-**Remaining from plan §6.2 (parked):** factories, delegated manager, engine
-families, TVC and vehicle integration. Repository rule: if a
+C4b adds `P`/Presets and `F`/Factories under Hardware. Place an Engine Factory,
+finish construction, queue a catalogue engine and supply 5 kW to advance
+production as the campaign runs. Every installation has an eight-unit FIFO
+queue; completed units enter campaign inventory. Save v5 keeps orders, payments
+and completed counts in the metadata file and migrates older saves in memory
+without changing the bake fingerprint or `slot.json`.
+
+**Remaining from plan §6.2 (parked):** delegated manager, engine families,
+TVC, vehicle integration and later factory systems (retooling, automation and
+QA). Repository rule: if a
 higher-pass simulation becomes too slow, consult the player before reducing
 fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.

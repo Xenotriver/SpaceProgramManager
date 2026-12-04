@@ -46,6 +46,7 @@ public sealed record EngineDesign
     public string PropellantId { get; init; } = HardwareCatalogue.DefaultLiquidPairId;
 
     public ChamberSizingMode ChamberMode { get; init; } = ChamberSizingMode.Dimensions;
+    public int ChamberCount { get; init; } = 1;
     public double ChamberDiameterMm { get; init; } = 220;
     public double ChamberLengthMm { get; init; } = 120;
     public double TargetLStarM { get; init; } = 0.91;
@@ -114,6 +115,7 @@ public sealed record EngineDesign
         {
             Architecture = architecture,
             PropellantId = propellantId,
+            ChamberCount = architecture == EngineArchitecture.SolidMotor ? 1 : Math.Clamp(ChamberCount, 1, 4),
             ChamberDiameterMm = Clamp(ChamberDiameterMm, 40, 1200),
             ChamberLengthMm = Clamp(ChamberLengthMm, 60, 3000),
             TargetLStarM = Clamp(TargetLStarM, 0.1, 20),

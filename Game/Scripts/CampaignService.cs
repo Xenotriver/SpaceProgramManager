@@ -170,6 +170,12 @@ public sealed class CampaignService
             {
                 stored = Store.LoadRegion(regionIndex);
             }
+            catch (InvalidDataException ex) when (ex.InnerException is NotSupportedException)
+            {
+                Store = null;
+                Notify($"region {regionIndex}: {ex.Message}");
+                SetStatus("save · disabled · incompatible region");
+            }
             catch (Exception ex) when (IsStorageError(ex))
             {
                 Quarantine(regionIndex);
@@ -330,13 +336,30 @@ public sealed class CampaignService
 
     private void StartFresh()
     {
+        var store = Store!;
         try
         {
-            var removed = Store!.DeleteAllRegions();
+            if (store.Exists)
+                store.LoadMeta(_fingerprint);
+            foreach (var regionIndex in store.ListRegionIndices())
+                store.LoadRegion(regionIndex);
+        }
+        catch (Exception ex) when (IsStorageError(ex))
+        {
+            Store = null;
+            Notify($"campaign not reset: {ex.Message}");
+            SetStatus("save · disabled · incompatible");
+            return;
+        }
+
+        try
+        {
+            var removed = store.DeleteAllRegions();
             _buildingTotal = 0;
             _regionCounts.Clear();
             _builtRegions.Clear();
-            SaveMeta();
+            if (!SaveMeta())
+                return;
             SaveSummary();
 
             SetStatus(removed > 0

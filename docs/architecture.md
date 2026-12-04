@@ -59,15 +59,24 @@ Projects: `SpaceProgramManager.slnx` → `Sim`, `Sim.Tests`, `Game`.
 | `Sim/Movement` | `MovementModel` (uphill ×0.8, downhill ×1.15, crater penalty, no stacking, waterborne multipliers), `TerrainMode`, `RoutePlanner` (cheapest intra-region path), `RegionalRoutePlanner` (coarse H3 region A* plus local legs) |
 | `Sim/World` | `BodyManifest`, `BodyWorld`, `KnownBodies`, `RegionTile`, `HexRecord`, `TileFormat`, `BiomeRegistry` |
 | `Sim/Site` | `LocalGrid` (37-cell axial disk), `SiteScore`, `SiteFactors`, `SiteScorerConfig`, `RegionTileScoring` (sunlight, comms, terrain, resources, crater clearance, water exclusion by default) |
-| `Sim/Buildings` | `BuildingDef` (17 shared IDs plus Earth `offshore_pad`/`barge_port`), `BuildingCatalogue`, `BuildingRegistry`, `BuildingInstance` (`ParentHex` + `LocalCenter`), `BuildingStatus`, per-body biome restrictions, `buildOnWater` and local placement validation |
-| `Sim/Campaign` | `CampaignState`, `RegionState`, `SiteState`, `CampaignMeta`, `CampaignStore`, `CampaignSlotStore`, `SlotSummary`, `BakeFingerprint`, `RoverCatalogue` (Mk1 rover + barge), `TechCatalogue`, `ContractCatalogue`, `EventCatalogue`, `FailureCatalogue`, `CampaignMissions`, `CampaignMaintenance`, terrain-aware rover/barge purchase and dispatch, contract/event and damage/repair APIs |
-| `Sim/Hardware` | `EngineDesign`, `EngineCurve`/`EngineCurvePoint`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`/`NozzleContour`, `StandardAtmosphere`, `EngineEvaluator`, `EngineTestRunner` and result records; deterministic pressure-fed/turbopump/SRM parameter-to-outcome model, transient thrust curves and seeded test runs (M6 C0–C3, D56–D59) |
+| `Sim/Buildings` | `BuildingDef` (18 shared IDs including `engine_factory`, plus Earth `offshore_pad`/`barge_port`), `BuildingCatalogue`, `BuildingRegistry`, `BuildingInstance` (`ParentHex` + `LocalCenter`), `BuildingStatus`, per-body biome restrictions, `buildOnWater` and local placement validation |
+| `Sim/Campaign` | `CampaignState`, site/region and save state, technology, rovers/barges, missions, failures/repairs, and `CampaignFactories` for prepaid FIFO production and inventory |
+| `Sim/Hardware` | `EngineDesign`, `EnginePresetCatalogue`, `EngineCurve`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`, `StandardAtmosphere`, `EngineEvaluator` and `EngineTestRunner`; deterministic pressure-fed/turbopump/SRM designs, transient thrust curves and seeded test runs |
 
 M5 gameplay definitions (tech, contracts, events, failure causes) are static
 catalogues in `Sim`; only generated or player-owned state — unlocks, contracts,
-pending events, rover fleet and typed failure records — is persisted in save v4.
+pending events, rover fleet and typed failure records — is persisted in the save.
 Derived values such as repair duration and cost come from the static cause plus
 severity, so tuning never changes the save contract or bake fingerprint.
+
+M6 C4b adds a shared `engine_factory` to the placement catalogue. Queues are
+typed state keyed by installation GUID, and completed units are counted by preset
+id. Both live alongside the treasury and stockpile in the atomic v5 metadata
+file. The region shard supplies placement, pause, power and damage state. The
+simulation advances queues after the region's operating status is resolved;
+unloaded regions do not tick. `ShellOverlay` renders the factory view supplied by
+`Main`, and `Main` routes order/cancel commands through `CampaignState` and
+`CampaignService`.
 
 ### World loading
 

@@ -8,6 +8,7 @@ using H3.Model;
 using Sim.Biomes;
 using Sim.Buildings;
 using Sim.Campaign;
+using Sim.Hardware;
 using Sim.Hex;
 using Sim.Movement;
 using Sim.Time;
@@ -246,6 +247,7 @@ public partial class Main : Node2D
         _shell.FleetViewProvider = CurrentFleetView;
         _shell.MissionViewProvider = CurrentMissionsView;
         _shell.MaintenanceViewProvider = CurrentMaintenanceView;
+        _shell.FactoryViewProvider = CurrentFactoryView;
 
         GD.Print($"{KnownBodies.DisplayName(_world.BodyKey)} loaded: {_world.Regions.Count} regions, {_world.Biomes.Count} biomes.");
 
@@ -337,11 +339,16 @@ public partial class Main : Node2D
             if (HasArgument("--hardware-curve"))
                 _shell.SetHardwareCurvePreset(ArgumentValue("--hardware-curve"));
             GD.Print(_shell.HardwareStatusLine());
+            if (_shell.HardwarePresetStatusLine() is { } presetStatus)
+                GD.Print(presetStatus);
             if (HasArgument("--hardware-curve"))
                 GD.Print(_shell.HardwareCurveStatusLine());
             if (HasArgument("--hardware-test"))
                 GD.Print(_shell.HardwareTestStatusLine());
         }
+
+        if (!skipCli && (HasArgument("--factories") || HasArgument("--factory-queue")))
+            ApplyFactoryAutomation();
 
         var shotPath = FindShotPath();
         if (shotPath is not null)
@@ -520,6 +527,58 @@ public partial class Main : Node2D
         => _areaView.IsLoaded
             ? _areaView.CenterRegion
             : _campaign.Meta.ActiveRegionIndex ?? _world.Regions[0].Index;
+
+    private ShellOverlay.FactoryView CurrentFactoryView()
+    {
+        var factories = _campaign.Meta.ActiveRegionIndex is { } region
+            ? _campaign.Buildings(region).Where(building => building.DefId == EngineFactoryState.BuildingId)
+                .OrderBy(building => (ulong)building.ParentHex)
+                .ThenBy(building => building.LocalCenter.Q)
+                .ThenBy(building => building.LocalCenter.R)
+                .Select(building => new ShellOverlay.FactoryRow(
+                    building.Id,
+                    $"Hex {(ulong)building.ParentHex} · {building.LocalCenter}",
+                    building.Status switch
+                    {
+                        BuildingStatus.Planned or BuildingStatus.UnderConstruction => $"construction {building.Progress:P0}",
+                        _ when building.Paused => "paused",
+                        _ when building.StatusReason.Length > 0 => building.StatusReason,
+                        _ => building.Status.ToString(),
+                    },
+                    building.Status is BuildingStatus.Operational or BuildingStatus.Idle,
+                    _campaign.Factory(building.Id)?.Queue ?? Array.Empty<EngineProductionOrder>()))
+                .ToArray()
+            : Array.Empty<ShellOverlay.FactoryRow>();
+        return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory);
+    }
+
+    private void ApplyFactoryAutomation()
+    {
+        var index = IntArgument("--factory-index", 1) - 1;
+        var view = CurrentFactoryView();
+        foreach (var presetId in ArgumentValues("--factory-queue"))
+        {
+            if (_campaign.Meta.ActiveRegionIndex is not { } region
+                || index < 0 || index >= view.Factories.Count)
+            {
+                GD.PushWarning("--factory-queue requires a factory in the open region");
+                break;
+            }
+
+            if (_campaign.TryQueueEngine(region, view.Factories[index].Id, presetId, out var message))
+                _campaignService.SaveSimulation();
+            else
+                GD.PushWarning(message);
+        }
+
+        AdvanceFromCommandLine(DoubleArgument("--factory-work", 0.0));
+        _shell.OpenFactories();
+        view = CurrentFactoryView();
+        var inventory = string.Join(",", view.Inventory.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => $"{pair.Key}:{pair.Value}"));
+        GD.Print($"engine factories: count={view.Factories.Count} queued={view.Factories.Sum(factory => factory.Queue.Count)} " +
+                 $"inventory={(inventory.Length == 0 ? "none" : inventory)}");
+    }
 
     private ShellOverlay.RoverFleetView CurrentFleetView()
     {
@@ -720,6 +779,29 @@ public partial class Main : Node2D
     {
         switch (command)
         {
+            case ShellCommand.QueueEngine:
+            {
+                var orderParts = payload?.Split('|');
+                if (_campaign.Meta.ActiveRegionIndex is not { } region
+                    || orderParts is not { Length: 2 } || !Guid.TryParse(orderParts[0], out var factory))
+                    return;
+
+                var queued = _campaign.TryQueueEngine(region, factory, orderParts[1], out var message);
+                if (queued)
+                    _campaignService.SaveSimulation();
+                _shell.PushToast(message, error: !queued);
+                return;
+            }
+
+            case ShellCommand.CancelEngineQueue:
+                if (_campaign.Meta.ActiveRegionIndex is { } regionIndex && Guid.TryParse(payload, out var factoryId)
+                    && _campaign.TryCancelEngineQueue(regionIndex, factoryId))
+                {
+                    _campaignService.SaveSimulation();
+                    _shell.PushToast("Factory orders cancelled.");
+                }
+                return;
+
             case ShellCommand.Continue:
             case ShellCommand.PlaySlot:
                 if (string.IsNullOrWhiteSpace(payload))
@@ -1120,20 +1202,23 @@ public partial class Main : Node2D
         var places = ArgumentValues("--place").ToArray();
         if (_mode == Mode.Site)
         {
-            // Site view uses axial coordinates: --place=q,r. Repeating the flag
+            // Site view uses axial coordinates: --place=q,r[,building-id]. Repeating the flag
             // places several installations in the same site in order.
             foreach (var place in places)
             {
                 var parts = place.Split(',');
-                if (parts.Length == 2
+                if (parts.Length is 2 or 3
                     && int.TryParse(parts[0], out var q)
                     && int.TryParse(parts[1], out var r))
                 {
-                    _siteView.PlaceAt(q, r);
+                    if (parts.Length == 2 || _siteView.SetActiveBuilding(parts[2]))
+                        _siteView.PlaceAt(q, r);
+                    else
+                        GD.PushWarning($"Unknown building id: {parts[2]}");
                 }
                 else
                 {
-                    GD.PushWarning($"Invalid site placement '--place={place}' (expected q,r)");
+                    GD.PushWarning($"Invalid site placement '--place={place}' (expected q,r[,building-id])");
                 }
             }
         }
@@ -1144,8 +1229,12 @@ public partial class Main : Node2D
 
         // Automation hook: advance the loaded regions immediately, e.g.
         // --advance=24 to prove a 24 h construction finishes before a screenshot.
-        var advance = DoubleArgument("--advance", 0.0);
-        if (advance > 0.0)
+        AdvanceFromCommandLine(DoubleArgument("--advance", 0.0));
+    }
+
+    private void AdvanceFromCommandLine(double advance)
+    {
+        if (double.IsFinite(advance) && advance > 0.0)
         {
             var report = _campaign.Tick(advance);
             _clock.Reset(_campaign.Meta.GameTimeHours);

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using H3;
+using Sim.Campaign;
 using Sim.Site;
 using Sim.World;
 
@@ -254,6 +255,20 @@ public static class MoonBuildings
         },
 
         // ===== PRODUCTION =====
+        new BuildingDef
+        {
+            Id = EngineFactoryState.BuildingId,
+            DisplayName = "Engine Factory",
+            Category = BuildingCategory.Production,
+            Description = "Builds catalogue engines. A running production line draws 5 kW.",
+            Cost = new Dictionary<string, double> { ["credits"] = 350_000, ["metals"] = 20, ["electronics"] = 4 },
+            BuildTimeHours = 24,
+            PowerKw = 5,
+            ThroughputPerHour = new Dictionary<string, double>(),
+            VisualKey = "engine_factory",
+            FootprintColor = "#E8A34C88",
+        },
+
         new BuildingDef
         {
             Id = "regolith_miner",

@@ -5,6 +5,36 @@ namespace Sim.Tests;
 public class EngineDesignerTests
 {
     [Fact]
+    public void ReadyMadePresets_AreDistinctCatalogueItemsAndUseAccurateConicalDesigns()
+    {
+        Assert.Equal(7, EnginePresetCatalogue.All.Select(preset => preset.Id).Distinct().Count());
+        foreach (var preset in EnginePresetCatalogue.All)
+        {
+            Assert.Same(preset, EnginePresetCatalogue.Find(preset.Id.ToUpperInvariant()));
+            Assert.Equal(EngineQuality.Accurate, preset.Design.Quality);
+            Assert.Equal(NozzleType.Conical, preset.Design.Nozzle);
+            Assert.Equal(preset.Design, preset.Design.Normalized());
+            Assert.True(double.IsFinite(EngineEvaluator.Evaluate(preset.Design).ThrustN));
+        }
+    }
+
+    [Fact]
+    public void Xlr11_UsesFourChambersWithSharedTestPropellantMass()
+    {
+        var design = EnginePresetCatalogue.Find("xlr11_rmi6000c4")!.Design;
+        Assert.Equal(4, design.ChamberCount);
+        Assert.Equal(64, design.ThroatDiameterMm);
+        var one = EngineEvaluator.Evaluate(design with { ChamberCount = 1 });
+        var cluster = EngineEvaluator.Evaluate(design);
+        Assert.Equal(one.ThrustN * 4, cluster.ThrustN, 8);
+        Assert.Equal(one.MassFlowKgS * 4, cluster.MassFlowKgS, 8);
+        Assert.Equal(one.BurnTimeS / 4, cluster.BurnTimeS, 8);
+        Assert.Equal(one.TotalImpulseNs, cluster.TotalImpulseNs, 8);
+        Assert.Equal(one.BurnCurve[^1].ThrustN * 4, cluster.BurnCurve[^1].ThrustN, 8);
+        Assert.Equal(4, (design with { ChamberCount = 100 }).Normalized().ChamberCount);
+    }
+
+    [Fact]
     public void Catalogues_HaveUniqueIdsAndKnownDefaults()
     {
         Assert.Equal(HardwareCatalogue.LiquidPairs.Count, HardwareCatalogue.LiquidPairs.Select(p => p.Id).Distinct().Count());

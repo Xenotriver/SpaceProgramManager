@@ -24,6 +24,26 @@ public static class EngineEvaluator
         var performance = normalized.Architecture == EngineArchitecture.SolidMotor
             ? EvaluateSolid(normalized)
             : EvaluateLiquid(normalized);
+        var count = normalized.ChamberCount;
+        if (count > 1)
+        {
+            // Geometry and local flow describe one chamber; output and hardware mass are totals.
+            performance = performance with
+            {
+                MassFlowKgS = performance.MassFlowKgS * count,
+                ThrustN = performance.ThrustN * count,
+                VacuumThrustN = performance.VacuumThrustN * count,
+                BurnTimeS = performance.BurnTimeS / count,
+                DryMassKg = performance.DryMassKg * count,
+                CostCredits = performance.CostCredits * count,
+                BurnCurve = performance.BurnCurve.Select(sample => sample with
+                {
+                    TimeS = sample.TimeS / count,
+                    ThrustN = sample.ThrustN * count,
+                    MassFlowKgS = sample.MassFlowKgS * count,
+                }).ToArray(),
+            };
+        }
         return EngineCurve.Apply(normalized, performance);
     }
 

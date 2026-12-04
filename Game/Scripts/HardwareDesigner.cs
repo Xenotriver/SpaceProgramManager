@@ -77,7 +77,7 @@ public sealed class HardwareDesigner
                 ChamberMode = Step(Enum.GetValues<ChamberSizingMode>(), d.ChamberMode, dir),
             }),
         new(
-            "chamber-diameter", "Chamber Ø", "mm", ControlKind.Slider, 40, 600, 5,
+            "chamber-diameter", "Chamber Ø", "mm", ControlKind.Slider, 40, 1200, 5,
             d => d.Architecture != EngineArchitecture.SolidMotor && d.ChamberMode == ChamberSizingMode.Dimensions,
             d => Format(d.ChamberDiameterMm, "mm"),
             d => d.ChamberDiameterMm,
@@ -126,7 +126,7 @@ public sealed class HardwareDesigner
             (d, v) => d with { TestAltitudeKm = v },
             null),
         new(
-            "throat", "Throat Ø", "mm", ControlKind.Slider, 5, 300, 1,
+            "throat", "Throat Ø", "mm", ControlKind.Slider, 5, 600, 1,
             _ => true,
             d => Format(d.ThroatDiameterMm, "mm"),
             d => d.ThroatDiameterMm,
@@ -236,6 +236,8 @@ public sealed class HardwareDesigner
 
     /// <summary>Invoked when the player presses the on-screen Back button.</summary>
     public Action? CloseRequested { get; set; }
+    public Action? PresetsRequested { get; set; }
+    public Action? FactoriesRequested { get; set; }
 
     /// <summary>Invoked after a design change so the owning shell redraws.</summary>
     public Action? RedrawRequested { get; set; }
@@ -259,20 +261,23 @@ public sealed class HardwareDesigner
     /// <summary>Applies a CLI preset without touching any save or preference.</summary>
     public void SetPreset(string? preset)
     {
-        _preset = NormalizePreset(preset);
-        Design = _preset switch
+        var historical = EnginePresetCatalogue.Find(preset?.Trim());
+        _preset = historical?.Id ?? NormalizePreset(preset);
+        Design = historical?.Design ?? (_preset switch
         {
             "solid" => EngineDesign.SolidDefault,
             "turbopump" => EngineDesign.TurbopumpDefault,
             _ => EngineDesign.PressureFedDefault,
-        };
-        Design = Design with { ThrustCurve = null };
+        });
         _curvePreset = "flat";
         _curveOpen = false;
         _curveEntry = false;
         _editing = null;
+        ReleaseDrag();
         Refresh();
     }
+
+    public EnginePreset? HistoricalPreset => EnginePresetCatalogue.Find(_preset);
 
     /// <summary>Applies a transient curve preset for CLI automation.</summary>
     public void SetCurvePreset(string? preset)
@@ -328,7 +333,10 @@ public sealed class HardwareDesigner
 
     public void Draw(Node2D canvas, Font font, Rect2 panel, Vector2 mouse)
     {
-        canvas.DrawRect(panel, PanelBg);
+        _presetsRect = new Rect2(panel.End.X - 242f, panel.Position.Y + 26f, 104f, 28f);
+        _factoriesRect = new Rect2(panel.End.X - 128f, panel.Position.Y + 26f, 104f, 28f);
+        DrawButton(canvas, font, _presetsRect, "Presets (P)", mouse, AccentColor);
+        DrawButton(canvas, font, _factoriesRect, "Factories (F)", mouse, WarmColor);
         var leftWidth = Mathf.Clamp(panel.Size.X * 0.50f, 320f, 610f);
         var controlsArea = new Rect2(panel.Position.X + 20f, panel.Position.Y + 88f, leftWidth, panel.Size.Y - 140f);
         var rightX = controlsArea.End.X + 18f;
@@ -429,6 +437,15 @@ public sealed class HardwareDesigner
             return true;
         }
 
+        if (key.Keycode is Key.P or Key.F)
+        {
+            if (key.Keycode == Key.P)
+                PresetsRequested?.Invoke();
+            else
+                FactoriesRequested?.Invoke();
+            return true;
+        }
+
         var controls = VisibleControls();
         if (controls.Count == 0)
             return false;
@@ -490,6 +507,15 @@ public sealed class HardwareDesigner
         if (_backRect.HasPoint(position))
         {
             CloseRequested?.Invoke();
+            return true;
+        }
+
+        if (_presetsRect.HasPoint(position) || _factoriesRect.HasPoint(position))
+        {
+            if (_presetsRect.HasPoint(position))
+                PresetsRequested?.Invoke();
+            else
+                FactoriesRequested?.Invoke();
             return true;
         }
 
@@ -568,6 +594,8 @@ public sealed class HardwareDesigner
     }
 
     private Rect2 _resetRect;
+    private Rect2 _presetsRect;
+    private Rect2 _factoriesRect;
     private Rect2 _curveButtonRect;
     private Rect2 _testRect;
     private Rect2 _backRect;
@@ -943,7 +971,9 @@ public sealed class HardwareDesigner
             return;
         }
 
-        ApplyValue(control, control.Value(Design) + direction * control.Step);
+        var steps = (control.Value(Design) - control.Min) / control.Step;
+        var next = direction > 0 ? Math.Floor(steps + 1e-9) + 1 : Math.Ceiling(steps - 1e-9) - 1;
+        ApplyValue(control, control.Min + next * control.Step);
     }
 
     private void Cycle(Control control, int direction)
@@ -973,14 +1003,13 @@ public sealed class HardwareDesigner
         if (control.WithValue is null)
             return;
 
+        if (snap)
+            value = control.Min + Math.Round((value - control.Min) / control.Step) * control.Step;
         value = Math.Clamp(value, control.Min, control.Max);
         if (control.Key == "exit-diameter")
             value = Math.Max(value, Design.ThroatDiameterMm + 1);
 
-        var applied = snap && control.Step >= 1
-            ? Math.Round(value)
-            : snap ? Math.Round(value / control.Step) * control.Step : value;
-        Design = control.WithValue(Design, applied);
+        Design = control.WithValue(Design, value);
         Refresh();
     }
 

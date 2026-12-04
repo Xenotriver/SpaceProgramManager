@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Sim.Campaign;
+using Sim.Hardware;
 using Sim.Movement;
 using Sim.World;
 
@@ -34,6 +35,8 @@ public enum ShellCommand
     ResolveEvent,
     StartRepair,
     ToggleVisualLod,
+    QueueEngine,
+    CancelEngineQueue,
 }
 
 /// <summary>
@@ -59,6 +62,8 @@ public partial class ShellOverlay : Node2D
         Missions,
         Maintenance,
         Hardware,
+        EnginePresets,
+        Factories,
     }
 
     private const float RowHeight = 46f;
@@ -115,6 +120,9 @@ public partial class ShellOverlay : Node2D
 
     private readonly List<Toast> _toasts = new();
     private readonly HardwareDesigner _designer = new();
+    private int _factoryIndex;
+    private int _factoryPresetIndex;
+    private Guid? _confirmQueueCancellation;
 
     private Screen _screen = Screen.Closed;
     private Screen _returnScreen = Screen.Main;
@@ -129,6 +137,10 @@ public partial class ShellOverlay : Node2D
 
     /// <summary>Raised when the player chooses an action.</summary>
     public event Action<ShellCommand, string?>? Command;
+
+    public sealed record FactoryRow(Guid Id, string Site, string Status, bool CanQueue, IReadOnlyList<EngineProductionOrder> Queue);
+    public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories, IReadOnlyDictionary<string, long> Inventory);
+    public Func<FactoryView>? FactoryViewProvider { get; set; }
 
     /// <summary>Save root shown in settings.</summary>
     public string SaveRootLabel { get; set; } = "user://saves";
@@ -277,6 +289,13 @@ public partial class ShellOverlay : Node2D
         SetProcess(true);
         _designer.CloseRequested = Back;
         _designer.RedrawRequested = QueueRedraw;
+        _designer.PresetsRequested = () =>
+        {
+            _screen = Screen.EnginePresets;
+            _selected = 0;
+            QueueRedraw();
+        };
+        _designer.FactoriesRequested = OpenFactories;
     }
 
     /// <summary>Opens the main menu.</summary>
@@ -420,6 +439,24 @@ public partial class ShellOverlay : Node2D
 
     /// <summary>Stable CLI status line for the current designer design.</summary>
     public string HardwareStatusLine() => _designer.StatusLine();
+
+    public string? HardwarePresetStatusLine() => _designer.HistoricalPreset is { } preset
+        ? $"hardware preset: id={preset.Id} chambers={preset.Design.ChamberCount} stylized={preset.Stylized.ToString().ToLowerInvariant()}"
+        : null;
+
+    public void OpenFactories()
+    {
+        if (_screen != Screen.Hardware)
+            OpenHardware();
+
+        _screen = Screen.Factories;
+        _factoryIndex = 0;
+        _confirmQueueCancellation = null;
+        _selected = 0;
+        if (_designer.HistoricalPreset is { } preset)
+            _factoryPresetIndex = EnginePresetCatalogue.All.ToList().IndexOf(preset);
+        QueueRedraw();
+    }
 
     /// <summary>Applies a transient thrust-curve preset for CLI automation.</summary>
     public void SetHardwareCurvePreset(string? preset) => _designer.SetCurvePreset(preset);
@@ -902,6 +939,27 @@ public partial class ShellOverlay : Node2D
                 Command?.Invoke(row.Command, row.Payload);
                 return;
 
+            case ShellCommand.QueueEngine:
+                _confirmQueueCancellation = null;
+                Command?.Invoke(row.Command, row.Payload);
+                QueueRedraw();
+                return;
+
+            case ShellCommand.CancelEngineQueue:
+                if (!Guid.TryParse(row.Payload, out var factoryId))
+                    return;
+                if (_confirmQueueCancellation == factoryId)
+                {
+                    _confirmQueueCancellation = null;
+                    Command?.Invoke(row.Command, row.Payload);
+                }
+                else
+                {
+                    _confirmQueueCancellation = factoryId;
+                }
+                QueueRedraw();
+                return;
+
             case ShellCommand.NewCampaign:
                 Command?.Invoke(ShellCommand.NewCampaign, null);
                 return;
@@ -916,8 +974,27 @@ public partial class ShellOverlay : Node2D
         }
 
         // Internal navigation is encoded with payload keywords.
+        if (_screen == Screen.EnginePresets && row.Payload is { } preset && preset.StartsWith("preset:", StringComparison.Ordinal))
+        {
+            _designer.SetPreset(preset["preset:".Length..]);
+            Back();
+            return;
+        }
+
         switch (row.Payload)
         {
+            case "next-factory":
+                _factoryIndex = (_factoryIndex + 1) % Math.Max(1, FactoryViewProvider?.Invoke().Factories.Count ?? 0);
+                _confirmQueueCancellation = null;
+                QueueRedraw();
+                break;
+
+            case "next-factory-preset":
+                _factoryPresetIndex = (_factoryPresetIndex + 1) % EnginePresetCatalogue.All.Count;
+                _confirmQueueCancellation = null;
+                QueueRedraw();
+                break;
+
             case "screen:slots":
                 _returnScreen = _screen;
                 _screen = Screen.Slots;
@@ -1013,6 +1090,12 @@ public partial class ShellOverlay : Node2D
             case Screen.Maintenance:
             case Screen.Hardware:
                 _screen = _returnScreen;
+                break;
+
+            case Screen.EnginePresets:
+            case Screen.Factories:
+                _screen = Screen.Hardware;
+                _confirmQueueCancellation = null;
                 break;
 
             case Screen.Pause:
@@ -1460,9 +1543,30 @@ public partial class ShellOverlay : Node2D
 
             case Screen.Hardware:
                 title = "HARDWARE DESIGNER · TEST STAND";
-                subtitle = "Pure deterministic model · transient design, nothing written to the campaign";
+                subtitle = _designer.HistoricalPreset is { } preset
+                    ? $"Base preset: {preset.Name} · {_designer.Design.ChamberCount} chamber(s)" +
+                      (preset.Stylized ? " · stylized game model" : " · transient test stand")
+                    : "Transient design and TEST runs · catalogue production under Factories";
                 hint = "↑↓ select · ←/→ adjust · # exact entry · C curve · T test · Enter edit/cycle · Esc back";
                 fixedHeight = Mathf.Min(840f, size.Y - 20f);
+                break;
+
+            case Screen.EnginePresets:
+                title = "1940s ENGINE PRESETS";
+                subtitle = "Load a ready-made design into the transient test stand";
+                hint = "↑↓ select · Enter load · Esc back";
+                foreach (var engine in EnginePresetCatalogue.All)
+                    specs.Add(new RowSpec(engine.Name, engine.Stylized ? "Stylized game model" : engine.Design.Architecture.ToString(),
+                        null, true, ShellCommand.None, $"preset:{engine.Id}"));
+                specs.Add(new RowSpec("Sandbox defaults", null, null, true, ShellCommand.None, "preset:pressure-fed"));
+                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+                break;
+
+            case Screen.Factories:
+                title = "ENGINE FACTORIES";
+                subtitle = "Current region · production runs after you return to the map and unpause time";
+                hint = "↑↓ select · Enter choose · Esc back";
+                BuildFactoryRows(specs);
                 break;
 
             default:
@@ -1512,6 +1616,37 @@ public partial class ShellOverlay : Node2D
         }
 
         return new Layout(panel, title, subtitle, hint, rows);
+    }
+
+    private void BuildFactoryRows(List<RowSpec> rows)
+    {
+        var view = FactoryViewProvider?.Invoke();
+        var preset = EnginePresetCatalogue.All[_factoryPresetIndex];
+        var factory = view is { Factories.Count: > 0 } ? view.Factories[_factoryIndex % view.Factories.Count] : null;
+
+        rows.Add(new RowSpec(factory is null ? "No engine factory in this region" : "Engine Factory",
+            factory is null ? "Place one from the Production catalogue in a site." : $"{factory.Site} · {factory.Status}",
+            factory is null ? null : $"{_factoryIndex % view!.Factories.Count + 1}/{view.Factories.Count}  ›",
+            view is { Factories.Count: > 1 }, ShellCommand.None, "next-factory"));
+
+        rows.Add(new RowSpec($"Design: {preset.Name}", $"{preset.Credits:N0} cr · {preset.Metals} metals · {preset.Hours} h",
+            "Change  ›", true, ShellCommand.None, "next-factory-preset"));
+        rows.Add(new RowSpec("Queue one engine", "Orders are paid upfront; the design comes from the catalogue.",
+            null, factory is { CanQueue: true, Queue.Count: < EngineFactoryState.QueueCapacity }, ShellCommand.QueueEngine,
+            $"{factory?.Id:D}|{preset.Id}"));
+
+        var queued = factory?.Queue.Count ?? 0;
+        var progress = queued > 0 && factory is not null
+            ? $"{EnginePresetCatalogue.Find(factory.Queue[0].PresetId)?.Name} · {factory.Queue[0].RemainingHours:0.##} h of work left"
+            : "No pending work";
+        rows.Add(new RowSpec($"Production queue · {queued}/{EngineFactoryState.QueueCapacity}", progress,
+            null, false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Campaign inventory", $"Finished {preset.Name} units",
+            (view?.Inventory.GetValueOrDefault(preset.Id) ?? 0).ToString("N0"), false, ShellCommand.None, null));
+        rows.Add(new RowSpec(queued > 0 && _confirmQueueCancellation == factory?.Id ? "Confirm cancellation" : "Cancel all orders",
+            "No refund. Finished units stay in inventory.", null, queued > 0,
+            ShellCommand.CancelEngineQueue, factory?.Id.ToString("D")));
+        rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
     }
 
     private IEnumerable<Rect2> TimeButtonRects(Rect2 panel)

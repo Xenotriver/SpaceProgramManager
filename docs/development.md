@@ -41,11 +41,11 @@ installs.
 |---|---:|---|
 | `BuildingTests.cs` | 32 | Registry consistency, placement rejection paths, footprint shape, tech filtering, per-body catalogues, Mars biome restrictions, water placement/scoring, Earth catalogue, real-bake biome ids |
 | `CampaignSlotTests.cs` | 16 | Slot discovery/ordering, `slot.json` creation + rebuild, fingerprint/cross-body/unreadable states, delete safety, view-state round-trip |
-| `CampaignStoreTests.cs` | 31 | Meta/shard round-trip, v1 meta + v1/v2/v3 → v4 migration, v4 contracts/events/rovers + typed failure round-trip, fingerprint + cross-body + version + format rejection, backups, corrupt quarantine, missing-shard delete, unknown ids, state value filtering, site view state |
+| `CampaignStoreTests.cs` | 35 | Metadata/shards, migration to v5, contracts/events/rovers and repairs, fingerprint and format checks, malformed and future saves, backups and site state |
 | `CampaignTests.cs` | 16 | Site-scoped place/remove/clear, local preview footprint, two installations in one hex, independent sites, local overlap/clipping, install-from-save validation, visited tracking, change events |
 | `ChildOrderTests.cs` | 2 | H3 child enumeration order matches h3-py (343 and 286 cells) |
 | `DominantBiomeResolverTests.cs` | 7 | Area share, neighbour majority, distance fallback, priority order |
-| `EngineDesignerTests.cs` | 23 | Static hardware catalogues, burn-area curves, nozzle math/contour, standard atmosphere, liquid and SRM performance, stability flags, deterministic evaluation |
+| `EngineDesignerTests.cs` | 25 | Hardware catalogues and presets, four-chamber XLR11, burn curves, nozzle and atmosphere models, stability and deterministic evaluation |
 | `EngineCurveTests.cs` | 9 | Curve normalization/clamping/deduplication, interpolation, metric and stability effects, deterministic presets, default TEST seed preservation, TEST seed/sample consistency |
 | `EngineTestRunTests.cs` | 6 | Deterministic seeded test runs, attempt variation, nominal/anomaly/RUD outcomes, burn sampling |
 | `FailureTests.cs` | 11 | Static cause catalogue, damaged/destroyed thresholds, repair bills and timing, event-linked damage, hazard guards, v4 shard round-trip |
@@ -56,12 +56,12 @@ installs.
 | `MovementModelTests.cs` | 9 | Uphill/downhill multipliers, crater penalties, non-stacking rule, waterborne terrain multipliers |
 | `RoutePlannerTests.cs` | 6 | Cheapest-time path, crater on destination, unreachable goal, empty route, leg totals |
 | `RoverTests.cs` | 11 | Garage/port purchases, barge capacity, terrain-aware cross-region routing, travel progress and persisted fleet state |
-| `SimulationTests.cs` | 12 | Clock steps/pause, seeded RNG, construction lifecycle, power idling, exact cost, tech gate, science-point purchases, deterministic replay, 5-neighbour pentagon |
+| `SimulationTests.cs` | 14 | Clock, construction, power, payments, tech/science, deterministic replay, pentagon neighbours, persistent factory queue and inventory |
 | `SiteScoringTests.cs` | 6 | Composite factors, viability threshold, weight presets, resource deposit, config defaults |
 | `TechCatalogueTests.cs` | 3 | Tech ids/prerequisites/unlocks, coverage of every building tech requirement, deterministic display order |
 | `WorldLoaderTests.cs` | 20 | Data-root resolution, manifest + tile-header validation, synthetic bake (343 + 286), real Moon, Mars and Earth bakes, water biome parsing, sampled Mars empty-hex elevation |
 
-**Total: 250 test cases.** Real-bake tests skip gracefully when `data/` is
+**Total: 258 test cases.** Real-bake tests skip gracefully when `data/` is
 absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
 
 ## 3. Run the game
@@ -126,7 +126,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--rot=<deg>` | Persistent isometric yaw shared by colony and area views, quantised to the nearest 60°. Flat views store it without drawing it. |
 | `--relief=<scale>` | Colony or isometric-area relief exaggeration (default `1.0`). |
 | `--active=<defId>` | Building definition to place. Requires `--view=site`. |
-| `--place=<q>,<r>` | Place at a local grid cell. Repeat the flag for more installations; requires `--view=site`. |
+| `--place=<q>,<r>[,<building-id>]` | Place at a local grid cell, optionally selecting the building by id. Repeat for more installations; requires `--view=site`. |
 | `--route=<from>,<to>` | Dev hook: plan a rover route between two fine-hex ordinals in the region view. Left-click no longer previews routes. |
 | `--dispatch=<rover-id>,<region>,<hex>` | Send a rover along a planned cross-region route. |
 | `--drill=<region>` | Dev hook: call the AreaView left-click handler for a region (opens the true region view). |
@@ -146,7 +146,10 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--hardware` | Open the transient hardware designer after startup and print its deterministic result line. |
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its stable marker. |
 | `--hardware-test` | With `--hardware`, print the deterministic TEST outcome line. |
-| `--hardware-preset=<pressure-fed\|turbopump\|solid>` | Initial designer preset (default `pressure-fed`); requires `--hardware`. |
+| `--hardware-preset=<id>` | Initial designer preset: `pressure-fed`, `turbopump`, `solid` or a catalogue id such as `xlr11_rmi6000c4`; use with `--hardware`. |
+| `--factories` | Open the factory screen and emit `engine factories:` with regional queue count and campaign inventory. |
+| `--factory-queue=<id>` | Prepay one order in the active region; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1). |
+| `--factory-work=<hours>` | With `--factories` or `--factory-queue`, advance loaded regions after submitting startup orders. |
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`). |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign. |
 | `--nosave` | Disable persistence for this run. |
@@ -192,9 +195,9 @@ Notes:
   burn fractions with multipliers from `0` to `2x`, drag/arrow keys move them,
   `+`/`-` add/remove points, `R` resets to flat and `#` takes an exact multiplier.
   The edited curve feeds result readouts, TEST samples and cutaway playback, and
-  a TEST marker follows the curve during playback (`T` also works here). `Reset` restores the current
-  architecture's defaults, clears the curve and its run; the designer is transient
-  and never writes to a campaign slot.
+  a TEST marker follows the curve during playback (`T` also works here). `Reset`
+  restores the loaded preset and clears the curve and run. `P` browses the
+  ready-made presets; `F` opens factory production for the active region.
 - `Tab` toggles surface imagery/biome on the globe and cycles overlays in area,
   region and colony views; `1`–`5` select an overlay directly in those views.
   `Q`/`E` rotate the shared isometric yaw in 60° steps in both isometric area
@@ -220,13 +223,14 @@ Notes:
 `--frame-budget=<ms>` forces redraws, measures p95 frame time and exits 0 on PASS
 or 1 on FAIL. The current **20.00 ms** limit came from three Moon globe runs with
 p95 `16.82 / 16.67 / 16.67 ms` (about 19% headroom). CI uses `--frames=30` across
-43 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
+46 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
 on Moon and Mars, the unchanged Moon site view, the tech tree, the missions and
 maintenance screens on both legacy bodies, the area view on Moon and Mars, the
 fleet screen, the area terrain-slope toggle, five isometric area-overlay runs,
 the 19-tile window (flat and isometric), shared-yaw checks for both isometric
 views, the mapped LMB/RMB navigation hooks, direct fine-hex site entry, the move
-screen, liquid and solid hardware-designer runs, the hardware TEST marker, the transient curve-preset marker, and seven Earth runs covering
+screen, liquid and solid hardware-designer runs, hardware TEST and curve markers,
+the XLR11 preset, a two-launch factory save/resume check, and seven Earth runs covering
 globe colour, region colour/biome, colony colour, flat/isometric area and the
 fleet screen.
 
@@ -245,9 +249,9 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 250/250 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 258/258 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
-is not a diff error). Then run all 43 headless smokes with `--frame-budget=20
+is not a diff error). Then run all 46 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same
 argument sets as the CI step. Each must exit 0 and print `PASS`; any `FAIL`
 means the milestone is not done. The CI step also greps each new log for its

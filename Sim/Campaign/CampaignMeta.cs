@@ -51,6 +51,9 @@ public sealed class CampaignMeta
     /// <summary>Campaign-wide rover fleet, including rovers between regions.</summary>
     public List<RoverState> Rovers { get; } = new();
 
+    internal Dictionary<Guid, EngineFactoryState> EngineFactories { get; } = new();
+    internal Dictionary<string, long> EngineInventory { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Seed the campaign RNG was created with.</summary>
     public ulong RngSeed { get; set; }
 
