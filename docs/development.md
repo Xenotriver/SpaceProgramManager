@@ -45,9 +45,9 @@ installs.
 | `CampaignTests.cs` | 16 | Site-scoped place/remove/clear, local preview footprint, two installations in one hex, independent sites, local overlap/clipping, install-from-save validation, visited tracking, change events |
 | `ChildOrderTests.cs` | 2 | H3 child enumeration order matches h3-py (343 and 286 cells) |
 | `DominantBiomeResolverTests.cs` | 7 | Area share, neighbour majority, distance fallback, priority order |
-| `EngineDesignerTests.cs` | 25 | Hardware catalogues and presets, four-chamber XLR11, burn curves, nozzle and atmosphere models, stability and deterministic evaluation |
-| `EngineCurveTests.cs` | 9 | Curve normalization/clamping/deduplication, interpolation, metric and stability effects, deterministic presets, default TEST seed preservation, TEST seed/sample consistency |
-| `EngineTestRunTests.cs` | 6 | Deterministic seeded test runs, attempt variation, nominal/anomaly/RUD outcomes, burn sampling |
+| `EngineDesignerTests.cs` | 28 | Presets, four-chamber XLR11, nozzle and atmosphere continuity, no sustained thrust at or below ambient, stability and deterministic evaluation |
+| `EngineCurveTests.cs` | 11 | Curve normalization, interpolation, edited summary and sample agreement, narrow spikes, stability effects and deterministic seeds |
+| `EngineTestRunTests.cs` | 9 | Deterministic seeds, normalized outcome probabilities, unavailable runs, disturbed samples and time ordering |
 | `FailureTests.cs` | 11 | Static cause catalogue, damaged/destroyed thresholds, repair bills and timing, event-linked damage, hazard guards, v4 shard round-trip |
 | `HexGridTests.cs` | 5 | H3 index ↔ lat/long round-trip, 6 neighbours on a normal cell, region parent/children, canonical H3 example |
 | `KnownBodiesTests.cs` | 6 | Ready bodies are Moon + Mars + Earth; case-insensitive normalization rejects unknown keys |
@@ -61,7 +61,7 @@ installs.
 | `TechCatalogueTests.cs` | 3 | Tech ids/prerequisites/unlocks, coverage of every building tech requirement, deterministic display order |
 | `WorldLoaderTests.cs` | 20 | Data-root resolution, manifest + tile-header validation, synthetic bake (343 + 286), real Moon, Mars and Earth bakes, water biome parsing, sampled Mars empty-hex elevation |
 
-**Total: 258 test cases.** Real-bake tests skip gracefully when `data/` is
+**Total: 266 test cases.** Real-bake tests skip gracefully when `data/` is
 absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
 
 ## 3. Run the game
@@ -145,7 +145,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--fleet` | Open the rover fleet/garage screen after startup. |
 | `--hardware` | Open the transient hardware designer after startup and print its deterministic result line. |
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its stable marker. |
-| `--hardware-test` | With `--hardware`, print the deterministic TEST outcome line. |
+| `--hardware-test` | With `--hardware`, print the deterministic TEST outcome and the `hardware test odds:` line. |
 | `--hardware-preset=<id>` | Initial designer preset: `pressure-fed`, `turbopump`, `solid` or a catalogue id such as `xlr11_rmi6000c4`; use with `--hardware`. |
 | `--factories` | Open the factory screen and emit `engine factories:` with regional queue count and campaign inventory. |
 | `--factory-queue=<id>` | Prepay one order in the active region; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1). |
@@ -189,8 +189,8 @@ Notes:
   (subject to the control's range) until a slider drag or arrow key snaps them
   to the step. `Test altitude` replaces direct ambient pressure: 0–100 km ASL
   maps through `StandardAtmosphere` to ambient pressure for thrust/separation.
-  `T` or `Test (T)` starts a deterministic transient run with seeded nominal,
-  anomaly or RUD outcomes.
+  `T` or `Test (T)` rolls the displayed nominal, anomaly and RUD odds from the
+  design and attempt seed. An unavailable TEST has no outcome roll or samples.
   `C` or `Curve (C)` opens the transient thrust-vs-time editor: points are
   burn fractions with multipliers from `0` to `2x`, drag/arrow keys move them,
   `+`/`-` add/remove points, `R` resets to flat and `#` takes an exact multiplier.
@@ -249,7 +249,7 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 258/258 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 266/266 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
 is not a diff error). Then run all 46 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same

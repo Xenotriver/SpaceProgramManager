@@ -97,16 +97,22 @@ public static class EngineCurve
         ArgumentNullException.ThrowIfNull(performance);
 
         var points = Normalize(design.ThrustCurve);
-        if (points is null)
+        if (points is null || !performance.CanRunTest)
             return performance;
 
         var (mean, swing, severity) = Metrics(points);
-        var duration = Math.Max(1e-6, performance.BurnTimeS);
+        var duration = performance.BurnTimeS;
         const int sampleCount = 64;
-        var curve = new List<BurnSample>(sampleCount);
+        var fractions = new SortedSet<double>(points.Select(point => point.TimeFraction));
+        if (design.Architecture == EngineArchitecture.SolidMotor)
+            fractions.UnionWith(performance.BurnCurve.Select(sample => sample.TimeS / duration));
+
         for (var i = 0; i < sampleCount; i++)
+            fractions.Add(i / (double)(sampleCount - 1));
+
+        var curve = new List<BurnSample>(fractions.Count);
+        foreach (var fraction in fractions)
         {
-            var fraction = i / (double)(sampleCount - 1);
             var timeS = duration * fraction;
             var factor = FactorAtNormalized(points, fraction);
             curve.Add(new BurnSample(
@@ -118,26 +124,33 @@ public static class EngineCurve
         }
 
         var totalImpulse = 0.0;
+        var pressureIntegral = 0.0;
         for (var i = 1; i < curve.Count; i++)
         {
             var span = curve[i].TimeS - curve[i - 1].TimeS;
             totalImpulse += (curve[i - 1].ThrustN + curve[i].ThrustN) * 0.5 * span;
+            pressureIntegral += (curve[i - 1].ChamberPressureBar + curve[i].ChamberPressureBar) * 0.5 * span;
         }
 
+        var averageThrust = totalImpulse / duration;
         var flag = new StabilityFlag(
             "EDITED_THRUST_CURVE",
             "Edited thrust curve",
-            $"Custom profile averages {mean:P0} nominal thrust with {swing:P0} swing; mass flow is unchanged.",
+            $"Mean multiplier {mean:P0}, swing {swing:P0}; mass flow is unchanged.",
             severity,
             0.02 + 0.10 * severity,
             0.04 + 0.22 * severity);
 
         return performance with
         {
-            ChamberPressureBar = performance.ChamberPressureBar * mean,
-            ThrustN = performance.ThrustN * mean,
+            ChamberPressureBar = design.Architecture == EngineArchitecture.SolidMotor
+                ? curve.Max(sample => sample.ChamberPressureBar)
+                : pressureIntegral / duration,
+            ThrustN = averageThrust,
             VacuumThrustN = performance.VacuumThrustN * mean,
-            SpecificImpulseS = performance.SpecificImpulseS * mean,
+            SpecificImpulseS = performance.PropellantMassKg > 0
+                ? totalImpulse / (performance.PropellantMassKg * EngineEvaluator.StandardGravity)
+                : 0,
             VacuumSpecificImpulseS = performance.VacuumSpecificImpulseS * mean,
             ExitPressureBar = performance.ExitPressureBar * mean,
             TotalImpulseNs = totalImpulse,

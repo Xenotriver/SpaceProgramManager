@@ -136,6 +136,53 @@ public class EngineDesignerTests
     }
 
     [Fact]
+    public void StandardAtmosphere_IsContinuousAtEachLayerBoundary()
+    {
+        const double radiusKm = 6356.766;
+        foreach (var geopotentialKm in new[] { 11, 20, 32, 47, 51, 71, 86 })
+        {
+            var altitudeKm = radiusKm * geopotentialKm / (radiusKm - geopotentialKm);
+            var below = StandardAtmosphere.PressurePaAtAltitudeKm(altitudeKm - 0.001);
+            var above = StandardAtmosphere.PressurePaAtAltitudeKm(altitudeKm + 0.001);
+            Assert.InRange(above / below, 0.999, 1.0);
+        }
+    }
+
+    [Fact]
+    public void LiquidDesign_BelowAmbientHasNoSustainedLocalBurn()
+    {
+        var design = EngineDesign.PressureFedDefault with
+        {
+            ChamberPressureBar = 1,
+            ThrustCurve = EngineCurve.Preset("boost"),
+        };
+        var seaLevel = EngineEvaluator.Evaluate(design);
+        var altitude = EngineEvaluator.Evaluate(design with { TestAltitudeKm = 20 });
+
+        Assert.False(seaLevel.CanRunTest);
+        Assert.Equal(0, seaLevel.ThrustN);
+        Assert.Equal(0, seaLevel.MassFlowKgS);
+        Assert.Empty(seaLevel.BurnCurve);
+        Assert.Contains(seaLevel.Flags, flag => flag.Code == "PRESSURE_BELOW_AMBIENT");
+        Assert.True(seaLevel.VacuumThrustN > 0);
+        Assert.True(altitude.CanRunTest);
+        Assert.True(altitude.ThrustN > 0);
+        Assert.DoesNotContain(altitude.Flags, flag => flag.Code == "PRESSURE_BELOW_AMBIENT");
+    }
+
+    [Fact]
+    public void SolidDesign_DoesNotReportThrustForSamplesBelowAmbient()
+    {
+        var result = EngineEvaluator.Evaluate(EngineDesign.SolidDefault with { ThroatDiameterMm = 60 });
+        var lowPressure = result.BurnCurve.Where(sample => sample.ChamberPressureBar <= 1.01325).ToArray();
+
+        Assert.True(result.CanRunTest);
+        Assert.NotEmpty(lowPressure);
+        Assert.All(lowPressure, sample => Assert.Equal(0, sample.ThrustN));
+        Assert.Contains(result.Flags, flag => flag.Code == "PRESSURE_BELOW_AMBIENT");
+    }
+
+    [Fact]
     public void PressureFedBaseline_ProducesPlausibleThrustAndIsp()
     {
         var result = EngineEvaluator.Evaluate(new EngineDesign());
@@ -286,8 +333,9 @@ public class EngineDesignerTests
     [Fact]
     public void SolidGrainGeometry_ChangesBurnAreaShape()
     {
-        var endBurner = EngineEvaluator.Evaluate(EngineDesign.SolidDefault with { Grain = GrainGeometry.EndBurner });
-        var wagonWheel = EngineEvaluator.Evaluate(EngineDesign.SolidDefault with { Grain = GrainGeometry.WagonWheel });
+        var stand = EngineDesign.SolidDefault with { TestAltitudeKm = 100 };
+        var endBurner = EngineEvaluator.Evaluate(stand with { Grain = GrainGeometry.EndBurner });
+        var wagonWheel = EngineEvaluator.Evaluate(stand with { Grain = GrainGeometry.WagonWheel });
         var endKn = endBurner.BurnCurve.Select(s => s.Kn);
         var wagonKn = wagonWheel.BurnCurve.Select(s => s.Kn);
         Assert.True(wagonKn.Max() / wagonKn.Min() > endKn.Max() / endKn.Min());
@@ -339,7 +387,8 @@ public class EngineDesignerTests
             TestAltitudeKm = -3,
         });
         Assert.True(double.IsFinite(result.ThrustN));
-        Assert.True(result.ThrustN > 0);
+        Assert.Equal(0, result.ThrustN);
+        Assert.True(result.VacuumThrustN > 0);
         Assert.True(double.IsFinite(result.Reliability));
     }
 }

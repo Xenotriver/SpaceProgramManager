@@ -8,7 +8,10 @@ public enum EngineTestOutcome
     Nominal,
     Anomaly,
     Rud,
+    Unavailable,
 }
+
+public readonly record struct EngineTestOdds(double Nominal, double Anomaly, double Rud);
 
 public sealed record EngineTestSample(
     double TimeS,
@@ -34,13 +37,26 @@ public sealed record EngineTestRunResult(
 
 public static class EngineTestRunner
 {
-    private const double StandardGravity = 9.80665;
     private const ulong FnvOffset = 14695981039346656037UL;
     private const ulong FnvPrime = 1099511628211UL;
 
     /// <summary>Creates a run whose seed comes from the normalized design and attempt.</summary>
     public static EngineTestRunResult Create(EngineDesign design, ulong attempt = 0) =>
         CreateWithSeed(design, attempt, SeedFromDesign(design, attempt));
+
+    /// <summary>Partitions the full failure budget; instability changes the mix, not its size.</summary>
+    public static EngineTestOdds? Odds(EnginePerformance performance)
+    {
+        if (!performance.CanRunTest)
+            return null;
+
+        var nominal = performance.Reliability;
+        var failure = 1.0 - nominal;
+        const double anomalyWeight = 0.30;
+        var rudWeight = 0.25 + 0.75 * performance.Instability;
+        var anomaly = failure * anomalyWeight / (anomalyWeight + rudWeight);
+        return new EngineTestOdds(nominal, anomaly, failure - anomaly);
+    }
 
     /// <summary>Creates a run from an explicit seed, used by tests and fixed CLI markers.</summary>
     public static EngineTestRunResult CreateWithSeed(EngineDesign design, ulong attempt, ulong seed)
@@ -49,14 +65,17 @@ public static class EngineTestRunner
 
         var normalized = design.Normalized();
         var performance = EngineEvaluator.Evaluate(normalized);
+        if (Odds(performance) is not { } odds)
+        {
+            return new EngineTestRunResult(normalized, performance, attempt, seed,
+                EngineTestOutcome.Unavailable, -1, 0, Array.Empty<EngineTestSample>());
+        }
+
         var random = new DeterministicRandom(DeterministicRandom.SeedFrom(seed));
-        var failureOdds = 1.0 - performance.Reliability;
-        var rudOdds = failureOdds * (0.25 + 0.75 * performance.Instability);
-        var anomalyOdds = failureOdds * 0.30;
         var roll = random.NextDouble();
-        var outcome = roll < rudOdds
+        var outcome = roll < odds.Rud
             ? EngineTestOutcome.Rud
-            : roll < rudOdds + anomalyOdds
+            : roll < 1.0 - odds.Nominal
                 ? EngineTestOutcome.Anomaly
                 : EngineTestOutcome.Nominal;
 
@@ -65,10 +84,16 @@ public static class EngineTestRunner
             : performance.BurnTimeS * (0.20 + 0.60 * random.NextDouble());
 
         var sampleCount = Math.Clamp((int)Math.Ceiling(performance.BurnTimeS * 4), 24, 80);
-        var samples = new List<EngineTestSample>(sampleCount);
-        for (var i = 0; i < sampleCount; i++)
+        var times = Enumerable.Range(1, sampleCount).Select(index => performance.BurnTimeS * index / sampleCount);
+        if (normalized.ThrustCurve is { } curve)
         {
-            var timeS = performance.BurnTimeS * (i + 1) / sampleCount;
+            times = times.Concat(curve.Where(point => point.TimeFraction is > 0 and < 1)
+                .Select(point => point.TimeFraction * performance.BurnTimeS)).Distinct().Order();
+        }
+
+        var samples = new List<EngineTestSample>(sampleCount);
+        foreach (var timeS in times)
+        {
             var disturbed = outcome != EngineTestOutcome.Nominal && timeS >= eventTimeS;
             var factor = disturbed
                 ? outcome == EngineTestOutcome.Rud ? 0.0 : 0.85
@@ -76,7 +101,7 @@ public static class EngineTestRunner
             var pressure = Interpolate(performance.BurnCurve, timeS, sample => sample.ChamberPressureBar) * factor;
             var thrust = Interpolate(performance.BurnCurve, timeS, sample => sample.ThrustN) * factor;
             var massFlow = Interpolate(performance.BurnCurve, timeS, sample => sample.MassFlowKgS) * factor;
-            var isp = massFlow > 0 ? thrust / (massFlow * StandardGravity) : 0;
+            var isp = massFlow > 0 ? thrust / (massFlow * EngineEvaluator.StandardGravity) : 0;
             samples.Add(new EngineTestSample(timeS, pressure, thrust, isp, disturbed));
         }
 

@@ -467,6 +467,8 @@ public partial class ShellOverlay : Node2D
     /// <summary>Stable CLI status line for a deterministic hardware test run.</summary>
     public string HardwareTestStatusLine() => _designer.TestStatusLine();
 
+    public string HardwareTestOddsStatusLine() => _designer.TestOddsStatusLine();
+
     /// <summary>Replaces the slot list, e.g. after a delete.</summary>
     public void SetSlots(IReadOnlyList<SlotSummary> slots, string? lastSlotId)
     {

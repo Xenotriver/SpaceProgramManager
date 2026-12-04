@@ -48,4 +48,7 @@ public sealed record EnginePerformance(
     double ExitMach,
     NozzleContour Contour,
     IReadOnlyList<StabilityFlag> Flags,
-    IReadOnlyList<BurnSample> BurnCurve);
+    IReadOnlyList<BurnSample> BurnCurve)
+{
+    public bool CanRunTest => BurnTimeS > 0;
+}

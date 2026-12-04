@@ -3,7 +3,7 @@ namespace Sim.Hardware;
 /// <summary>
 /// Deterministic Earth-standard atmosphere used by the hardware test stand.
 /// Geometric altitude (km ASL) is converted to geopotential height, then ISA
-/// layers are integrated through 86 km with an isothermal tail to 100 km.
+/// layers are integrated through 86 geopotential km with an isothermal tail to 100 km ASL.
 /// </summary>
 public static class StandardAtmosphere
 {
@@ -19,18 +19,15 @@ public static class StandardAtmosphere
 
     private static readonly double[] BaseTemperaturesK =
     {
-        288.15, 216.65, 216.65, 228.65, 270.65, 270.65, 214.65, 186.87,
-    };
-
-    private static readonly double[] BasePressuresPa =
-    {
-        101_325.0, 22_632.06, 5_474.889, 868.0187, 110.9063, 66.93887, 3.956392, 0.3734,
+        288.15, 216.65, 216.65, 228.65, 270.65, 270.65, 214.65, 184.65,
     };
 
     private static readonly double[] LapseRatesKPerM =
     {
         -0.0065, 0.0, 0.001, 0.0028, 0.0, -0.0028, -0.002, 0.0,
     };
+
+    private static readonly double[] BasePressuresPa = BuildBasePressures();
 
     public static double PressurePaAtAltitudeKm(double altitudeKm)
     {
@@ -40,26 +37,27 @@ public static class StandardAtmosphere
         var geometricM = Math.Clamp(altitudeKm, 0, 100) * 1000.0;
         var heightM = EarthRadiusM * geometricM / (EarthRadiusM + geometricM);
 
-        if (heightM > BaseHeightsM[^1])
-        {
-            var tailDelta = heightM - BaseHeightsM[^1];
-            return BasePressuresPa[^1] * Math.Exp(
-                -GravityMps2 * tailDelta / (AirGasConstant * BaseTemperaturesK[^1]));
-        }
+        var layer = 0;
+        while (layer + 1 < BaseHeightsM.Length && heightM >= BaseHeightsM[layer + 1])
+            layer++;
+        return PressureInLayer(layer, heightM - BaseHeightsM[layer], BasePressuresPa[layer]);
+    }
 
-        var layer = BaseHeightsM.Length - 2;
-        for (var i = 0; i < BaseHeightsM.Length - 1; i++)
+    private static double[] BuildBasePressures()
+    {
+        var pressures = new double[BaseHeightsM.Length];
+        pressures[0] = SeaLevelPressurePa;
+        for (var layer = 0; layer + 1 < pressures.Length; layer++)
         {
-            if (heightM <= BaseHeightsM[i + 1])
-            {
-                layer = i;
-                break;
-            }
+            pressures[layer + 1] = PressureInLayer(layer,
+                BaseHeightsM[layer + 1] - BaseHeightsM[layer], pressures[layer]);
         }
+        return pressures;
+    }
 
-        var delta = heightM - BaseHeightsM[layer];
+    private static double PressureInLayer(int layer, double delta, double basePressure)
+    {
         var baseTemperature = BaseTemperaturesK[layer];
-        var basePressure = BasePressuresPa[layer];
         var lapse = LapseRatesKPerM[layer];
 
         if (Math.Abs(lapse) < 1e-12)

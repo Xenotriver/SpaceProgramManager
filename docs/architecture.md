@@ -63,6 +63,12 @@ Projects: `SpaceProgramManager.slnx` → `Sim`, `Sim.Tests`, `Game`.
 | `Sim/Campaign` | `CampaignState`, site/region and save state, technology, rovers/barges, missions, failures/repairs, and `CampaignFactories` for prepaid FIFO production and inventory |
 | `Sim/Hardware` | `EngineDesign`, `EnginePresetCatalogue`, `EngineCurve`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`, `StandardAtmosphere`, `EngineEvaluator` and `EngineTestRunner`; deterministic pressure-fed/turbopump/SRM designs, transient thrust curves and seeded test runs |
 
+`EngineTestRunner` reports and samples the same outcome distribution: nominal
+probability plus anomaly and RUD from the remaining budget. A design outside
+the sustained-flow model has no TEST roll. `EngineCurve` retains edit points
+in the sampled profile and derives local mean thrust and Isp from the profile's
+impulse.
+
 M5 gameplay definitions (tech, contracts, events, failure causes) are static
 catalogues in `Sim`; only generated or player-owned state — unlocks, contracts,
 pending events, rover fleet and typed failure records — is persisted in the save.

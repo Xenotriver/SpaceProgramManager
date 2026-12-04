@@ -344,7 +344,10 @@ public partial class Main : Node2D
             if (HasArgument("--hardware-curve"))
                 GD.Print(_shell.HardwareCurveStatusLine());
             if (HasArgument("--hardware-test"))
+            {
                 GD.Print(_shell.HardwareTestStatusLine());
+                GD.Print(_shell.HardwareTestOddsStatusLine());
+            }
         }
 
         if (!skipCli && (HasArgument("--factories") || HasArgument("--factory-queue")))

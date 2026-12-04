@@ -312,13 +312,18 @@ public sealed class HardwareDesigner
     public string TestStatusLine()
     {
         var run = _testRun ?? EngineTestRunner.Create(Design);
-        var eventText = run.Outcome == EngineTestOutcome.Nominal
+        var eventText = run.EventTimeS < 0
             ? "none"
             : $"{run.EventTimeS.ToString("F1", CultureInfo.InvariantCulture)}s";
         return string.Create(
             CultureInfo.InvariantCulture,
             $"hardware test: outcome={run.Outcome} seed={run.Seed} event={eventText}");
     }
+
+    public string TestOddsStatusLine() => EngineTestRunner.Odds(Performance) is { } odds
+        ? string.Create(CultureInfo.InvariantCulture,
+            $"hardware test odds: nominal={odds.Nominal:P1} anomaly={odds.Anomaly:P1} rud={odds.Rud:P1}")
+        : "hardware test odds: unavailable";
 
     /// <summary>Stable, culture-invariant CLI line for the transient curve preset.</summary>
     public string CurveStatusLine()
@@ -684,9 +689,15 @@ public sealed class HardwareDesigner
         _testAttempt++;
         _testRun = EngineTestRunner.Create(Design, _testAttempt);
         _testTimeS = 0;
-        _testPlaying = true;
+        _testPlaying = _testRun.Performance.CanRunTest;
         RedrawRequested?.Invoke();
     }
+
+    private string TestPlaybackLabel() => !Performance.CanRunTest
+        ? "TEST unavailable"
+        : _testRun is null
+            ? "TEST ready · T to run"
+            : $"TEST {_testTimeS:F1}/{_testRun.DurationS:F1}s · {_testRun.Outcome}";
 
     private static EngineTestSample? SampleAt(EngineTestRunResult? run, float timeS)
     {
@@ -1248,7 +1259,7 @@ public sealed class HardwareDesigner
         var flowFraction = _testRun is null
             ? 1f
             : Mathf.Clamp((float)(testSample?.ThrustN ?? 0) / Mathf.Max(1f, (float)Performance.ThrustN), 0f, 1f);
-        var flowAlpha = rud ? 0f : Mathf.Max(0.15f, flowFraction);
+        var flowAlpha = rud || !Performance.CanRunTest ? 0f : Mathf.Max(0.15f, flowFraction);
         var shake = rud ? 2.5f : anomaly ? 1.4f : 1f;
         var centerY = area.Position.Y + area.Size.Y * 0.44f;
         var startX = area.Position.X + 18f;
@@ -1313,7 +1324,8 @@ public sealed class HardwareDesigner
         };
         var chamberPolygon = chamberTop.Concat(chamberTop.Reverse().Select(point =>
             new Vector2(point.X, centerY * 2f - point.Y))).ToArray();
-        canvas.DrawColoredPolygon(chamberPolygon, chamberGlow);
+        if (Performance.CanRunTest)
+            canvas.DrawColoredPolygon(chamberPolygon, chamberGlow);
 
         for (var i = 0; i < 14; i++)
         {
@@ -1414,17 +1426,14 @@ public sealed class HardwareDesigner
 
         canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.Position.Y + 18f),
             "CUTAWAY · chamber → throat → nozzle", HorizontalAlignment.Left, -1, 12, MutedColor);
-        var stabilityText = Performance.RudRisk
-            ? $"instability {Performance.Instability:P0} · RUD risk flagged"
-            : $"instability {Performance.Instability:P0} · nominal";
+        var stabilityText = !Performance.CanRunTest
+            ? "Outside the test flow model"
+            : $"instability {Performance.Instability:P0}" + (Performance.RudRisk ? " · high risk flagged" : "");
         canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.End.Y - 12f), stabilityText,
             HorizontalAlignment.Left, -1, 12, Performance.RudRisk ? ErrorColor : GoodColor);
-        var testText = _testRun is null
-            ? "TEST ready · T to run"
-            : $"TEST {_testTimeS:F1}/{_testRun.DurationS:F1}s · {_testRun.Outcome}";
         canvas.DrawString(font, new Vector2(area.End.X - 12f, area.End.Y - 12f),
-            testText, HorizontalAlignment.Right, -1, 10,
-            _testRun?.Outcome == EngineTestOutcome.Rud ? ErrorColor : GoodColor);
+            TestPlaybackLabel(), HorizontalAlignment.Right, -1, 10,
+            !Performance.CanRunTest || _testRun?.Outcome == EngineTestOutcome.Rud ? ErrorColor : GoodColor);
     }
 
     private static float RadiusAtAxial(
@@ -1463,12 +1472,9 @@ public sealed class HardwareDesigner
         canvas.DrawRect(area, MutedColor, filled: false, width: 1f);
         canvas.DrawString(font, new Vector2(area.Position.X + 12f, area.Position.Y + 18f),
             $"RESULTS · {Performance.PropellantFidelity}", HorizontalAlignment.Left, -1, 12, AccentColor);
-        var testSummary = _testRun is null
-            ? "TEST idle · T to run"
-            : $"TEST {_testTimeS:F1}/{_testRun.DurationS:F1}s · {_testRun.Outcome}";
-        canvas.DrawString(font, new Vector2(area.End.X - 12f, area.Position.Y + 18f), testSummary,
+        canvas.DrawString(font, new Vector2(area.End.X - 12f, area.Position.Y + 18f), TestPlaybackLabel(),
             HorizontalAlignment.Right, -1, 11,
-            _testRun?.Outcome == EngineTestOutcome.Rud ? ErrorColor : GoodColor);
+            !Performance.CanRunTest || _testRun?.Outcome == EngineTestOutcome.Rud ? ErrorColor : GoodColor);
 
         var progress = _testRun is null
             ? 0f
@@ -1491,16 +1497,18 @@ public sealed class HardwareDesigner
             $"Vacuum        {Performance.VacuumThrustN / 1000f:N2} kN",
             $"Isp           {liveIsp:F1} s",
             $"Vac Isp       {Performance.VacuumSpecificImpulseS:F1} s",
-            $"Burn          {Performance.BurnTimeS:F1} s",
+            $"Nominal burn  {Performance.BurnTimeS:F1} s",
             $"Mass flow     {Performance.MassFlowKgS:F2} kg/s",
             $"Total impulse {Performance.TotalImpulseNs / 1000f:N0} kN·s",
             $"Propellant    {Performance.PropellantMassKg:F0} kg",
             $"Altitude      {Design.TestAltitudeKm:F1} km ASL",
         };
         var ambientBar = StandardAtmosphere.PressureBarAtAltitudeKm(Design.TestAltitudeKm);
+        var pressureLabel = live is not null ? "Pc (live)"
+            : Design.Architecture == EngineArchitecture.SolidMotor ? "Peak Pc" : "Pc";
         var rightLines = new[]
         {
-            $"Pc            {livePressure:F1} bar",
+            $"{pressureLabel,-13} {livePressure:F1} bar",
             $"L*            {Performance.CharacteristicLengthM:F2} m",
             $"Expansion     {Performance.ExpansionRatio:F1} : 1",
             $"Exit P        {Performance.ExitPressureBar:F2} bar",
@@ -1522,18 +1530,20 @@ public sealed class HardwareDesigner
                 HorizontalAlignment.Left, -1, 12, TextColor);
         }
 
-        var reliabilityY = area.Position.Y + 40f + lines.Length * 17f + 6f;
-        canvas.DrawString(font, new Vector2(area.Position.X + 12f, reliabilityY),
-            $"Reliability {Performance.Reliability:P1} · instability {Performance.Instability:P0}",
-            HorizontalAlignment.Left, -1, 12,
-            Performance.Reliability < 0.7f ? ErrorColor : GoodColor);
+        var oddsY = area.Position.Y + 40f + lines.Length * 17f + 6f;
+        var odds = EngineTestRunner.Odds(Performance);
+        var oddsText = odds is { } value
+            ? $"TEST odds · nominal {value.Nominal:P1} · anomaly {value.Anomaly:P1} · RUD {value.Rud:P1}"
+            : "TEST odds unavailable outside the flow model";
+        canvas.DrawString(font, new Vector2(area.Position.X + 12f, oddsY), oddsText,
+            HorizontalAlignment.Left, -1, 12, odds is { Nominal: >= 0.7 } ? GoodColor : WarmColor);
 
-        var flagY = reliabilityY + 18f;
+        var flagY = oddsY + 18f;
         var flags = Performance.Flags.Take(3).ToList();
         if (flags.Count == 0)
         {
             canvas.DrawString(font, new Vector2(area.Position.X + 12f, flagY),
-                "No stability flags — nominal combustion", HorizontalAlignment.Left, -1, 11, GoodColor);
+                "No stability warnings from the model", HorizontalAlignment.Left, -1, 11, GoodColor);
             return;
         }
 

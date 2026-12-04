@@ -1601,6 +1601,36 @@ submits an order, saves mid-production and resumes it on a second launch.
 
 ---
 
+## D61 — Reconcile test odds, flow limits and edited burn results
+
+**Date:** 2026-12-04 · **Status:** active
+
+**Decision.** `Reliability` is the nominal TEST probability. Split the remaining
+probability between anomaly and RUD using relative weights; the panel and
+`--hardware-test` report the same probabilities the seeded runner uses. When
+the sustained-flow model is entirely at or below ambient pressure, it returns
+no local burn and TEST is unavailable. Solid samples at or below ambient contribute
+zero local thrust and receive a model-range warning. Compute layer-boundary
+pressures by integrating the preceding atmosphere layer.
+
+An edited curve includes author knots in the readout and TEST sampling. The
+integrated local impulse determines average thrust and Isp. Solid peak chamber
+pressure is read from the edited samples; liquid pressure is averaged over the
+edited burn. Vacuum figures remain model estimates.
+
+**Why.** The previous independently calculated outcome weights could exceed
+100%, and a solid motor's displayed average thrust could disagree with the
+integral of its edited curve. The test stand could also report positive thrust
+for an invalid pressure regime, and the atmosphere pressure jumped at the
+highest layer boundary.
+
+**Consequences.** Some seeds now produce different TEST outcomes. The seed
+algorithm, default liquid TEST marker, preset inputs, save data and bake
+fingerprint stay the same. Diagnostics such as feed pressure outside the
+benchmark range are model estimates, not historical qualification data.
+
+---
+
 ## Open decisions
 
 Tracked in [`roadmap.md`](roadmap.md#open-questions): bake-change save migration,

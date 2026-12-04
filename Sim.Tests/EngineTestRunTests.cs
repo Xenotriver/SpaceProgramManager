@@ -4,6 +4,36 @@ namespace Sim.Tests;
 
 public class EngineTestRunTests
 {
+    [Theory]
+    [InlineData(0.83, 0)]
+    [InlineData(0.135, 1)]
+    public void TestOdds_PartitionTheFailureBudget(double reliability, double instability)
+    {
+        var performance = EngineEvaluator.Evaluate(EngineDesign.PressureFedDefault) with
+        {
+            Reliability = reliability,
+            Instability = instability,
+        };
+        var odds = EngineTestRunner.Odds(performance)!.Value;
+
+        Assert.Equal(reliability, odds.Nominal, 12);
+        Assert.InRange(odds.Anomaly, 0.0, 1.0 - reliability);
+        Assert.InRange(odds.Rud, 0.0, 1.0 - reliability);
+        Assert.Equal(1.0, odds.Nominal + odds.Anomaly + odds.Rud, 12);
+    }
+
+    [Fact]
+    public void TestRunner_DoesNotRollOrEmitSamplesOutsideTheFlowModel()
+    {
+        var run = EngineTestRunner.Create(new EngineDesign { ChamberPressureBar = 1 });
+
+        Assert.Equal(EngineTestOutcome.Unavailable, run.Outcome);
+        Assert.Null(EngineTestRunner.Odds(run.Performance));
+        Assert.Equal(0, run.DurationS);
+        Assert.Equal(-1, run.EventTimeS);
+        Assert.Empty(run.Samples);
+    }
+
     [Fact]
     public void EngineTestRunner_SameDesignAndAttemptProducesIdenticalRun()
     {
@@ -36,7 +66,7 @@ public class EngineTestRunTests
     [Fact]
     public void DefaultDesignSeedProducesNominalRunWithoutDisturbance()
     {
-        var run = EngineTestRunner.CreateWithSeed(EngineDesign.PressureFedDefault, 1, 1);
+        var run = EngineTestRunner.Create(EngineDesign.PressureFedDefault);
 
         Assert.Equal(EngineTestOutcome.Nominal, run.Outcome);
         Assert.True(run.EventTimeS < 0);
@@ -69,7 +99,7 @@ public class EngineTestRunTests
     [Fact]
     public void AnomalySeedKeepsThrustButMarksDisturbedSamples()
     {
-        var run = EngineTestRunner.CreateWithSeed(HighRiskDesign(), 1, 12);
+        var run = EngineTestRunner.CreateWithSeed(HighRiskDesign(), 1, 5);
 
         Assert.Equal(EngineTestOutcome.Anomaly, run.Outcome);
         var after = run.Samples.Where(sample => sample.TimeS >= run.EventTimeS).ToList();

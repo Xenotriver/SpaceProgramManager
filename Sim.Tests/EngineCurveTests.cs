@@ -73,6 +73,42 @@ public class EngineCurveTests
     }
 
     [Fact]
+    public void Evaluate_EditedSolidSummaryAgreesWithTheSampledCurve()
+    {
+        var edited = EngineEvaluator.Evaluate(EngineDesign.SolidDefault with
+        {
+            ThrustCurve = EngineCurve.Preset("taper"),
+        });
+        var impulse = edited.BurnCurve.Zip(edited.BurnCurve.Skip(1), (left, right) =>
+            (left.ThrustN + right.ThrustN) * 0.5 * (right.TimeS - left.TimeS)).Sum();
+
+        Assert.Equal(impulse, edited.TotalImpulseNs, 8);
+        Assert.Equal(impulse / edited.BurnTimeS, edited.ThrustN, 8);
+        Assert.Equal(impulse / (edited.PropellantMassKg * 9.80665), edited.SpecificImpulseS, 8);
+        Assert.Equal(edited.BurnCurve.Max(sample => sample.ChamberPressureBar), edited.ChamberPressureBar, 8);
+    }
+
+    [Fact]
+    public void Evaluate_PreservesAnEditedSpikeBetweenUniformSamples()
+    {
+        var baseline = EngineEvaluator.Evaluate(EngineDesign.PressureFedDefault);
+        var design = EngineDesign.PressureFedDefault with
+        {
+            ThrustCurve =
+            [
+                new(0, 1), new(0.500, 1), new(0.501, 2), new(0.502, 1), new(1, 1),
+            ],
+        };
+        var edited = EngineEvaluator.Evaluate(design);
+        var run = EngineTestRunner.CreateWithSeed(design, 1, 2);
+        var spike = Assert.Single(run.Samples, sample => sample.TimeS == 0.501 * edited.BurnTimeS);
+
+        Assert.Equal(baseline.ThrustN * 2, edited.BurnCurve.Max(sample => sample.ThrustN), 6);
+        Assert.Equal(baseline.TotalImpulseNs * 1.001, edited.TotalImpulseNs, 6);
+        Assert.Equal(baseline.ThrustN * 2, spike.ThrustN, 6);
+    }
+
+    [Fact]
     public void Evaluate_AddsStabilityFlagAndRaisesRiskForSpikeCurve()
     {
         var baseline = EngineEvaluator.Evaluate(EngineDesign.PressureFedDefault);

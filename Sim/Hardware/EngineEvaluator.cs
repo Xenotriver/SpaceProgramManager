@@ -6,7 +6,7 @@ namespace Sim.Hardware;
 /// </summary>
 public static class EngineEvaluator
 {
-    private const double StandardGravity = 9.80665;
+    internal const double StandardGravity = 9.80665;
     private const double SteelDensityKgM3 = 7850;
     private const double SteelAllowableStressPa = 180e6;
 
@@ -81,16 +81,21 @@ public static class EngineEvaluator
             ambientPa,
             pair.Gamma,
             contour);
-        var massFlow = chamberPressurePa * throatArea / cstar;
+        var nominalMassFlow = chamberPressurePa * throatArea / cstar;
+        var canBurn = chamberPressurePa > ambientPa;
+        var massFlow = canBurn ? nominalMassFlow : 0;
         var thrust = flow.ThrustCoefficient * chamberPressurePa * throatArea;
         var vacuumFlow = NozzleFlowAt(chamberPressurePa, 0, pair.Gamma, contour);
         var vacuumThrust = vacuumFlow.ThrustCoefficient * chamberPressurePa * throatArea;
-        var burnTime = design.TestPropellantMassKg / Math.Max(1e-6, massFlow);
+        var burnTime = canBurn ? design.TestPropellantMassKg / nominalMassFlow : 0;
         var totalImpulse = thrust * burnTime;
-        var isp = thrust / (massFlow * StandardGravity);
-        var vacuumIsp = vacuumThrust / (massFlow * StandardGravity);
+        var isp = canBurn ? thrust / (nominalMassFlow * StandardGravity) : 0;
+        var vacuumIsp = vacuumThrust / (nominalMassFlow * StandardGravity);
 
         var flags = new List<StabilityFlag>();
+        if (!canBurn)
+            flags.Add(BelowAmbientFlag(canBurn));
+
         var maxPressure = design.Architecture == EngineArchitecture.PressureFed
             ? pair.MaxPressureFedPcBar
             : pair.MaxPumpPcBar;
@@ -98,8 +103,8 @@ public static class EngineEvaluator
         {
             flags.Add(new StabilityFlag(
                 "FEED_LIMIT",
-                "Feed system over pressure",
-                $"{design.ChamberPressureBar:F1} bar exceeds the {maxPressure:F0} bar design limit for this feed architecture.",
+                "Feed pressure outside model range",
+                "Requested pressure exceeds the benchmark range for this propellant and feed type.",
                 Clamp((design.ChamberPressureBar - maxPressure) / maxPressure, 0.1, 1),
                 0.16,
                 0.28));
@@ -212,7 +217,7 @@ public static class EngineEvaluator
             flow.ExitMach,
             contour,
             flags,
-            BuildLiquidBurnCurve(burnTime, chamberPressurePa, thrust, massFlow, 12));
+            canBurn ? BuildLiquidBurnCurve(burnTime, chamberPressurePa, thrust, massFlow, 12) : Array.Empty<BurnSample>());
     }
 
     private static EnginePerformance EvaluateSolid(EngineDesign design)
@@ -281,12 +286,16 @@ public static class EngineEvaluator
         var averageFlow = NozzleFlowAt(averagePressurePa, ambientPa, propellant.Gamma, contour);
         var vacuumFlow = NozzleFlowAt(averagePressurePa, 0, propellant.Gamma, contour);
         var averageThrust = impulse / Math.Max(1e-6, seconds);
-        var averageMassFlow = propellantMass / Math.Max(1e-6, seconds);
+        var canBurn = maxPressurePa > ambientPa;
+        var nominalMassFlow = propellantMass / Math.Max(1e-6, seconds);
         var vacuumThrust = vacuumFlow.ThrustCoefficient * averagePressurePa * throatArea;
         var isp = impulse / (Math.Max(1e-6, propellantMass) * StandardGravity);
-        var vacuumIsp = vacuumThrust / (Math.Max(1e-6, averageMassFlow) * StandardGravity);
+        var vacuumIsp = vacuumThrust / (Math.Max(1e-6, nominalMassFlow) * StandardGravity);
 
         var flags = new List<StabilityFlag>();
+        if (minPressurePa <= ambientPa)
+            flags.Add(BelowAmbientFlag(canBurn));
+
         if (maxKn > propellant.MaxKn)
         {
             flags.Add(new StabilityFlag(
@@ -391,12 +400,12 @@ public static class EngineEvaluator
             throatArea,
             contour.ExpansionRatio,
             effectiveCstar,
-            averageMassFlow,
+            canBurn ? nominalMassFlow : 0,
             averageThrust,
             vacuumThrust,
             isp,
             vacuumIsp,
-            seconds,
+            canBurn ? seconds : 0,
             impulse,
             propellantMass,
             dryMass,
@@ -410,7 +419,7 @@ public static class EngineEvaluator
             averageFlow.ExitMach,
             contour,
             flags,
-            burnSamples);
+            canBurn ? burnSamples : Array.Empty<BurnSample>());
     }
 
     private static NozzleFlow NozzleFlowAt(
@@ -419,6 +428,9 @@ public static class EngineEvaluator
         double gamma,
         NozzleContour contour)
     {
+        if (chamberPressurePa <= ambientPa)
+            return new NozzleFlow(0, 0, 0, false, false);
+
         var pressure = Math.Max(1, chamberPressurePa);
         var mach = NozzleMath.SupersonicMachForAreaRatio(Math.Max(1.001, contour.ExpansionRatio), gamma);
         var pressureRatio = NozzleMath.StaticPressureRatio(mach, gamma);
@@ -431,6 +443,14 @@ public static class EngineEvaluator
         return new NozzleFlow(exitPressure, mach, cf, separated, exitPressure > 1.8 * Math.Max(1, ambientPa));
     }
 
+    private static StabilityFlag BelowAmbientFlag(bool canBurn) => new(
+        "PRESSURE_BELOW_AMBIENT",
+        "Chamber pressure at or below ambient",
+        canBurn
+            ? "Thrust is zero wherever chamber pressure is at or below ambient; this part of the curve is outside the flow model."
+            : "No sustained exhaust at this test altitude. TEST is unavailable.",
+        canBurn ? 0.5 : 1, 0, 0);
+
     private static void AddNozzleFlags(
         List<StabilityFlag> flags,
         NozzleFlow flow,
@@ -441,7 +461,7 @@ public static class EngineEvaluator
             flags.Add(new StabilityFlag(
                 "FLOW_SEPARATION",
                 "Nozzle flow separation",
-                $"Exit pressure {flow.ExitPressurePa / 1e5:F2} bar is far below ambient; the jet detaches inside the bell.",
+                $"Exit pressure {flow.ExitPressurePa / 1e5:F2} bar is far below ambient; the model flags detachment inside the nozzle.",
                 0.55,
                 0.10,
                 0.34));

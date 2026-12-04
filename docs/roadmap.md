@@ -7,7 +7,7 @@
 
 ## Status snapshot
 
-Anchor: **2026-12-04**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. Verification covers **258 C# tests, 22 pipeline tests and 46 headless Godot checks**.
+Anchor: **2026-12-04**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. D61 reconciles TEST odds, edited burn summaries and the atmosphere model. Verification covers **266 C# tests, 22 pipeline tests and 46 headless Godot checks**.
 
 | Area | State | Evidence |
 |---|---|---|
@@ -31,7 +31,7 @@ Anchor: **2026-12-04**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 43 headless Godot smokes with navigation/yaw, hardware/test-result and curve-preset log assertions, `--frame-budget=20` p95 gate |
 | M5 verification | **Done (M5 C5)** | Clean build, 190/190 C# tests, 5/5 pipeline tests, 25/25 smokes PASS (worst p95 7.14 ms), `git diff --check` clean; D43. Earth verification after D48: 212/212 C#, 22/22 pipeline, 32/32 smokes (worst p95 7.14 ms) |
 | Navigation verification | **Done (D54/D55)** | 19-tile flat window measured at p95 6.67 ms, isometric at p95 6.94 ms; shared-yaw, LMB/RMB, site-entry and Move-screen smokes added to CI; 212/212 C#, 22/22 pipeline, 39/39 smokes (worst p95 7.14 ms) |
-| Hardware verification | **Done (M6 C0–C4b)** | Preset and cluster tests, stable test-stand markers, production/save migration tests and a two-launch factory resume smoke |
+| Hardware verification | **Done (M6 C0–C4b, plus D61 audit)** | Presets and clusters, bounded TEST odds, curve and flow checks, production/save migration, and a two-launch factory resume smoke |
 | Hardware designer | **Done (M6 C0–C3)** | Deterministic liquid/SRM evaluator, Earth-standard test atmosphere, clipped cutaway, exact `#` entry, seeded TEST and thrust-curve editing |
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 
@@ -488,6 +488,12 @@ production as the campaign runs. Every installation has an eight-unit FIFO
 queue; completed units enter campaign inventory. Save v5 keeps orders, payments
 and completed counts in the metadata file and migrates older saves in memory
 without changing the bake fingerprint or `slot.json`.
+
+D61 makes nominal, anomaly and RUD odds explicit and keeps them within one
+probability budget. A TEST below the stand's sustained-flow range is unavailable;
+the atmosphere is continuous between layers. Edited thrust curves preserve
+authored knots and supply the impulse, local average thrust and Isp readouts.
+Preset model scores still need historical calibration.
 
 **Remaining from plan §6.2 (parked):** delegated manager, engine families,
 TVC, vehicle integration and later factory systems (retooling, automation and
