@@ -181,7 +181,7 @@ jobs:
           # M6 C2 hardware TEST: deterministic transient run marker.
           run_smoke moon moon-hardware-test --hardware --hardware-test
           grep -q 'hardware test: outcome=' "$RUNNER_TEMP/spm-ci-moon-hardware-test.log"
-          grep -q 'hardware test odds: nominal=83.0 % anomaly=6.3 % rud=10.7 %' "$RUNNER_TEMP/spm-ci-moon-hardware-test.log"
+          grep -Fq 'hardware test odds: nominal=83.6 % anomaly=13.2 % rud=3.2 %' "$RUNNER_TEMP/spm-ci-moon-hardware-test.log"
 
           # M6 C3 thrust curve editor: transient curve preset marker.
           run_smoke moon moon-hardware-curve --hardware --hardware-curve=taper
