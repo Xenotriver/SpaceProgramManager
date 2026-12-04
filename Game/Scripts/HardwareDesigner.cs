@@ -325,6 +325,22 @@ public sealed class HardwareDesigner
             $"hardware test odds: nominal={odds.Nominal:P1} anomaly={odds.Anomaly:P1} rud={odds.Rud:P1}")
         : "hardware test odds: unavailable";
 
+    public IEnumerable<string> TestBenchmarkStatusLines()
+    {
+        if (!Performance.CanRunTest)
+            yield break;
+
+        foreach (var flag in Performance.Flags)
+        {
+            if (flag.AnomalyRange is { } range)
+            {
+                yield return string.Create(CultureInfo.InvariantCulture,
+                    $"hardware test flag: code={flag.Code} anomaly={flag.ReliabilityPenalty * 100:F1}pp rud=0.0pp " +
+                    $"range={range.Low * 100:F1}..{range.High * 100:F1}pp");
+            }
+        }
+    }
+
     /// <summary>Stable, culture-invariant CLI line for the transient curve preset.</summary>
     public string CurveStatusLine()
     {
@@ -1539,20 +1555,28 @@ public sealed class HardwareDesigner
             HorizontalAlignment.Left, -1, 12, odds is { Nominal: >= 0.7 } ? GoodColor : WarmColor);
 
         var flagY = oddsY + 18f;
-        var flags = Performance.Flags.Take(3).ToList();
-        if (flags.Count == 0)
+        if (Performance.Flags.Count == 0)
         {
             canvas.DrawString(font, new Vector2(area.Position.X + 12f, flagY),
                 "No stability warnings from the model", HorizontalAlignment.Left, -1, 11, GoodColor);
             return;
         }
 
+        var flags = Performance.Flags.OrderByDescending(flag => flag.Code == "PRESSURE_BELOW_AMBIENT")
+            .ThenByDescending(flag => flag.AnomalyRange.HasValue).Take(3);
         foreach (var flag in flags)
         {
-            canvas.DrawString(font, new Vector2(area.Position.X + 12f, flagY),
-                $"! {flag.Title} · {flag.Detail}", HorizontalAlignment.Left, -1, 10,
-                flag.Severity > 0.5 ? ErrorColor : WarmColor);
+            var color = flag.Severity > 0.5 ? ErrorColor : WarmColor;
+            canvas.DrawString(font, new Vector2(area.Position.X + 12f, flagY), $"! {flag.Title} · {flag.Detail}",
+                HorizontalAlignment.Left, area.Size.X - 24f, 10, color);
             flagY += 14f;
+            if (odds.HasValue && flag.AnomalyRange is { } range)
+            {
+                canvas.DrawString(font, new Vector2(area.Position.X + 22f, flagY),
+                    $"Anomaly +{flag.ReliabilityPenalty * 100:F1} pp · range {range.Low * 100:F1}–{range.High * 100:F1} pp · RUD +0 pp",
+                    HorizontalAlignment.Left, area.Size.X - 34f, 10, MutedColor);
+                flagY += 14f;
+            }
         }
     }
 

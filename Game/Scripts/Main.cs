@@ -347,6 +347,8 @@ public partial class Main : Node2D
             {
                 GD.Print(_shell.HardwareTestStatusLine());
                 GD.Print(_shell.HardwareTestOddsStatusLine());
+                foreach (var line in _shell.HardwareTestBenchmarkStatusLines())
+                    GD.Print(line);
             }
         }
 

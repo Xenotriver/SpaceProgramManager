@@ -188,8 +188,9 @@ jobs:
           grep -q 'hardware curve: preset=taper' "$RUNNER_TEMP/spm-ci-moon-hardware-curve.log"
 
           # M6 C4b: load a clustered preset and resume a paid factory order across launches.
-          run_smoke moon moon-hardware-preset --hardware --hardware-preset=xlr11_rmi6000c4
+          run_smoke moon moon-hardware-preset --hardware --hardware-preset=xlr11_rmi6000c4 --hardware-test
           grep -q 'hardware preset: id=xlr11_rmi6000c4 chambers=4 stylized=false' "$RUNNER_TEMP/spm-ci-moon-hardware-preset.log"
+          grep -q 'hardware test flag: code=FEED_LIMIT .* rud=0.0pp range=' "$RUNNER_TEMP/spm-ci-moon-hardware-preset.log"
           factory_slot="$RUNNER_TEMP/spm-ci-factory-slot"
           "$GODOT_BIN" --headless --path Game -- --body=moon "--save=$factory_slot" --fresh \
             --view=site --region=592035265791393791 --hex=0 \

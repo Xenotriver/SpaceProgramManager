@@ -23,6 +23,28 @@ public class EngineTestRunTests
     }
 
     [Fact]
+    public void TestOdds_BenchmarkWarningsAddAnomaliesWithoutChangingRudOdds()
+    {
+        var normal = EngineEvaluator.Evaluate(EngineDesign.PressureFedDefault);
+        var flag = new StabilityFlag("BENCHMARK", "Benchmark", "", 0.5, 0.08, 0.22)
+        {
+            AnomalyRange = new AnomalyPenaltyRange(0.07, 0.09),
+        };
+        var warned = normal with
+        {
+            Reliability = normal.Reliability - flag.ReliabilityPenalty,
+            Instability = normal.Instability + flag.VisualInstability,
+            Flags = normal.Flags.Append(flag).ToArray(),
+        };
+        var baselineOdds = EngineTestRunner.Odds(normal)!.Value;
+        var warnedOdds = EngineTestRunner.Odds(warned)!.Value;
+
+        Assert.Equal(baselineOdds.Rud, warnedOdds.Rud, 12);
+        Assert.Equal(baselineOdds.Anomaly + flag.ReliabilityPenalty, warnedOdds.Anomaly, 12);
+        Assert.Equal(1, warnedOdds.Nominal + warnedOdds.Anomaly + warnedOdds.Rud, 12);
+    }
+
+    [Fact]
     public void TestRunner_DoesNotRollOrEmitSamplesOutsideTheFlowModel()
     {
         var run = EngineTestRunner.Create(new EngineDesign { ChamberPressureBar = 1 });

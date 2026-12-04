@@ -1,12 +1,19 @@
 namespace Sim.Hardware;
 
+/// <summary>Range of anomaly penalties implied by an uncertain benchmark boundary.</summary>
+public readonly record struct AnomalyPenaltyRange(double Low, double High);
+
 public sealed record StabilityFlag(
     string Code,
     string Title,
     string Detail,
     double Severity,
     double ReliabilityPenalty,
-    double VisualInstability);
+    double VisualInstability)
+{
+    /// <summary>When present, the central penalty contributes to anomaly odds only.</summary>
+    public AnomalyPenaltyRange? AnomalyRange { get; init; }
+}
 
 public sealed record BurnSample(
     double TimeS,

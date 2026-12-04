@@ -52,10 +52,16 @@ public static class EngineTestRunner
 
         var nominal = performance.Reliability;
         var failure = 1.0 - nominal;
+        var benchmarkAnomaly = performance.Flags.Sum(flag => flag.AnomalyRange is null ? 0 : flag.ReliabilityPenalty);
+        var remainingFailure = Math.Max(0, failure - benchmarkAnomaly);
+        // Benchmark warnings change the anomaly budget and preview animation only.
+        var instability = performance.Flags.Any(flag => flag.AnomalyRange is not null)
+            ? Math.Clamp(performance.Flags.Sum(flag => flag.AnomalyRange is null ? flag.VisualInstability : 0), 0, 1)
+            : performance.Instability;
         const double anomalyWeight = 0.30;
-        var rudWeight = 0.25 + 0.75 * performance.Instability;
-        var anomaly = failure * anomalyWeight / (anomalyWeight + rudWeight);
-        return new EngineTestOdds(nominal, anomaly, failure - anomaly);
+        var rudWeight = 0.25 + 0.75 * instability;
+        var rud = remainingFailure * rudWeight / (anomalyWeight + rudWeight);
+        return new EngineTestOdds(nominal, failure - rud, rud);
     }
 
     /// <summary>Creates a run from an explicit seed, used by tests and fixed CLI markers.</summary>

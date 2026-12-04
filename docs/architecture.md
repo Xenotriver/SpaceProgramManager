@@ -64,8 +64,11 @@ Projects: `SpaceProgramManager.slnx` → `Sim`, `Sim.Tests`, `Game`.
 | `Sim/Hardware` | `EngineDesign`, `EnginePresetCatalogue`, `EngineCurve`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`, `StandardAtmosphere`, `EngineEvaluator` and `EngineTestRunner`; deterministic pressure-fed/turbopump/SRM designs, transient thrust curves and seeded test runs |
 
 `EngineTestRunner` reports and samples the same outcome distribution: nominal
-probability plus anomaly and RUD from the remaining budget. A design outside
-the sustained-flow model has no TEST roll. `EngineCurve` retains edit points
+probability plus anomaly and RUD from the remaining budget. Feed and nozzle
+separation warnings allocate their graded contribution to anomalies before
+the remaining failure probability is split. Their visible instability
+still affects the cutaway. A design outside the sustained-flow model has no
+TEST roll. `EngineCurve` retains edit points
 in the sampled profile and derives local mean thrust and Isp from the profile's
 impulse.
 

@@ -469,6 +469,8 @@ public partial class ShellOverlay : Node2D
 
     public string HardwareTestOddsStatusLine() => _designer.TestOddsStatusLine();
 
+    public IEnumerable<string> HardwareTestBenchmarkStatusLines() => _designer.TestBenchmarkStatusLines();
+
     /// <summary>Replaces the slot list, e.g. after a delete.</summary>
     public void SetSlots(IReadOnlyList<SlotSummary> slots, string? lastSlotId)
     {

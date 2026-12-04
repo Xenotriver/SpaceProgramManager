@@ -9,12 +9,13 @@ public static class EngineEvaluator
     internal const double StandardGravity = 9.80665;
     private const double SteelDensityKgM3 = 7850;
     private const double SteelAllowableStressPa = 180e6;
+    private const double SeparationPressureRatio = 0.40;
 
     private sealed record NozzleFlow(
         double ExitPressurePa,
         double ExitMach,
         double ThrustCoefficient,
-        bool FlowSeparated,
+        double SeparationMargin,
         bool UnderExpanded);
 
     public static EnginePerformance Evaluate(EngineDesign design)
@@ -99,16 +100,8 @@ public static class EngineEvaluator
         var maxPressure = design.Architecture == EngineArchitecture.PressureFed
             ? pair.MaxPressureFedPcBar
             : pair.MaxPumpPcBar;
-        if (design.ChamberPressureBar > maxPressure)
-        {
-            flags.Add(new StabilityFlag(
-                "FEED_LIMIT",
-                "Feed pressure outside model range",
-                "Requested pressure exceeds the benchmark range for this propellant and feed type.",
-                Clamp((design.ChamberPressureBar - maxPressure) / maxPressure, 0.1, 1),
-                0.16,
-                0.28));
-        }
+        AddBenchmarkWarning(flags, "FEED_LIMIT", "Feed pressure benchmark",
+            (design.ChamberPressureBar - maxPressure) / maxPressure, maximumPenalty: 0.16, maximumInstability: 0.28);
 
         if (injectorRatio < 0.12)
         {
@@ -429,18 +422,19 @@ public static class EngineEvaluator
         NozzleContour contour)
     {
         if (chamberPressurePa <= ambientPa)
-            return new NozzleFlow(0, 0, 0, false, false);
+            return new NozzleFlow(0, 0, 0, -1, false);
 
         var pressure = Math.Max(1, chamberPressurePa);
         var mach = NozzleMath.SupersonicMachForAreaRatio(Math.Max(1.001, contour.ExpansionRatio), gamma);
         var pressureRatio = NozzleMath.StaticPressureRatio(mach, gamma);
         var exitPressure = pressure * pressureRatio;
-        var separated = ambientPa > 0 && exitPressure < 0.40 * ambientPa;
-        var effectiveExitPressure = separated ? Math.Max(exitPressure, 0.40 * ambientPa) : exitPressure;
+        var separationPressure = SeparationPressureRatio * ambientPa;
+        var separationMargin = separationPressure > 0 ? (separationPressure - exitPressure) / separationPressure : -1;
+        var effectiveExitPressure = Math.Max(exitPressure, separationPressure);
         var momentum = NozzleMath.MomentumCoefficient(pressureRatio, gamma) * contour.DivergenceEfficiency;
         var pressureTerm = (effectiveExitPressure - ambientPa) / pressure * contour.ExpansionRatio;
         var cf = Math.Max(0.05, momentum + pressureTerm);
-        return new NozzleFlow(exitPressure, mach, cf, separated, exitPressure > 1.8 * Math.Max(1, ambientPa));
+        return new NozzleFlow(exitPressure, mach, cf, separationMargin, exitPressure > 1.8 * Math.Max(1, ambientPa));
     }
 
     private static StabilityFlag BelowAmbientFlag(bool canBurn) => new(
@@ -456,17 +450,9 @@ public static class EngineEvaluator
         NozzleFlow flow,
         EngineDesign design)
     {
-        if (flow.FlowSeparated)
-        {
-            flags.Add(new StabilityFlag(
-                "FLOW_SEPARATION",
-                "Nozzle flow separation",
-                $"Exit pressure {flow.ExitPressurePa / 1e5:F2} bar is far below ambient; the model flags detachment inside the nozzle.",
-                0.55,
-                0.10,
-                0.34));
-        }
-        else if (flow.UnderExpanded)
+        AddBenchmarkWarning(flags, "FLOW_SEPARATION", "Possible nozzle flow separation",
+            flow.SeparationMargin, maximumPenalty: 0.10, maximumInstability: 0.34);
+        if (flow.UnderExpanded)
         {
             flags.Add(new StabilityFlag(
                 "UNDEREXPANSION",
@@ -490,6 +476,27 @@ public static class EngineEvaluator
                 0.05,
                 0.08));
         }
+    }
+
+    private static void AddBenchmarkWarning(
+        List<StabilityFlag> flags, string code, string title, double margin,
+        double maximumPenalty, double maximumInstability)
+    {
+        // Gameplay uncertainty around a benchmark, not a physical limit or a second TEST roll.
+        const double uncertainty = 0.05;
+        const double fullPenaltyMargin = 0.50;
+        if (margin <= -uncertainty)
+            return;
+
+        static double Severity(double value) => Math.Clamp(value / fullPenaltyMargin, 0, 1);
+        var severity = Severity(margin);
+        var detail = margin <= uncertainty ? "Near model boundary" : "Beyond model boundary";
+        flags.Add(new StabilityFlag(code, title, detail, severity, maximumPenalty * severity, maximumInstability * severity)
+        {
+            AnomalyRange = new AnomalyPenaltyRange(
+                maximumPenalty * Severity(margin - uncertainty),
+                maximumPenalty * Severity(margin + uncertainty)),
+        });
     }
 
     private static void AddDevelopmentFlag(List<StabilityFlag> flags, double pace)

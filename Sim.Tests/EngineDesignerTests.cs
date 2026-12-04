@@ -272,6 +272,49 @@ public class EngineDesignerTests
     }
 
     [Fact]
+    public void FeedBenchmark_UsesAContinuousPenaltyAcrossItsBoundary()
+    {
+        var design = EngineDesign.PressureFedDefault;
+        var limit = HardwareCatalogue.GetLiquid(design.PropellantId).MaxPressureFedPcBar;
+
+        StabilityFlag FlagAt(double margin) => Assert.Single(
+            EngineEvaluator.Evaluate(design with { ChamberPressureBar = limit * (1 + margin) }).Flags,
+            flag => flag.Code == "FEED_LIMIT");
+
+        var inside = FlagAt(-0.001);
+        var outside = FlagAt(0.001);
+        var farther = FlagAt(0.25);
+        Assert.Equal(0, inside.ReliabilityPenalty);
+        Assert.InRange(outside.ReliabilityPenalty, 0.00001, 0.001);
+        Assert.True(outside.ReliabilityPenalty < farther.ReliabilityPenalty);
+        Assert.InRange(inside.ReliabilityPenalty, inside.AnomalyRange!.Value.Low, inside.AnomalyRange.Value.High);
+        Assert.True(inside.AnomalyRange.Value.High > 0);
+        Assert.InRange(farther.ReliabilityPenalty, farther.AnomalyRange!.Value.Low, farther.AnomalyRange.Value.High);
+    }
+
+    [Fact]
+    public void SeparationBenchmark_ShowsUncertaintyBeforeChargingAnomalyRisk()
+    {
+        var design = EngineDesign.PressureFedDefault;
+        var reference = EngineEvaluator.Evaluate(design);
+        var threshold = 0.40 * StandardAtmosphere.PressureBarAtAltitudeKm(design.TestAltitudeKm);
+
+        StabilityFlag FlagAt(double margin) => Assert.Single(EngineEvaluator.Evaluate(design with
+        {
+            ChamberPressureBar = design.ChamberPressureBar * threshold * (1 - margin) / reference.ExitPressureBar,
+        }).Flags, flag => flag.Code == "FLOW_SEPARATION");
+
+        var inside = FlagAt(-0.001);
+        var outside = FlagAt(0.001);
+        var farther = FlagAt(0.25);
+        Assert.Equal(0, inside.ReliabilityPenalty);
+        Assert.InRange(outside.ReliabilityPenalty, 0.00001, 0.001);
+        Assert.True(outside.ReliabilityPenalty < farther.ReliabilityPenalty);
+        Assert.True(inside.AnomalyRange!.Value.High > 0);
+        Assert.InRange(farther.ReliabilityPenalty, farther.AnomalyRange!.Value.Low, farther.AnomalyRange.Value.High);
+    }
+
+    [Fact]
     public void LiquidDesign_OverPressureFlagsTheFeedSystemLimit()
     {
         var result = EngineEvaluator.Evaluate(new EngineDesign

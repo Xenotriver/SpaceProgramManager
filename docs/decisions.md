@@ -1631,6 +1631,31 @@ benchmark range are model estimates, not historical qualification data.
 
 ---
 
+## D62 — Graded test-stand warnings with an uncertainty band
+
+**Date:** 2026-12-04 · **Status:** active
+
+**Decision.** Grade `FEED_LIMIT` and `FLOW_SEPARATION` by the relative distance
+beyond their existing benchmark boundaries. The penalty starts at zero at
+the boundary and grows continuously to its existing cap. The UI can flag a
+borderline case on either side of the boundary and shows the central anomaly
+contribution plus the range obtained by shifting that boundary margin by
+five percentage points. The TEST roll uses only the central value.
+
+**Why.** A tiny change across a benchmark previously applied an entire
+penalty. The same warning also increased visual instability, which shifted
+more failures into RUD. A generic model-range warning now adds its central
+penalty directly to anomalies, with zero direct RUD contribution. Other
+failures and the baseline still supply RUD risk.
+
+**Consequences.** The simulation retains its existing flow calculations,
+engine presets, seeds and save format. The range is a game-model sensitivity
+band rather than a historical confidence interval. C# regressions cover
+both threshold crossings, and the Godot preset smoke checks the warning
+breakdown reported by `--hardware-test`.
+
+---
+
 ## Open decisions
 
 Tracked in [`roadmap.md`](roadmap.md#open-questions): bake-change save migration,

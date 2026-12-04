@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-04**. Moon, Mars and Earth are playable. M6 C4b adds ready-made 1940s engine presets and persistent factory production with save v5. The follow-up audit aligns TEST odds with seeded outcomes and edited burn summaries with the curve. Verification includes **266 C# tests, 22 pipeline tests and 46 headless Godot checks**.
+Snapshot: **2026-12-04**. Moon, Mars and Earth are playable. M6 C4b adds ready-made 1940s engine presets and persistent factory production with save v5. The test-stand audit aligns TEST odds and burn summaries, and feed and separation warnings now show a graded anomaly penalty and its uncertainty. Verification includes **269 C# tests, 22 pipeline tests and 46 headless Godot checks**.
 
 | Area | State |
 |---|---|
@@ -124,7 +124,9 @@ the curve and `#` accepts an exact multiplier. The edited profile feeds results,
 TEST samples and the cutaway, with a playback marker on the curve graph. `T` or
 `Test (T)` runs a deterministic transient TEST. The displayed nominal, anomaly and
 RUD odds are the chances used for the seeded roll. They are game-model estimates,
-including for historical presets. TEST is unavailable when the simulation cannot
+including for historical presets. Feed and separation warnings show how much
+they add to anomaly odds and the possible range of that contribution. The
+range is informational; the roll uses the central estimate. TEST is unavailable when the simulation cannot
 sustain exhaust at the selected altitude. The results panel uses the edited curve's
 impulse for local average thrust and Isp. Designs, curves and test runs are transient.
 
@@ -310,7 +312,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--maintenance` | Open the failures and repairs screen after startup |
 | `--hardware` | Open the hardware designer and print its result line after startup |
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its marker |
-| `--hardware-test` | With `--hardware`, print the deterministic TEST outcome and model odds |
+| `--hardware-test` | With `--hardware`, print the deterministic TEST outcome, model odds and any feed/separation penalty ranges |
 | `--hardware-preset=<id>` | Designer preset for `--hardware`: `pressure-fed`, `turbopump`, `solid` or a catalogue id such as `xlr11_rmi6000c4` |
 | `--factories` | Open the factory screen and print the active region's queue count and campaign inventory |
 | `--factory-queue=<id>` | Queue one catalogue unit in a completed factory in the open region; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1) |
