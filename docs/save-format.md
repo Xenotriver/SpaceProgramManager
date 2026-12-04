@@ -136,7 +136,10 @@ are camelCase. Hex indices are decimal strings; RNG values are numeric `ulong`s.
   value falls back to `active`/`idle`; a record with no definition id is skipped
   rather than guessed. A missing or invalid record id gets a fresh GUID.
 - `contracts.progress` keys are resource or counter ids defined by the contract
-  registry; the save carries only delivered amounts.
+  registry; the save carries only delivered amounts. An `engine:<presetId>`
+  counter counts whole finished engines
+  removed from `engineInventory`, never from `stockpile`. A depleted inventory
+  key is omitted (the v5 reader rejects nonpositive inventory entries).
 - `events.pending[].choices` are the choice ids presented to the player. `log`
   is trimmed to `CampaignDefaults.MaxEventLogEntries` (50) on load and save.
 - Rover `speedKmh` defaults to `CampaignDefaults.DefaultRoverSpeedKmh` (8),

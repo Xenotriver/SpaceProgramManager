@@ -328,7 +328,10 @@ public partial class Main : Node2D
             _shell.OpenFleet();
 
         if (HasArgument("--missions"))
+        {
             _shell.OpenMissions();
+            GD.Print($"missions: offers={string.Join(",", _campaign.AvailableContracts.Select(item => item.Id))}");
+        }
 
         if (HasArgument("--maintenance"))
             _shell.OpenMaintenance();
@@ -693,7 +696,12 @@ public partial class Main : Node2D
                 null))
             .ToArray();
 
-        var active = _campaign.ActiveContracts
+        // Completed contracts leave ActiveContracts, but must remain visible until claimed.
+        var active = meta.Contracts
+            .Where(item => !item.RewardClaimed && item.Status is ContractStatus.Active or ContractStatus.Completed)
+            .OrderBy(item => item.DefId == ContractCatalogue.Xlr11OrderId ? 0 : 1)
+            .ThenBy(item => item.Status == ContractStatus.Completed ? 0 : 1)
+            .ThenBy(item => item.Id, StringComparer.Ordinal)
             .Select(contract =>
             {
                 if (!ContractCatalogue.TryGet(contract.DefId, out var def) || def is null)
@@ -702,11 +710,16 @@ public partial class Main : Node2D
 
                 var fraction = ContractCatalogue.CompletionFraction(contract, def);
                 var next = ContractCatalogue.NextCounter(contract, def);
-                var deliverable = next is not null && meta.Stockpile.GetValueOrDefault(next) > 1e-9;
+                var presetId = next is null ? null : ContractCatalogue.EnginePresetId(next);
+                var deliverable = contract.Status == ContractStatus.Active && next is not null && (presetId is null
+                    ? meta.Stockpile.GetValueOrDefault(next) > 1e-9
+                    : _campaign.EngineInventory.GetValueOrDefault(presetId) > 0);
+                var remaining = next is null ? "complete"
+                    : $"{def.Targets[next] - contract.Progress.GetValueOrDefault(next):0.#} {CounterLabel(next)} left";
                 return new ShellOverlay.MissionActiveRow(
                     contract.Id,
                     def.DisplayName,
-                    $"{fraction:P0} delivered · next {next ?? "none"} · due h{contract.DeadlineGameHour:0.#}",
+                    $"{fraction:P0} delivered · {remaining} · due h{contract.DeadlineGameHour:0.#}",
                     $"{def.CreditsReward * fraction:N0} cr accrued",
                     deliverable,
                     !contract.RewardClaimed);
@@ -739,7 +752,12 @@ public partial class Main : Node2D
     private static string ContractGoals(IReadOnlyDictionary<string, double> targets)
         => string.Join(", ", targets
             .OrderBy(item => item.Key, StringComparer.Ordinal)
-            .Select(item => $"{item.Value:0.#} {item.Key}"));
+            .Select(item => $"{item.Value:0.#} {CounterLabel(item.Key)}"));
+
+    private static string CounterLabel(string counter)
+        => ContractCatalogue.EnginePresetId(counter) is { } presetId
+            ? $"{EnginePresetCatalogue.Find(presetId)?.Name ?? presetId} engine(s)"
+            : counter;
 
     private ShellOverlay.MaintenanceView CurrentMaintenanceView()
     {

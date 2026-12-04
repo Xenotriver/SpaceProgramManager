@@ -7,7 +7,7 @@
 
 ## Status snapshot
 
-Anchor: **2026-12-04**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. D61–D62 reconcile TEST odds, edited burn summaries and the atmosphere model, and add graded benchmark penalties with uncertainty. Verification covers **269 C# tests, 22 pipeline tests and 46 headless Godot checks**.
+Anchor: **2026-12-04**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. D61–D62 reconcile TEST odds, edited burn summaries and the atmosphere model, and add graded benchmark penalties with uncertainty. The first production contract delivers two XLR11 engines through Missions. Verification covers **270 C# tests, 22 pipeline tests and 46 headless Godot checks**.
 
 | Area | State | Evidence |
 |---|---|---|
@@ -489,6 +489,14 @@ queue; completed units enter campaign inventory. Save v5 keeps orders, payments
 and completed counts in the metadata file and migrates older saves in memory
 without changing the bake fingerprint or `slot.json`.
 
+The XLR11 research order is the first production contract: Missions accepts
+two finished XLR11 engines, delivered from campaign engine inventory one at a
+time. Partial progress and the single settlement survive save/reload in v5.
+
+**Next hardware slice:** build a factory → install tooling for a chosen engine
+→ produce units with efficiency improving gradually through repeated work.
+Define tooling costs, changeover and the efficiency curve before implementation.
+
 D61 makes nominal, anomaly and RUD odds explicit and keeps them within one
 probability budget. A TEST below the stand's sustained-flow range is unavailable;
 the atmosphere is continuous between layers. Edited thrust curves preserve
@@ -497,9 +505,9 @@ D62 gives feed and separation warnings a graded anomaly penalty and a displayed
 uncertainty range. Their animation no longer adds to RUD odds. Preset model scores
 still need historical calibration.
 
-**Remaining from plan §6.2 (parked):** delegated manager, engine families,
-TVC, vehicle integration and later factory systems (retooling, automation and
-QA). Repository rule: if a
+**Remaining from plan §6.2 (parked after the tooling slice):** delegated manager,
+engine families, TVC, vehicle integration and later factory systems (automation
+and QA). Repository rule: if a
 higher-pass simulation becomes too slow, consult the player before reducing
 fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.

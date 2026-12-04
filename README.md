@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-04**. Moon, Mars and Earth are playable. M6 C4b adds ready-made 1940s engine presets and persistent factory production with save v5. The test-stand audit aligns TEST odds and burn summaries, and feed and separation warnings now show a graded anomaly penalty and its uncertainty. Verification includes **269 C# tests, 22 pipeline tests and 46 headless Godot checks**.
+Snapshot: **2026-12-04**. Moon, Mars and Earth are playable. M6 adds engine presets, persistent factory production and a Missions research order for two XLR11 engines; the next slice is factory tooling and gradual production efficiency. The test stand shows graded anomaly penalties and uncertainty for feed/separation warnings. Verification includes **270 C# tests, 22 pipeline tests and 46 headless Godot checks**.
 
 | Area | State |
 |---|---|

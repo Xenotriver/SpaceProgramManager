@@ -56,12 +56,12 @@ installs.
 | `MovementModelTests.cs` | 9 | Uphill/downhill multipliers, crater penalties, non-stacking rule, waterborne terrain multipliers |
 | `RoutePlannerTests.cs` | 6 | Cheapest-time path, crater on destination, unreachable goal, empty route, leg totals |
 | `RoverTests.cs` | 11 | Garage/port purchases, barge capacity, terrain-aware cross-region routing, travel progress and persisted fleet state |
-| `SimulationTests.cs` | 14 | Clock, construction, power, payments, tech/science, deterministic replay, pentagon neighbours, persistent factory queue and inventory |
+| `SimulationTests.cs` | 15 | Clock, construction, power, payments, tech/science, deterministic replay, pentagon neighbours, persistent factory queue, XLR11 contract deliveries and inventory |
 | `SiteScoringTests.cs` | 6 | Composite factors, viability threshold, weight presets, resource deposit, config defaults |
 | `TechCatalogueTests.cs` | 3 | Tech ids/prerequisites/unlocks, coverage of every building tech requirement, deterministic display order |
 | `WorldLoaderTests.cs` | 20 | Data-root resolution, manifest + tile-header validation, synthetic bake (343 + 286), real Moon, Mars and Earth bakes, water biome parsing, sampled Mars empty-hex elevation |
 
-**Total: 269 test cases.** Real-bake tests skip gracefully when `data/` is
+**Total: 270 test cases.** Real-bake tests skip gracefully when `data/` is
 absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
 
 ## 3. Run the game
@@ -249,7 +249,7 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 269/269 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 270/270 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
 is not a diff error). Then run all 46 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same

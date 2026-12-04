@@ -14,7 +14,7 @@ public sealed record ContractDefinition
 
     public string Description { get; init; } = string.Empty;
 
-    /// <summary>Stockpile resource id → total amount the agency must deliver.</summary>
+    /// <summary>Stockpile resource id or engine:presetId → total amount to deliver.</summary>
     public required IReadOnlyDictionary<string, double> Targets { get; init; }
 
     public double DurationHours { get; init; } = 168.0;
@@ -62,6 +62,9 @@ public sealed record ContractActionResult(
 /// <summary>Static contract offers. No save-schema or fingerprint change is needed.</summary>
 public static class ContractCatalogue
 {
+    public const string EngineCounterPrefix = "engine:";
+    public const string Xlr11OrderId = "xlr11_research_order";
+    public const string Xlr11PresetId = "xlr11_rmi6000c4";
     public const string OxygenResupplyId = "oxygen_resupply";
     public const string RefinedMetalsOrderId = "refined_metals_order";
     public const string IceDeliveryId = "ice_delivery";
@@ -107,12 +110,31 @@ public static class ContractCatalogue
         RequiredTech = "ice_extraction",
     };
 
+    public static ContractDefinition Xlr11Order { get; } = new()
+    {
+        Id = Xlr11OrderId,
+        DisplayName = "XLR11 Research Order",
+        Client = "Rocket Research Office",
+        Description = "Deliver two finished XLR11 engines for the research programme.",
+        Targets = Targets(($"{EngineCounterPrefix}{Xlr11PresetId}", 2.0)),
+        DurationHours = 240.0,
+        CreditsReward = 2_000_000.0,
+        ScienceReward = 20.0,
+        CompletionBonus = 0.10,
+    };
+
     public static IReadOnlyList<ContractDefinition> All { get; } = new[]
     {
+        Xlr11Order,
         OxygenResupply,
         RefinedMetalsOrder,
         IceDelivery,
     };
+
+    public static string? EnginePresetId(string counter)
+        => counter.StartsWith(EngineCounterPrefix, StringComparison.Ordinal)
+            ? counter[EngineCounterPrefix.Length..]
+            : null;
 
     public static bool TryGet(string? id, out ContractDefinition? definition)
     {

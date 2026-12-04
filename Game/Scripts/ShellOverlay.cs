@@ -1501,7 +1501,7 @@ public partial class ShellOverlay : Node2D
                     if (active.Claimable)
                     {
                         specs.Add(new RowSpec("Settle and claim",
-                            "Close now; partial delivery reduces the payout", null,
+                            "Claim completed order or settle early; partial delivery reduces payout", null,
                             true, ShellCommand.ClaimReward, active.Id));
                     }
                 }

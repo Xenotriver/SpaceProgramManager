@@ -167,6 +167,7 @@ jobs:
           # M5 C3 missions: contract offers and event choices on both bodies.
           run_smoke moon moon-missions --missions
           run_smoke mars mars-missions --missions
+          grep -q 'missions: offers=xlr11_research_order' "$RUNNER_TEMP/spm-ci-moon-missions.log"
 
           # M5 C4 maintenance: failure list and repair actions on both bodies.
           run_smoke moon moon-maintenance --maintenance

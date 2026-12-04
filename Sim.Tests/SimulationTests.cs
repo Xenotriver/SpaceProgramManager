@@ -291,6 +291,70 @@ public class SimulationTests
     }
 
     [Fact]
+    public void Xlr11Contract_DeliversOneEngineAtATimeAcrossSavesAndPaysOnce()
+    {
+        using var fixture = new Fixture();
+        using var world = fixture.Open();
+        var index = (ulong)fixture.Region;
+        var tile = world.GetRegion(index);
+        var factory = MoonBuildings.All.Single(def => def.Id == EngineFactoryState.BuildingId);
+        var campaign = fixture.CreateCampaign(world, factory, MakeDef("generator", powerKw: -5));
+        campaign.Meta.RngState = 99;
+        Assert.True(campaign.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var factoryId = Assert.Single(campaign.Buildings(index)).Id;
+        campaign.Tick(factory.BuildTimeHours);
+        Assert.True(campaign.TryPlace(MakeDef("generator", powerKw: -5), tile,
+            fixture.NeighborOrdinals[0], LocalGrid.Center).Success);
+
+        Assert.True(campaign.TryAcceptContract(ContractCatalogue.Xlr11OrderId).Success);
+        var contractId = Assert.Single(campaign.ActiveContracts).Id;
+        var counter = $"{ContractCatalogue.EngineCounterPrefix}{ContractCatalogue.Xlr11PresetId}";
+        campaign.Meta.Stockpile[counter] = 100;
+        Assert.Equal(ContractActionStatus.InsufficientStock, campaign.TryDeliverContract(contractId).Status);
+        Assert.Equal(100, campaign.Meta.Stockpile[counter]);
+        Assert.True(campaign.TryQueueEngine(index, factoryId, ContractCatalogue.Xlr11PresetId, out _));
+        Assert.True(campaign.TryQueueEngine(index, factoryId, ContractCatalogue.Xlr11PresetId, out _));
+
+        var store = new CampaignStore(Path.Combine(fixture.Root, "xlr11-slot"));
+        var fingerprint = BakeFingerprint.From(world.Manifest);
+        var hours = EnginePresetCatalogue.Find(ContractCatalogue.Xlr11PresetId)!.Hours;
+        campaign.Tick(hours);
+        Assert.Equal(1L, campaign.EngineInventory[ContractCatalogue.Xlr11PresetId]);
+        Assert.Equal(ContractActionStatus.Delivered, campaign.TryDeliverContract(contractId).Status);
+        Assert.False(campaign.EngineInventory.ContainsKey(ContractCatalogue.Xlr11PresetId));
+        Assert.Equal(1.0, campaign.ActiveContracts.Single().Progress[counter]);
+        Assert.Equal(ContractActionStatus.InsufficientStock, campaign.TryDeliverContract(contractId).Status);
+
+        store.SaveRegion(index, campaign.Buildings(index));
+        store.SaveMeta(campaign.Meta, fingerprint);
+        var resumed = fixture.CreateCampaign(world, factory, MakeDef("generator", powerKw: -5));
+        resumed.RestoreMeta(store.LoadMeta(fingerprint));
+        Assert.Equal(2, resumed.InstallRegion(store.LoadRegion(index), tile).Loaded);
+        Assert.Equal(1.0, resumed.ActiveContracts.Single().Progress[counter]);
+        resumed.Tick(hours);
+        Assert.Equal(1L, resumed.EngineInventory[ContractCatalogue.Xlr11PresetId]);
+        Assert.Equal(ContractActionStatus.Delivered, resumed.TryDeliverContract(contractId).Status);
+        Assert.Equal(2.0, resumed.Meta.Contracts.Single().Progress[counter]);
+        Assert.Equal(ContractStatus.Completed, resumed.Meta.Contracts.Single().Status);
+        Assert.Empty(resumed.ActiveContracts);
+        Assert.False(resumed.EngineInventory.ContainsKey(ContractCatalogue.Xlr11PresetId));
+
+        var credits = resumed.Meta.Credits;
+        var science = resumed.Meta.SciencePoints;
+        var payout = resumed.TryClaimReward(contractId);
+        Assert.Equal(ContractActionStatus.Claimed, payout.Status);
+        Assert.Equal(ContractCatalogue.Xlr11Order.CreditsReward * 1.1, payout.Credits);
+        Assert.Equal(credits + payout.Credits, resumed.Meta.Credits);
+        Assert.Equal(science + payout.Science, resumed.Meta.SciencePoints);
+        Assert.Equal(ContractActionStatus.AlreadyClaimed, resumed.TryClaimReward(contractId).Status);
+        store.SaveMeta(resumed.Meta, fingerprint);
+        resumed.RestoreMeta(store.LoadMeta(fingerprint));
+        Assert.Equal(ContractActionStatus.AlreadyClaimed, resumed.TryClaimReward(contractId).Status);
+        Assert.Equal(credits + payout.Credits, resumed.Meta.Credits);
+        Assert.Equal(science + payout.Science, resumed.Meta.SciencePoints);
+    }
+
+    [Fact]
     public void EngineFactory_PersistsPaidFifoOrdersAndInventoryAcrossReload()
     {
         using var fixture = new Fixture();

@@ -86,6 +86,10 @@ simulation advances queues after the region's operating status is resolved;
 unloaded regions do not tick. `ShellOverlay` renders the factory view supplied by
 `Main`, and `Main` routes order/cancel commands through `CampaignState` and
 `CampaignService`.
+The XLR11 research order uses a typed `engine:<presetId>` contract counter:
+`CampaignState.TryDeliverContract` removes one whole unit from engine inventory
+and updates the saved progress, never the resource stockpile. Missions also
+shows completed but unclaimed contracts so the player can collect the payout.
 
 ### World loading
 
