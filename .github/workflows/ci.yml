@@ -196,7 +196,7 @@ jobs:
           "$GODOT_BIN" --headless --path Game -- --body=moon "--save=$factory_slot" --fresh \
             --view=site --region=592035265791393791 --hex=0 \
             --place=0,0,engine_factory --place=1,0,solar_array_small --advance=24 \
-            --factory-queue=xlr11_rmi6000c4 --factory-work=6 --frame-budget=20 --frames=30 2>&1 \
+            --factory-tool=xlr11_rmi6000c4 --factory-queue=xlr11_rmi6000c4 --factory-work=6 --frame-budget=20 --frames=30 2>&1 \
             | tee "$RUNNER_TEMP/spm-ci-factory-queued.log"
           grep -q 'engine factories: count=1 queued=1 inventory=none' "$RUNNER_TEMP/spm-ci-factory-queued.log"
           "$GODOT_BIN" --headless --path Game -- --body=moon "--save=$factory_slot" \

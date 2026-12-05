@@ -481,6 +481,8 @@ public sealed partial class CampaignState
         }
 
         state.Remove(removed);
+        if (removed.DefId == EngineFactoryState.BuildingId)
+            Meta.EngineFactories.Remove(removed.Id);
         Touch(regionIndex);
         return true;
     }
@@ -495,6 +497,9 @@ public sealed partial class CampaignState
         if (region.Buildings.Any(HasEngineOrders))
             return 0;
 
+        foreach (var building in region.Buildings)
+            if (building.DefId == EngineFactoryState.BuildingId)
+                Meta.EngineFactories.Remove(building.Id);
         var removed = region.Clear();
 
         if (removed > 0)

@@ -355,7 +355,7 @@ public partial class Main : Node2D
             }
         }
 
-        if (!skipCli && (HasArgument("--factories") || HasArgument("--factory-queue")))
+        if (!skipCli && (HasArgument("--factories") || HasArgument("--factory-tool") || HasArgument("--factory-queue")))
             ApplyFactoryAutomation();
 
         var shotPath = FindShotPath();
@@ -554,7 +554,9 @@ public partial class Main : Node2D
                         _ => building.Status.ToString(),
                     },
                     building.Status is BuildingStatus.Operational or BuildingStatus.Idle,
-                    _campaign.Factory(building.Id)?.Queue ?? Array.Empty<EngineProductionOrder>()))
+                    _campaign.Factory(building.Id)?.Queue ?? Array.Empty<EngineProductionOrder>(),
+                    _campaign.Factory(building.Id)?.ToolingPresetId,
+                    _campaign.Factory(building.Id)?.CompletedWithTooling ?? 0))
                 .ToArray()
             : Array.Empty<ShellOverlay.FactoryRow>();
         return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory);
@@ -564,6 +566,20 @@ public partial class Main : Node2D
     {
         var index = IntArgument("--factory-index", 1) - 1;
         var view = CurrentFactoryView();
+        foreach (var presetId in ArgumentValues("--factory-tool"))
+        {
+            if (_campaign.Meta.ActiveRegionIndex is not { } region
+                || index < 0 || index >= view.Factories.Count)
+            {
+                GD.PushWarning("--factory-tool requires a factory in the open region");
+                break;
+            }
+
+            if (_campaign.TryInstallEngineTooling(region, view.Factories[index].Id, presetId, out var message))
+                _campaignService.SaveSimulation();
+            else
+                GD.PushWarning(message);
+        }
         foreach (var presetId in ArgumentValues("--factory-queue"))
         {
             if (_campaign.Meta.ActiveRegionIndex is not { } region
@@ -802,6 +818,19 @@ public partial class Main : Node2D
     {
         switch (command)
         {
+            case ShellCommand.InstallEngineTooling:
+            {
+                var toolingParts = payload?.Split('|');
+                if (_campaign.Meta.ActiveRegionIndex is not { } region
+                    || toolingParts is not { Length: 2 } || !Guid.TryParse(toolingParts[0], out var factory))
+                    return;
+
+                var installed = _campaign.TryInstallEngineTooling(region, factory, toolingParts[1], out var message);
+                if (installed)
+                    _campaignService.SaveSimulation();
+                _shell.PushToast(message, error: !installed);
+                return;
+            }
             case ShellCommand.QueueEngine:
             {
                 var orderParts = payload?.Split('|');

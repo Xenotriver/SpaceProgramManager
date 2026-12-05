@@ -37,6 +37,7 @@ public enum ShellCommand
     ToggleVisualLod,
     QueueEngine,
     CancelEngineQueue,
+    InstallEngineTooling,
 }
 
 /// <summary>
@@ -138,7 +139,8 @@ public partial class ShellOverlay : Node2D
     /// <summary>Raised when the player chooses an action.</summary>
     public event Action<ShellCommand, string?>? Command;
 
-    public sealed record FactoryRow(Guid Id, string Site, string Status, bool CanQueue, IReadOnlyList<EngineProductionOrder> Queue);
+    public sealed record FactoryRow(Guid Id, string Site, string Status, bool CanQueue,
+        IReadOnlyList<EngineProductionOrder> Queue, string? ToolingPresetId, int CompletedWithTooling);
     public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories, IReadOnlyDictionary<string, long> Inventory);
     public Func<FactoryView>? FactoryViewProvider { get; set; }
 
@@ -1635,8 +1637,16 @@ public partial class ShellOverlay : Node2D
 
         rows.Add(new RowSpec($"Design: {preset.Name}", $"{preset.Credits:N0} cr · {preset.Metals} metals · {preset.Hours} h",
             "Change  ›", true, ShellCommand.None, "next-factory-preset"));
-        rows.Add(new RowSpec("Queue one engine", "Orders are paid upfront; the design comes from the catalogue.",
-            null, factory is { CanQueue: true, Queue.Count: < EngineFactoryState.QueueCapacity }, ShellCommand.QueueEngine,
+        var toolingCost = CampaignState.ToolingCost(preset);
+        var matchingTooling = factory?.ToolingPresetId == preset.Id;
+        rows.Add(new RowSpec(matchingTooling ? "Tooling installed" : "Install tooling",
+            matchingTooling
+                ? $"{factory!.CompletedWithTooling}/{EngineFactoryState.LearningUnits} units learned · next {CampaignState.ProductionHours(preset, factory.CompletedWithTooling):0.##} h"
+                : $"{toolingCost.Credits:N0} cr · {toolingCost.Metals} metals · clears experience on changeover",
+            null, factory is { CanQueue: true, Queue.Count: 0 } && !matchingTooling,
+            ShellCommand.InstallEngineTooling, $"{factory?.Id:D}|{preset.Id}"));
+        rows.Add(new RowSpec("Queue one engine", "Paid upfront · requires matching tooling.",
+            null, factory is { CanQueue: true, Queue.Count: < EngineFactoryState.QueueCapacity } && matchingTooling, ShellCommand.QueueEngine,
             $"{factory?.Id:D}|{preset.Id}"));
 
         var queued = factory?.Queue.Count ?? 0;

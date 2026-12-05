@@ -9,6 +9,9 @@ public sealed class EngineFactoryState
 {
     public const string BuildingId = "engine_factory";
     public const int QueueCapacity = 8;
+    public const int LearningUnits = 10;
+    public string? ToolingPresetId { get; internal set; }
+    public int CompletedWithTooling { get; internal set; }
 
     internal List<EngineProductionOrder> Orders { get; } = new();
     public IReadOnlyList<EngineProductionOrder> Queue { get; }
@@ -21,6 +24,54 @@ public sealed partial class CampaignState
     public EngineFactoryState? Factory(Guid installationId) => Meta.EngineFactories.GetValueOrDefault(installationId);
 
     public IReadOnlyDictionary<string, long> EngineInventory => Meta.EngineInventory;
+
+    public static (int Credits, int Metals) ToolingCost(EnginePreset preset) =>
+        ((int)Math.Ceiling(preset.Credits * 0.25), (int)Math.Ceiling(preset.Metals * 0.5));
+
+    public static double ProductionHours(EnginePreset preset, int completed) =>
+        preset.Hours * (1.0 - 0.025 * Math.Min(Math.Max(completed, 0), EngineFactoryState.LearningUnits));
+
+    public bool TryInstallEngineTooling(ulong regionIndex, Guid installationId, string presetId, out string message)
+    {
+        var building = Buildings(regionIndex).FirstOrDefault(candidate => candidate.Id == installationId
+            && candidate.DefId == EngineFactoryState.BuildingId);
+        if (building is null || building.Status is not (BuildingStatus.Operational or BuildingStatus.Idle))
+        {
+            message = "A completed engine factory in this region is required.";
+            return false;
+        }
+
+        var preset = EnginePresetCatalogue.Find(presetId);
+        if (preset is null)
+        {
+            message = $"Unknown engine preset: {presetId}";
+            return false;
+        }
+
+        var state = Factory(installationId);
+        if (state?.ToolingPresetId == preset.Id)
+        {
+            message = "This tooling is already installed.";
+            return false;
+        }
+        if (state?.Queue.Count > 0)
+        {
+            message = "Finish or cancel all orders before changing tooling.";
+            return false;
+        }
+
+        var cost = ToolingCost(preset);
+        if (!TryPay(new Dictionary<string, double> { ["credits"] = cost.Credits, ["metals"] = cost.Metals }, out message))
+            return false;
+
+        state ??= new EngineFactoryState();
+        Meta.EngineFactories[installationId] = state;
+        state.ToolingPresetId = preset.Id;
+        state.CompletedWithTooling = 0;
+        Meta.UpdatedUtc = DateTimeOffset.UtcNow;
+        message = $"Installed {preset.Name} tooling.";
+        return true;
+    }
 
     public bool TryQueueEngine(ulong regionIndex, Guid installationId, string presetId, out string message)
     {
@@ -45,17 +96,16 @@ public sealed partial class CampaignState
             message = "The factory queue is full.";
             return false;
         }
+        if (state?.ToolingPresetId != preset.Id)
+        {
+            message = "Install tooling for this engine before queueing.";
+            return false;
+        }
 
         if (!TryPay(new Dictionary<string, double> { ["credits"] = preset.Credits, ["metals"] = preset.Metals }, out message))
             return false;
 
-        if (state is null)
-        {
-            state = new EngineFactoryState();
-            Meta.EngineFactories.Add(installationId, state);
-        }
-
-        state.Orders.Add(new EngineProductionOrder(preset.Id, preset.Hours));
+        state.Orders.Add(new EngineProductionOrder(preset.Id, ProductionHours(preset, state.CompletedWithTooling)));
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         message = $"Queued {preset.Name}.";
         return true;
@@ -67,15 +117,19 @@ public sealed partial class CampaignState
                 && building.DefId == EngineFactoryState.BuildingId))
             return false;
 
-        if (!Meta.EngineFactories.Remove(installationId))
+        if (Factory(installationId) is not { Queue.Count: > 0 } state)
             return false;
 
+        state.Orders.Clear();
+        if (state.ToolingPresetId is null)
+            Meta.EngineFactories.Remove(installationId);
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         return true;
     }
 
     private bool HasEngineOrders(BuildingInstance building) =>
-        building.DefId == EngineFactoryState.BuildingId && Meta.EngineFactories.ContainsKey(building.Id);
+        building.DefId == EngineFactoryState.BuildingId
+        && Meta.EngineFactories.TryGetValue(building.Id, out var factory) && factory.Orders.Count > 0;
 
     private void AdvanceFactory(Guid installationId, double hours)
     {
@@ -97,10 +151,12 @@ public sealed partial class CampaignState
 
             Meta.EngineInventory[order.PresetId] = count + 1;
             factory.Orders.RemoveAt(0);
+            if (factory.ToolingPresetId == order.PresetId && factory.CompletedWithTooling < EngineFactoryState.LearningUnits)
+                factory.CompletedWithTooling++;
             hours -= order.RemainingHours;
         }
 
-        if (factory.Orders.Count == 0)
+        if (factory.Orders.Count == 0 && factory.ToolingPresetId is null)
             Meta.EngineFactories.Remove(installationId);
     }
 }

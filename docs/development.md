@@ -149,7 +149,8 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--hardware-preset=<id>` | Initial designer preset: `pressure-fed`, `turbopump`, `solid` or a catalogue id such as `xlr11_rmi6000c4`; use with `--hardware`. |
 | `--factories` | Open the factory screen and emit `engine factories:` with regional queue count and campaign inventory. |
 | `--factory-queue=<id>` | Prepay one order in the active region; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1). |
-| `--factory-work=<hours>` | With `--factories` or `--factory-queue`, advance loaded regions after submitting startup orders. |
+| `--factory-tool=<id>` | Install/change tooling in a finished factory before queueing; changeover needs an empty queue. |
+| `--factory-work=<hours>` | With `--factories`, `--factory-tool` or `--factory-queue`, advance loaded regions after submitting startup orders. |
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`). |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign. |
 | `--nosave` | Disable persistence for this run. |

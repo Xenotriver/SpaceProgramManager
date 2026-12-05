@@ -125,6 +125,7 @@ integer range).
 | `events` | Pending choices, event cooldown and a bounded history (last 50 entries). Event definitions stay in static registries |
 | `rovers` | Campaign-wide rover fleet: identity, location, destination, travel times, health, speed and cargo. Stored here because rovers cross region shards |
 | `engineFactories` | Non-empty factory queues by installation GUID; each entry is a FIFO array of `presetId` and positive `remainingHours` |
+| `factoryTooling` | Optional installed preset and completed-unit experience by factory GUID; absent on older v5 saves |
 | `engineInventory` | Campaign-wide count of finished units by catalogue `presetId` |
 
 Null fields are omitted (`JsonIgnoreCondition.WhenWritingNull`). Property names
@@ -180,6 +181,11 @@ Example fields in `campaign.json`:
       { "presetId": "xlr11_rmi6000c4", "remainingHours": 6.0 }
     ]
   },
+  "factoryTooling": {
+    "81831615-f3d8-4346-b406-9f30310590d9": {
+      "presetId": "xlr11_rmi6000c4", "completed": 1
+    }
+  },
   "engineInventory": { "aerojet_wac_corporal": 2 }
 }
 ```
@@ -192,6 +198,22 @@ are written in the same atomic metadata file. Queues must be explicitly cancelle
 without refund before demolition; completed units stay in inventory. An invalid
 queue or unsupported preset id refuses metadata loading. Designer edits, TEST
 runs and thrust curves remain outside the save.
+
+Tooling is a separate, prepaid action on a finished factory. It costs 25% of
+the selected preset's credits (rounded up) and 50% of its metals (rounded up);
+changing tooling uses the new preset's cost and requires an empty queue.
+Experience resets on changeover. Each completed engine with matching tooling
+adds one experience point, capped at 10. New orders take
+`preset.hours × (1 − 0.025 × min(completed, 10))` hours; their remaining work
+is fixed when queued, so later learning never rewrites prepaid orders.
+Production still needs an operational, powered, unpaused factory. Cancelling
+orders does not refund payment or erase tooling; demolition discards tooling.
+Old v5 queues without `factoryTooling` are grandfathered: they finish with
+their stored work and costs, but new orders need installed tooling. Missing
+tooling means no tooling, not a corrupt save. Invalid tooling or a queue that
+disagrees with installed tooling refuses loading. This is an optional additive
+v5 field; v1–v4 migrate to empty tooling without a version bump. The fingerprint,
+`slot.json` and region shards are unchanged.
 
 Versions 1–4 start with empty factories and inventory. V4 keeps its clock,
 economy, contracts, events, rovers and failure records. Existing migration rules

@@ -127,7 +127,15 @@ public sealed class CampaignStore
                 .Select(ToDto)
                 .ToList(),
             EngineFactories = meta.EngineFactories.OrderBy(pair => pair.Key)
+                .Where(pair => pair.Value.Queue.Count > 0)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.Queue.ToList()),
+            FactoryTooling = meta.EngineFactories.OrderBy(pair => pair.Key)
+                .Where(pair => pair.Value.ToolingPresetId is not null)
+                .ToDictionary(pair => pair.Key, pair => new FactoryToolingDto
+                {
+                    PresetId = pair.Value.ToolingPresetId!,
+                    Completed = pair.Value.CompletedWithTooling,
+                }),
             EngineInventory = meta.EngineInventory.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
         };
@@ -244,6 +252,25 @@ public sealed class CampaignStore
             }
 
             meta.EngineFactories.Add(installationId, factory);
+        }
+
+        foreach (var (installationId, tooling) in dto.FactoryTooling ?? new())
+        {
+            if (installationId == Guid.Empty || tooling is null || string.IsNullOrEmpty(tooling.PresetId)
+                || EnginePresetCatalogue.Find(tooling.PresetId)?.Id != tooling.PresetId
+                || tooling.Completed is < 0 or > EngineFactoryState.LearningUnits)
+                throw new InvalidDataException($"{path}: invalid or unsupported factory tooling.");
+
+            if (!meta.EngineFactories.TryGetValue(installationId, out var factory))
+            {
+                factory = new EngineFactoryState();
+                meta.EngineFactories.Add(installationId, factory);
+            }
+            if (factory.Queue.Any(order => order.PresetId != tooling.PresetId))
+                throw new InvalidDataException($"{path}: queued engine does not match installed tooling.");
+
+            factory.ToolingPresetId = tooling.PresetId;
+            factory.CompletedWithTooling = tooling.Completed;
         }
 
         foreach (var (presetId, count) in dto.EngineInventory ?? new())
@@ -1058,7 +1085,14 @@ public sealed class CampaignStore
         public EventBlockDto? Events { get; set; }
         public List<RoverDto>? Rovers { get; set; }
         public Dictionary<Guid, List<EngineProductionOrder>>? EngineFactories { get; set; }
+        public Dictionary<Guid, FactoryToolingDto>? FactoryTooling { get; set; }
         public Dictionary<string, long>? EngineInventory { get; set; }
+    }
+
+    private sealed class FactoryToolingDto
+    {
+        public string PresetId { get; set; } = string.Empty;
+        public int Completed { get; set; }
     }
 
     private sealed class ContractBlockDto

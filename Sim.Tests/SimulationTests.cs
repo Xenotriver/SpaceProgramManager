@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using H3;
 using H3.Algorithms;
 using Sim.Buildings;
@@ -312,6 +313,7 @@ public class SimulationTests
         campaign.Meta.Stockpile[counter] = 100;
         Assert.Equal(ContractActionStatus.InsufficientStock, campaign.TryDeliverContract(contractId).Status);
         Assert.Equal(100, campaign.Meta.Stockpile[counter]);
+        Assert.True(campaign.TryInstallEngineTooling(index, factoryId, ContractCatalogue.Xlr11PresetId, out _));
         Assert.True(campaign.TryQueueEngine(index, factoryId, ContractCatalogue.Xlr11PresetId, out _));
         Assert.True(campaign.TryQueueEngine(index, factoryId, ContractCatalogue.Xlr11PresetId, out _));
 
@@ -364,8 +366,9 @@ public class SimulationTests
         var factory = MoonBuildings.All.Single(def => def.Id == EngineFactoryState.BuildingId);
         var generator = MakeDef("generator", powerKw: -5);
         var campaign = fixture.CreateCampaign(world, factory, generator);
+        campaign.Meta.RngState = 99;
         var first = EnginePresetCatalogue.All[0];
-        var second = EnginePresetCatalogue.All[1];
+        var second = first;
         Assert.True(campaign.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
         var id = Assert.Single(campaign.Buildings(index)).Id;
         Assert.False(campaign.TryQueueEngine(index, id, first.Id, out _));
@@ -375,10 +378,12 @@ public class SimulationTests
         var metals = campaign.Meta.Stockpile["metals"];
         Assert.False(campaign.TryQueueEngine(index, id, "unknown", out _));
         Assert.False(campaign.TryQueueEngine(index + 1, id, first.Id, out _));
+        Assert.True(campaign.TryInstallEngineTooling(index, id, first.Id, out _));
+        var toolingCost = CampaignState.ToolingCost(first);
         Assert.True(campaign.TryQueueEngine(index, id, first.Id, out _));
         Assert.True(campaign.TryQueueEngine(index, id, second.Id, out _));
-        Assert.Equal(credits - first.Credits - second.Credits, campaign.Meta.Credits);
-        Assert.Equal(metals - first.Metals - second.Metals, campaign.Meta.Stockpile["metals"]);
+        Assert.Equal(credits - toolingCost.Credits - first.Credits - second.Credits, campaign.Meta.Credits);
+        Assert.Equal(metals - toolingCost.Metals - first.Metals - second.Metals, campaign.Meta.Stockpile["metals"]);
         Assert.False(campaign.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
         campaign.Tick(2);
         Assert.Equal(first.Hours, campaign.Factory(id)!.Queue[0].RemainingHours);
@@ -412,7 +417,6 @@ public class SimulationTests
         Assert.True(reloaded.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
         reloaded.Tick(second.Hours);
         Assert.Equal(1L, reloaded.EngineInventory[first.Id]);
-        Assert.False(reloaded.EngineInventory.ContainsKey(second.Id));
         Assert.Equal(savedCredits, reloaded.Meta.Credits);
     }
 
@@ -436,12 +440,112 @@ public class SimulationTests
         Assert.Null(campaign.Factory(id));
 
         campaign.Meta.Stockpile["metals"] = startingMetals;
+        var tooling = CampaignState.ToolingCost(preset);
+        Assert.True(campaign.TryInstallEngineTooling(index, id, preset.Id, out _));
         for (var i = 0; i < EngineFactoryState.QueueCapacity; i++)
             Assert.True(campaign.TryQueueEngine(index, id, preset.Id, out _));
         Assert.False(campaign.TryQueueEngine(index, id, preset.Id, out _));
-        Assert.Equal(startingCredits - EngineFactoryState.QueueCapacity * preset.Credits, campaign.Meta.Credits);
-        Assert.Equal(startingMetals - EngineFactoryState.QueueCapacity * preset.Metals, campaign.Meta.Stockpile["metals"]);
+        Assert.Equal(startingCredits - tooling.Credits - EngineFactoryState.QueueCapacity * preset.Credits, campaign.Meta.Credits);
+        Assert.Equal(startingMetals - tooling.Metals - EngineFactoryState.QueueCapacity * preset.Metals, campaign.Meta.Stockpile["metals"]);
         Assert.Equal(EngineFactoryState.QueueCapacity, campaign.Factory(id)!.Queue.Count);
+    }
+
+    [Fact]
+    public void EngineFactory_ToolingLearningAndChangeoverSurviveReloadWithoutFreeWork()
+    {
+        using var fixture = new Fixture();
+        using var world = fixture.Open();
+        var index = (ulong)fixture.Region;
+        var tile = world.GetRegion(index);
+        var factory = MakeDef(EngineFactoryState.BuildingId);
+        var campaign = fixture.CreateCampaign(world, factory);
+        var first = EnginePresetCatalogue.All[0];
+        var second = EnginePresetCatalogue.All[1];
+        Assert.True(campaign.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var id = Assert.Single(campaign.Buildings(index)).Id;
+
+        Assert.False(campaign.TryQueueEngine(index, id, first.Id, out _));
+        Assert.False(campaign.TryInstallEngineTooling(index, id, "unknown", out _));
+        Assert.True(campaign.TryInstallEngineTooling(index, id, first.Id, out _));
+        Assert.False(campaign.TryInstallEngineTooling(index, id, first.Id, out _));
+        Assert.True(campaign.TryQueueEngine(index, id, first.Id, out _));
+        Assert.False(campaign.TryQueueEngine(index, id, second.Id, out _));
+        Assert.False(campaign.TryInstallEngineTooling(index, id, second.Id, out _));
+        campaign.Tick(first.Hours);
+        Assert.Equal(1, campaign.Factory(id)!.CompletedWithTooling);
+        Assert.Empty(campaign.Factory(id)!.Queue);
+
+        var store = new CampaignStore(Path.Combine(fixture.Root, "tooling-slot"));
+        var fingerprint = BakeFingerprint.From(world.Manifest);
+        store.SaveRegion(index, campaign.Buildings(index));
+        store.SaveMeta(campaign.Meta, fingerprint);
+        var resumed = fixture.CreateCampaign(world, factory);
+        resumed.RestoreMeta(store.LoadMeta(fingerprint));
+        Assert.Equal(1, resumed.Factory(id)!.CompletedWithTooling);
+        Assert.Equal(first.Id, resumed.Factory(id)!.ToolingPresetId);
+        Assert.Equal(1, resumed.InstallRegion(store.LoadRegion(index), tile).Loaded);
+        Assert.True(resumed.TryQueueEngine(index, id, first.Id, out _));
+        Assert.Equal(CampaignState.ProductionHours(first, 1), Assert.Single(resumed.Factory(id)!.Queue).RemainingHours);
+        Assert.True(resumed.TryCancelEngineQueue(index, id));
+
+        var cost = CampaignState.ToolingCost(second);
+        var credits = resumed.Meta.Credits;
+        var metals = resumed.Meta.Stockpile["metals"];
+        Assert.True(resumed.TryInstallEngineTooling(index, id, second.Id, out _));
+        Assert.Equal(credits - cost.Credits, resumed.Meta.Credits);
+        Assert.Equal(metals - cost.Metals, resumed.Meta.Stockpile["metals"]);
+        Assert.Equal(0, resumed.Factory(id)!.CompletedWithTooling);
+        Assert.Equal(second.Hours, CampaignState.ProductionHours(second, resumed.Factory(id)!.CompletedWithTooling));
+        Assert.Equal(second.Hours * 0.75, CampaignState.ProductionHours(second, 100));
+        Assert.True(resumed.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
+        Assert.Null(resumed.Factory(id));
+    }
+
+    [Fact]
+    public void EngineFactory_OldV5PaidQueueCompletesWithoutToolingOrExtraCharges()
+    {
+        using var fixture = new Fixture();
+        using var world = fixture.Open();
+        var index = (ulong)fixture.Region;
+        var tile = world.GetRegion(index);
+        var factory = MakeDef(EngineFactoryState.BuildingId);
+        var campaign = fixture.CreateCampaign(world, factory);
+        var preset = EnginePresetCatalogue.All[0];
+        Assert.True(campaign.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var id = Assert.Single(campaign.Buildings(index)).Id;
+        Assert.True(campaign.TryInstallEngineTooling(index, id, preset.Id, out _));
+        Assert.True(campaign.TryQueueEngine(index, id, preset.Id, out _));
+        var store = new CampaignStore(Path.Combine(fixture.Root, "old-v5-slot"));
+        var fingerprint = BakeFingerprint.From(world.Manifest);
+        store.SaveRegion(index, campaign.Buildings(index));
+        store.SaveMeta(campaign.Meta, fingerprint);
+        var json = JsonNode.Parse(File.ReadAllText(store.MetaPath))!.AsObject();
+        json.Remove("factoryTooling");
+        File.WriteAllText(store.MetaPath, json.ToJsonString());
+        var original = File.ReadAllText(store.MetaPath);
+
+        var resumed = fixture.CreateCampaign(world, factory);
+        resumed.RestoreMeta(store.LoadMeta(fingerprint));
+        Assert.Equal(original, File.ReadAllText(store.MetaPath));
+        Assert.Null(resumed.Factory(id)!.ToolingPresetId);
+        Assert.Equal(1, resumed.InstallRegion(store.LoadRegion(index), tile).Loaded);
+        var credits = resumed.Meta.Credits;
+        var metals = resumed.Meta.Stockpile["metals"];
+        resumed.Tick(preset.Hours);
+        Assert.Equal(1L, resumed.EngineInventory[preset.Id]);
+        Assert.Equal(credits, resumed.Meta.Credits);
+        Assert.Equal(metals, resumed.Meta.Stockpile["metals"]);
+        Assert.False(resumed.TryQueueEngine(index, id, preset.Id, out _));
+
+        var invalid = JsonNode.Parse(original)!.AsObject();
+        invalid["factoryTooling"] = new JsonObject
+        {
+            [id.ToString("D")] = new JsonObject { ["presetId"] = "unknown", ["completed"] = 0 },
+        };
+        File.WriteAllText(store.MetaPath, invalid.ToJsonString());
+        var unsupported = File.ReadAllText(store.MetaPath);
+        Assert.Throws<InvalidDataException>(() => store.LoadMeta(fingerprint));
+        Assert.Equal(unsupported, File.ReadAllText(store.MetaPath));
     }
 
     private static BuildingDef MakeDef(
