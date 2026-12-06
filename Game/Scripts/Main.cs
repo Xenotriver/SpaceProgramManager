@@ -89,6 +89,7 @@ public partial class Main : Node2D
     private AgencyCampaignStore? _agencyStore;
     private LunarWindow? _moonWindow;
     private TranslunarResult? _moonApproach;
+    private OrbitTarget? _moonParking;
     private Font _font = null!;
 
     private static string? _pendingSlot;
@@ -688,7 +689,7 @@ public partial class Main : Node2D
             body?.PayloadInventory ?? new Dictionary<string, long>(),
             (IReadOnlyList<LauncherAsset>?)body?.Launchers ?? Array.Empty<LauncherAsset>(),
             _agency?.Flights.LastOrDefault(flight => flight.BodyKey == _world.BodyKey),
-            _moonWindow, _moonApproach);
+            _moonWindow, _moonApproach, _moonParking);
     }
 
     private void ApplyRocketAutomation()
@@ -1322,10 +1323,12 @@ public partial class Main : Node2D
             }
             case ShellCommand.IntegrateMissionPayload:
             {
-                var parts = payload?.Split('|', 2);
-                if (parts is not { Length: 2 } || !Guid.TryParse(parts[0], out var launcherId)) return;
+                var parts = payload?.Split('|');
+                if (parts is not { Length: 4 } || !Guid.TryParse(parts[0], out var launcherId)
+                    || !int.TryParse(parts[2], out var count)
+                    || !double.TryParse(parts[3], out var phase)) return;
                 var integrated = _agency.TryIntegratePayload(_world.BodyKey, launcherId,
-                    parts[1], out var reason);
+                    parts[1], out var reason, count, phase);
                 if (integrated) _campaignService.SaveSimulation();
                 _shell.PushToast(reason, error: !integrated);
                 return;
@@ -1333,20 +1336,28 @@ public partial class Main : Node2D
             case ShellCommand.LaunchOrbitalMission:
             {
                 var parts = payload?.Split('|');
-                if (parts is not { Length: 3 } || !Guid.TryParse(parts[0], out var launcherId)
-                    || !int.TryParse(parts[1], out var profile)
-                    || !bool.TryParse(parts[2], out var overridePrediction)) return;
+                if (parts is not { Length: 6 } || !Guid.TryParse(parts[0], out var launcherId)
+                    || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var periapsis)
+                    || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var apoapsis)
+                    || !double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var inclination)
+                    || !bool.TryParse(parts[4], out var overridePrediction)) return;
+                ulong? targetArea = null;
+                if (parts[5] != "none")
+                {
+                    if (!ulong.TryParse(parts[5], out var region)) return;
+                    targetArea = region;
+                }
                 var launcher = _agency.Body(_world.BodyKey).Launchers.FirstOrDefault(item => item.Id == launcherId);
                 if (launcher is null) return;
                 var tank = MissionParts.Tank(launcher.Stages[0].TankPartId);
                 var diameter = tank?.DiameterM ??
                     CampaignState.DefaultRocketDiameterM(EnginePresetCatalogue.Find(launcher.Stages[0].EnginePresetId)!);
-                var target = MissionProfiles.Target(_world.BodyKey, profile, view.LaunchLatitudeDeg);
+                var target = new OrbitTarget(_world.BodyKey, periapsis, apoapsis, inclination);
                 var startHour = _agency.GameTimeHours;
                 var launched = _agency.TryLaunchOrbital(_world.BodyKey, launcherId, target,
                     view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, diameter,
                     view.HasPad, overridePrediction, out var flight, out var reason,
-                    targetAreaRegion: view.LaunchRegion);
+                    targetAreaRegion: targetArea);
                 if (launched && flight is not null)
                 {
                     _campaign.Tick(_agency.GameTimeHours - startHour);
@@ -1367,12 +1378,24 @@ public partial class Main : Node2D
                 }
                 try
                 {
-                    var parking = MissionProfiles.Target(KnownBodies.Earth, 0, view.LaunchLatitudeDeg);
+                    var parking = MissionProfiles.Target(KnownBodies.Earth, 0,
+                        view.LaunchLatitudeDeg);
+                    var elements = payload?.Split('|');
+                    if (elements is { Length: 3 }
+                        && double.TryParse(elements[0], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out var perigee)
+                        && double.TryParse(elements[1], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out var apogee)
+                        && double.TryParse(elements[2], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out var inclination))
+                        parking = new OrbitTarget(KnownBodies.Earth, perigee,
+                            apogee, inclination);
                     _moonWindow = MoonWindowFinder.Recommend(parking,
                         view.LaunchLatitudeDeg, view.LaunchLongitudeDeg,
                         _agency.CurrentDateUtc);
                     _moonApproach = TranslunarTrajectory.Solve(_moonWindow, parking,
                         view.LaunchLatitudeDeg, view.LaunchLongitudeDeg);
+                    _moonParking = parking;
                     _shell.PushToast($"Window: {_moonWindow.LaunchUtc:dd MMM yyyy HH:mm} UTC; "
                         + $"approach {_moonApproach.ApproachMissKm:N0} km from target");
                 }
@@ -1380,6 +1403,7 @@ public partial class Main : Node2D
                 {
                     _moonWindow = null;
                     _moonApproach = null;
+                    _moonParking = null;
                     _shell.PushToast(ex.Message, error: true);
                 }
                 return;

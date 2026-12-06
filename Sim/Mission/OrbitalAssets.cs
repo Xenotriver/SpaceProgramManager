@@ -15,6 +15,8 @@ public sealed record ConstellationDesign(string BodyKey, double AltitudeKm,
         if (SatelliteCount is < 1 or > 128 || !double.IsFinite(AscendingNodeDeg)
             || !double.IsFinite(PhaseSeparationDeg) || PhaseSeparationDeg is <= 0 or > 360)
             throw new ArgumentOutOfRangeException(nameof(SatelliteCount));
+        if (!OrbitGeometry.HasUniquePhases(SatelliteCount, PhaseSeparationDeg))
+            throw new ArgumentException("Satellite phases overlap.", nameof(PhaseSeparationDeg));
         return Enumerable.Range(0, SatelliteCount)
             .Select(index => new OrbitalSlot(BodyKey, AltitudeKm, InclinationDeg,
                 OrbitGeometry.WrapDegrees(AscendingNodeDeg),
@@ -118,6 +120,23 @@ public static class OrbitGeometry
 
     internal static double WrapDegrees(double degrees)
         => ((degrees % 360) + 360) % 360;
+
+    public static bool HasUniquePhases(int count, double separationDeg)
+    {
+        if (count is < 1 or > 128 || !double.IsFinite(separationDeg)
+            || separationDeg is <= 0 or > 360)
+            return false;
+        var phases = new List<double>(count);
+        for (var index = 0; index < count; index++)
+        {
+            var phase = WrapDegrees(index * separationDeg);
+            if (phases.Any(existing => Math.Abs(existing - phase) < 1e-6
+                || Math.Abs(existing - phase) > 360 - 1e-6))
+                return false;
+            phases.Add(phase);
+        }
+        return true;
+    }
 
     private static double WrapLongitude(double longitude)
         => ((longitude + 180) % 360 + 360) % 360 - 180;

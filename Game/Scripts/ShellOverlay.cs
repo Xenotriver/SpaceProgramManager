@@ -83,6 +83,8 @@ public partial class ShellOverlay : Node2D
         MissionManufacturing,
         MissionAssembly,
         MissionFlight,
+        MissionOrbit,
+        MissionOrbitElement,
         MissionReplay,
         TestResources,
         ResourceAmount,
@@ -148,11 +150,19 @@ public partial class ShellOverlay : Node2D
     private int _missionEngineIndex;
     private int _missionTankIndex;
     private int _missionPayloadIndex;
+    private int _missionPayloadCount = 1;
+    private int _missionPhaseSeparationDeg = 60;
     private int _missionLauncherIndex;
     private int _missionStageCount = 1;
     private int _missionEngineCount = 1;
     private int _missionTankCount = 1;
     private int _missionOrbitProfile;
+    private readonly Dictionary<string, OrbitTarget> _missionOrbitOverrides = new(StringComparer.Ordinal);
+    private string _missionOrbitEditBody = string.Empty;
+    private string _missionOrbitEditField = string.Empty;
+    private string _missionOrbitEditInput = string.Empty;
+    private ulong? _missionTargetAreaRegion;
+    private string? _missionTargetAreaBodyKey;
     private bool _missionOverride;
     private MissionFlightRecord? _missionReplay;
     private double _missionReplaySeconds;
@@ -187,7 +197,7 @@ public partial class ShellOverlay : Node2D
         IReadOnlyDictionary<string, long> Payloads,
         IReadOnlyList<LauncherAsset> Launchers,
         MissionFlightRecord? LastFlight, LunarWindow? Window,
-        TranslunarResult? MoonApproach);
+        TranslunarResult? MoonApproach, OrbitTarget? WindowParking);
     public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
     public Func<FactoryView>? FactoryViewProvider { get; set; }
     public Func<MissionControlView>? MissionControlProvider { get; set; }
@@ -868,8 +878,9 @@ public partial class ShellOverlay : Node2D
 
     private void HandleKey(InputEventKey key)
     {
-        if (_screen == Screen.ResourceAmount)
+        if (_screen is Screen.ResourceAmount or Screen.MissionOrbitElement)
         {
+            var missionElement = _screen == Screen.MissionOrbitElement;
             switch (key.Keycode)
             {
                 case Key.Escape:
@@ -880,17 +891,21 @@ public partial class ShellOverlay : Node2D
                     ActivateSelected();
                     return;
                 case Key.Backspace:
-                    if (_resourceInput.Length > 0)
+                    if (missionElement && _missionOrbitEditInput.Length > 0)
+                        _missionOrbitEditInput = _missionOrbitEditInput[..^1];
+                    else if (!missionElement && _resourceInput.Length > 0)
                         _resourceInput = _resourceInput[..^1];
                     QueueRedraw();
                     return;
             }
 
             var typed = (char)key.Unicode;
-            if (!key.CtrlPressed && _resourceInput.Length < 20
+            var input = missionElement ? _missionOrbitEditInput : _resourceInput;
+            if (!key.CtrlPressed && input.Length < 20
                 && (char.IsAsciiDigit(typed) || typed is '.' or ','))
             {
-                _resourceInput += typed == ',' ? '.' : typed;
+                if (missionElement) _missionOrbitEditInput += typed == ',' ? '.' : typed;
+                else _resourceInput += typed == ',' ? '.' : typed;
                 QueueRedraw();
             }
             return;
@@ -1239,6 +1254,34 @@ public partial class ShellOverlay : Node2D
 
             case "mission:payload":
                 _missionPayloadIndex = (_missionPayloadIndex + 1) % MissionParts.Payloads.Count;
+                if (MissionParts.Payloads[_missionPayloadIndex].Kind != PayloadKind.Satellite)
+                    _missionPayloadCount = 1;
+                QueueRedraw();
+                break;
+
+            case "mission:payload-count":
+                _missionPayloadCount = _missionPayloadCount switch
+                {
+                    1 => 2,
+                    2 => 3,
+                    3 => 4,
+                    4 => 6,
+                    6 => 8,
+                    _ => 1,
+                };
+                QueueRedraw();
+                break;
+
+            case "mission:phase":
+                _missionPhaseSeparationDeg = _missionPhaseSeparationDeg switch
+                {
+                    30 => 45,
+                    45 => 60,
+                    60 => 90,
+                    90 => 120,
+                    120 => 180,
+                    _ => 30,
+                };
                 QueueRedraw();
                 break;
 
@@ -1264,7 +1307,65 @@ public partial class ShellOverlay : Node2D
                 break;
 
             case "mission:orbit":
+                _screen = Screen.MissionOrbit;
+                _selected = 0;
+                QueueRedraw();
+                break;
+
+            case "mission:orbit-preset":
                 _missionOrbitProfile = (_missionOrbitProfile + 1) % 3;
+                if (MissionControlProvider?.Invoke() is { } orbitView)
+                    _missionOrbitOverrides.Remove(orbitView.BodyKey);
+                QueueRedraw();
+                break;
+
+            case "mission:periapsis":
+            case "mission:apoapsis":
+            case "mission:inclination":
+                if (MissionControlProvider?.Invoke() is { } editView)
+                {
+                    var editTarget = CurrentMissionOrbit(editView);
+                    _missionOrbitEditBody = editView.BodyKey;
+                    _missionOrbitEditField = row.Payload!["mission:".Length..];
+                    _missionOrbitEditInput = (_missionOrbitEditField switch
+                    {
+                        "periapsis" => editTarget.PeriapsisKm,
+                        "apoapsis" => editTarget.ApoapsisKm,
+                        _ => editTarget.InclinationDeg,
+                    }).ToString("0.###", CultureInfo.InvariantCulture);
+                    _screen = Screen.MissionOrbitElement;
+                    _selected = 1;
+                    QueueRedraw();
+                }
+                break;
+
+            case "mission:apply-element":
+                if (double.TryParse(_missionOrbitEditInput, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var element)
+                    && MissionControlProvider?.Invoke() is { } currentView
+                    && currentView.BodyKey == _missionOrbitEditBody)
+                {
+                    var current = CurrentMissionOrbit(currentView);
+                    var updated = _missionOrbitEditField switch
+                    {
+                        "periapsis" => current with { PeriapsisKm = element },
+                        "apoapsis" => current with { ApoapsisKm = element },
+                        _ => current with { InclinationDeg = element },
+                    };
+                    if (updated.PeriapsisKm >= 0 && updated.ApoapsisKm >= updated.PeriapsisKm
+                        && updated.InclinationDeg is >= 0 and <= 180)
+                    {
+                        _missionOrbitOverrides[currentView.BodyKey] = updated;
+                        _screen = Screen.MissionOrbit;
+                        QueueRedraw();
+                    }
+                }
+                break;
+
+            case "mission:target-area":
+                var areaView = MissionControlProvider?.Invoke();
+                _missionTargetAreaRegion = areaView?.LaunchRegion;
+                _missionTargetAreaBodyKey = areaView?.BodyKey;
                 QueueRedraw();
                 break;
 
@@ -1390,6 +1491,15 @@ public partial class ShellOverlay : Node2D
 
             case Screen.MissionReplay:
                 _screen = Screen.MissionFlight;
+                break;
+
+            case Screen.MissionOrbit:
+                _screen = Screen.MissionFlight;
+                break;
+
+            case Screen.MissionOrbitElement:
+                _screen = Screen.MissionOrbit;
+                _missionOrbitEditInput = string.Empty;
                 break;
 
             case Screen.ResourceAmount:
@@ -1940,6 +2050,40 @@ public partial class ShellOverlay : Node2D
                 BuildMissionFlightRows(specs);
                 break;
 
+            case Screen.MissionOrbit:
+                title = "TARGET ORBIT";
+                subtitle = $"{BodyLabel} · kilometres above mean surface";
+                hint = "Choose a preset or edit each element · Esc back";
+                BuildMissionOrbitRows(specs);
+                break;
+
+            case Screen.MissionOrbitElement:
+                title = $"SET {_missionOrbitEditField.ToUpperInvariant()}";
+                subtitle = $"{BodyLabel} target orbit";
+                hint = "Type a number · Backspace erase · Enter save · Esc cancel";
+                var elementValid = double.TryParse(_missionOrbitEditInput,
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out var elementValue)
+                    && double.IsFinite(elementValue) && elementValue >= 0
+                    && elementValue <= (_missionOrbitEditField == "inclination" ? 180 : 100_000);
+                if (elementValid && MissionControlProvider?.Invoke() is { } elementView)
+                {
+                    var elementTarget = CurrentMissionOrbit(elementView);
+                    elementValid = _missionOrbitEditField switch
+                    {
+                        "periapsis" => elementValue <= elementTarget.ApoapsisKm,
+                        "apoapsis" => elementValue >= elementTarget.PeriapsisKm,
+                        _ => true,
+                    };
+                }
+                specs.Add(new RowSpec("New value", _missionOrbitEditField == "inclination" ? "degrees" : "kilometres",
+                    _missionOrbitEditInput.Length == 0 ? "_" : _missionOrbitEditInput,
+                    false, ShellCommand.None, null));
+                specs.Add(new RowSpec("Apply element", "Periapsis must not exceed apoapsis",
+                    null, elementValid, ShellCommand.None, "mission:apply-element",
+                    false, "Enter a valid value; periapsis must not exceed apoapsis"));
+                specs.Add(new RowSpec("Cancel", null, null, true, ShellCommand.None, "back"));
+                break;
+
             case Screen.MissionReplay:
                 title = "FLIGHT TELEMETRY";
                 subtitle = "Recorded trajectory · playback does not change the result";
@@ -2167,10 +2311,41 @@ public partial class ShellOverlay : Node2D
         rows.Add(new RowSpec($"Payload: {payload.Name}",
             $"{view?.Payloads.GetValueOrDefault(payload.Id) ?? 0} finished on {BodyLabel}",
             "Change  ›", true, ShellCommand.None, "mission:payload"));
-        rows.Add(new RowSpec("Integrate payload", "Commit one finished payload to this vehicle",
+        if (payload.Kind == PayloadKind.Satellite)
+        {
+            rows.Add(new RowSpec("Satellites on launcher", $"{_missionPayloadCount} unit(s) from local inventory",
+                "Change  ›", true, ShellCommand.None, "mission:payload-count"));
+            rows.Add(new RowSpec("Orbital separation", $"{_missionPhaseSeparationDeg}° between deployed satellites",
+                "Change  ›", true, ShellCommand.None, "mission:phase"));
+        }
+        rows.Add(new RowSpec("Integrate payload", $"Commit {_missionPayloadCount} finished payload(s) to this vehicle",
             null, launcher is { Launched: false, PayloadPartId: null }
-                  && view!.Payloads.GetValueOrDefault(payload.Id) > 0,
-            ShellCommand.IntegrateMissionPayload, $"{launcher?.Id:D}|{payload.Id}"));
+                  && view!.Payloads.GetValueOrDefault(payload.Id) >= _missionPayloadCount
+                  && OrbitGeometry.HasUniquePhases(_missionPayloadCount, _missionPhaseSeparationDeg),
+            ShellCommand.IntegrateMissionPayload,
+            $"{launcher?.Id:D}|{payload.Id}|{_missionPayloadCount}|{_missionPhaseSeparationDeg}"));
+        rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+    }
+
+    private OrbitTarget CurrentMissionOrbit(MissionControlView view)
+        => _missionOrbitOverrides.TryGetValue(view.BodyKey, out var target)
+            ? target : MissionProfiles.Target(view.BodyKey, _missionOrbitProfile,
+                view.LaunchLatitudeDeg);
+
+    private void BuildMissionOrbitRows(List<RowSpec> rows)
+    {
+        var view = MissionControlProvider?.Invoke();
+        if (view is null) return;
+        var target = CurrentMissionOrbit(view);
+        rows.Add(new RowSpec("Suggested profile", "Low · polar · synchronous/high",
+            $"{_missionOrbitProfile + 1}/3  ›", true, ShellCommand.None,
+            "mission:orbit-preset"));
+        rows.Add(new RowSpec("Periapsis", $"{target.PeriapsisKm:0.###} km",
+            "Edit  ›", true, ShellCommand.None, "mission:periapsis"));
+        rows.Add(new RowSpec("Apoapsis", $"{target.ApoapsisKm:0.###} km",
+            "Edit  ›", true, ShellCommand.None, "mission:apoapsis"));
+        rows.Add(new RowSpec("Inclination", $"{target.InclinationDeg:0.###}°",
+            "Edit  ›", true, ShellCommand.None, "mission:inclination"));
         rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
     }
 
@@ -2188,11 +2363,17 @@ public partial class ShellOverlay : Node2D
                 launcher.PayloadPartId is null ? "Awaiting payload" : $"Payload: {launcher.PayloadPartId}",
             launcher is null ? null : $"{_missionLauncherIndex % view!.Launchers.Count + 1}/{view.Launchers.Count}  ›",
             view is { Launchers.Count: > 1 }, ShellCommand.None, "mission:launcher"));
-        var target = view is null ? null : MissionProfiles.Target(view.BodyKey,
-            _missionOrbitProfile, view.LaunchLatitudeDeg);
+        var target = view is null ? null : CurrentMissionOrbit(view);
         rows.Add(new RowSpec("Target orbit", target is null ? "Select a body" :
             $"{target.PeriapsisKm:0} × {target.ApoapsisKm:0} km · {target.InclinationDeg:0.#}°",
-            "Change  ›", true, ShellCommand.None, "mission:orbit"));
+            "Edit  ›", true, ShellCommand.None, "mission:orbit"));
+        if (view?.BodyKey == KnownBodies.Earth)
+            rows.Add(new RowSpec("Satellite target area",
+                _missionTargetAreaBodyKey == view.BodyKey && _missionTargetAreaRegion is { } area
+                    ? $"Region {area} · select another on the globe to change"
+                    : "Open a region on the globe, then select it here",
+                view.LaunchRegion is null ? null : "Set current  ›",
+                view.LaunchRegion is not null, ShellCommand.None, "mission:target-area"));
         MissionBudget? budget = null;
         if (launcher is { Launched: false, PayloadPartId: not null } && target is not null)
         {
@@ -2209,17 +2390,21 @@ public partial class ShellOverlay : Node2D
             null, launcher is { Launched: false, PayloadPartId: not null }
                   && view?.HasPad == true && (budget?.Feasible == true || _missionOverride),
             ShellCommand.LaunchOrbitalMission,
-            $"{launcher?.Id:D}|{_missionOrbitProfile}|{_missionOverride}"));
+            $"{launcher?.Id:D}|{target?.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionOverride}|{(_missionTargetAreaBodyKey == view?.BodyKey ? _missionTargetAreaRegion?.ToString() : null) ?? "none"}"));
         if (view?.BodyKey == KnownBodies.Earth)
         {
+            var currentWindow = target == view.WindowParking ? view.Window : null;
+            var currentApproach = target == view.WindowParking ? view.MoonApproach : null;
             rows.Add(new RowSpec("Find lunar transfer window", "Search the next 30 days using JPL DE440",
-                null, true, ShellCommand.FindMoonWindow, null));
-            rows.Add(new RowSpec("Moon approach", view.Window is null ? "No window computed yet" :
-                $"Launch {view.Window.LaunchUtc:dd MMM HH:mm} UTC · burn {view.Window.BurnUtc:dd MMM HH:mm} · arrival {view.Window.ArrivalUtc:dd MMM HH:mm}",
-                view.MoonApproach is null ? null :
-                    $"miss {view.MoonApproach.ApproachMissKm:0} km",
+                null, target?.PeriapsisKm >= 100, ShellCommand.FindMoonWindow,
+                target is null ? null :
+                    $"{target.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}"));
+            rows.Add(new RowSpec("Moon approach", currentWindow is null ? "No window for this parking orbit" :
+                $"Launch {currentWindow.LaunchUtc:dd MMM HH:mm} UTC · burn {currentWindow.BurnUtc:dd MMM HH:mm} · arrival {currentWindow.ArrivalUtc:dd MMM HH:mm}",
+                currentApproach is null ? null :
+                    $"miss {currentApproach.ApproachMissKm:0} km",
                 false, ShellCommand.None, null));
-            if (view.MoonApproach is { } approach)
+            if (currentApproach is { } approach)
                 rows.Add(new RowSpec("Transfer estimate",
                     $"TLI {approach.InjectionDeltaVMps:0} m/s · capture {approach.CaptureDeltaVMps:0} m/s · closest {approach.MinimumMoonDistanceKm:0} km",
                     approach.CloseApproach ? "encounter" : "miss", false,

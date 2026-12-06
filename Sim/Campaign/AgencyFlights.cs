@@ -1,3 +1,5 @@
+using H3;
+using Sim.Hex;
 using Sim.Mission;
 
 namespace Sim.Campaign;
@@ -30,6 +32,17 @@ public sealed partial class AgencyCampaign
         {
             reason = "The target orbit belongs to another body.";
             return false;
+        }
+        var targetNodeDeg = 0.0;
+        if (targetAreaRegion is { } area)
+        {
+            var region = new H3Index(area);
+            if (!region.IsValidCell || region.Resolution != Fingerprints[bodyKey].RegionResolution)
+            {
+                reason = "Target area must be a region on the selected body.";
+                return false;
+            }
+            targetNodeDeg = OrbitGeometry.WrapDegrees(HexGrid.ToLatLon(region).Longitude);
         }
         VehicleManifest manifest;
         MissionBudget budget;
@@ -70,9 +83,11 @@ public sealed partial class AgencyCampaign
         {
             var altitude = Math.Max(1, (result.FinalPeriapsisKm + result.FinalApoapsisKm) / 2);
             if (double.IsFinite(altitude))
-                DeploySatellite(new SatelliteAsset(Guid.NewGuid(), payload.Name,
-                    new OrbitalSlot(bodyKey, altitude, target.InclinationDeg, 0, 0),
-                    GameTimeHours, 24 * 365, 0.9, targetAreaRegion));
+                for (var index = 0; index < launcher.PayloadCount; index++)
+                    DeploySatellite(new SatelliteAsset(Guid.NewGuid(), payload.Name,
+                        new OrbitalSlot(bodyKey, altitude, target.InclinationDeg, targetNodeDeg,
+                            OrbitGeometry.WrapDegrees(index * launcher.PhaseSeparationDeg)),
+                        GameTimeHours, 24 * 365, 0.9, targetAreaRegion));
         }
         reason = result.OrbitAchieved ? "Orbit achieved." : "Flight ended below the target orbit.";
         return true;

@@ -4,6 +4,12 @@ The playable campaign is a v7 agency slot. Its root `campaign.json` is
 authoritative for the shared UTC clock, treasury, research, contracts, events,
 per-body physical inventory, produced parts, launchers, satellites and guided
 flight records. `AgencyCampaignStore` and `AgencySlotStore` own this layer.
+Within v7, `LauncherAsset` optionally stores `payloadCount` (default 1) and
+`phaseSeparationDeg` (default 60). These additive fields let one successful
+orbital flight deploy several separately persisted satellite assets. Existing
+v7 files lacking the fields retain the single-payload behaviour.
+Phase selections that duplicate a slot around 360° are rejected before
+inventory is consumed.
 Region installations and local factory state remain in v6 `CampaignStore`
 shards under `bodies/<generationId>/<bodyKey>/`. `AgencyMetaBridge` copies the
 shared and local fields at load/save boundaries. `slot.json` is a rebuildable

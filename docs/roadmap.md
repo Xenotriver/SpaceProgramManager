@@ -482,12 +482,17 @@ launcher assembly with later payload integration; and a deterministic 3D
 point-mass orbital ascent with stage separation and saved flight records.
 An embedded [DE440 Moon series](ephemeris.md) covers 1946–2200, and a window
 search ranks launch and transfer-burn times using real lunar positions.
-The orbital loop is wired into the runtime. M6 remains open for lunar orbit
-insertion and landing, editable Earth/Moon orbital elements and landing site,
-target-area and constellation controls, mission contracts/programs, development
-units, manager delegation, modular launch complexes and operational satellite
-communications. The current transfer prototype does not simulate powered
-capture or descent.
+The orbital loop is wired into the runtime. Its flight screen accepts exact
+periapsis, apoapsis and inclination edits for local targets. A launcher can integrate
+one, two, three, four, six or eight satellites; successful insertion saves them at the selected
+orbital phase separation. The player can mark a target region on Earth's globe
+separately from the launch pad; this sets the deployed orbit's ascending-node
+longitude. M6 remains open for lunar orbit insertion and
+landing, an editable Earth parking orbit and lunar destination orbit or landing
+site, several-launch
+constellation planning, mission contracts/programs, development units, manager
+delegation, modular launch complexes and operational satellite communications.
+The current transfer prototype does not simulate powered capture or descent.
 
 **Status: C0–C3 and C4b shipped (D56–D60).** `Sim/Hardware` holds
 the engine-free parameter → outcome and transient test-run model:

@@ -27,6 +27,9 @@ public class OrbitalAssetsTests
         Assert.Equal(new double[] { 0, 60, 120, 180, 240, 300 },
             slots.Select(slot => slot.PhaseDeg));
         Assert.All(slots, slot => Assert.Equal(60, slot.InclinationDeg));
+        Assert.False(OrbitGeometry.HasUniquePhases(8, 60));
+        Assert.Throws<ArgumentException>(() =>
+            new ConstellationDesign("earth", 500, 60, 10, 8, 60).Slots());
     }
 
     [Fact]

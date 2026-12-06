@@ -128,7 +128,7 @@ public sealed partial class AgencyCampaign
     }
 
     public bool TryIntegratePayload(string bodyKey, Guid launcherId, string payloadId,
-        out string reason)
+        out string reason, int count = 1, double phaseSeparationDeg = 60)
     {
         if (!Bodies.TryGetValue(bodyKey, out var body)
             || body.Launchers.FirstOrDefault(item => item.Id == launcherId) is not { } launcher
@@ -137,15 +137,25 @@ public sealed partial class AgencyCampaign
             reason = "Select an unlaunched launcher awaiting a payload.";
             return false;
         }
-        if (MissionParts.Payload(payloadId) is null
-            || body.PayloadInventory.GetValueOrDefault(payloadId) < 1)
+        var payload = MissionParts.Payload(payloadId);
+        if (payload is null || count is < 1 or > 8
+            || count > 1 && payload.Kind != PayloadKind.Satellite
+            || !double.IsFinite(phaseSeparationDeg)
+            || phaseSeparationDeg is <= 0 or > 360
+            || !OrbitGeometry.HasUniquePhases(count, phaseSeparationDeg)
+            || body.PayloadInventory.GetValueOrDefault(payloadId) < count)
         {
-            reason = "Finished payload is missing on this body.";
+            reason = "Invalid payload cluster or not enough finished payloads on this body.";
             return false;
         }
-        body.PayloadInventory[payloadId]--;
-        body.Launchers[body.Launchers.IndexOf(launcher)] = launcher with { PayloadPartId = payloadId };
-        reason = "Payload integrated.";
+        body.PayloadInventory[payloadId] -= count;
+        body.Launchers[body.Launchers.IndexOf(launcher)] = launcher with
+        {
+            PayloadPartId = payloadId,
+            PayloadCount = count,
+            PhaseSeparationDeg = phaseSeparationDeg,
+        };
+        reason = count == 1 ? "Payload integrated." : $"{count} satellites integrated.";
         return true;
     }
 }

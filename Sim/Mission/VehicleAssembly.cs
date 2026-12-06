@@ -39,7 +39,8 @@ public sealed record VehicleStageAssembly(string EnginePresetId, int EngineCount
 
 public sealed record LauncherAsset(Guid Id, string Name, string BodyKey,
     IReadOnlyList<VehicleStageAssembly> Stages, string? PayloadPartId = null,
-    bool Launched = false);
+    bool Launched = false, int PayloadCount = 1,
+    double PhaseSeparationDeg = 60);
 
 public static class VehicleAssembly
 {
@@ -77,6 +78,12 @@ public static class VehicleAssembly
                 performance.VacuumSpecificImpulseS,
                 performance.VacuumThrustN * assembly.EngineCount));
         }
-        return new VehicleManifest(payload?.MassKg ?? 0, stages);
+        if (launcher.PayloadCount is < 1 or > 8
+            || !double.IsFinite(launcher.PhaseSeparationDeg)
+            || launcher.PhaseSeparationDeg is <= 0 or > 360
+            || !OrbitGeometry.HasUniquePhases(launcher.PayloadCount, launcher.PhaseSeparationDeg)
+            || launcher.PayloadCount > 1 && payload?.Kind != PayloadKind.Satellite)
+            throw new ArgumentException("Invalid payload cluster.", nameof(launcher));
+        return new VehicleManifest((payload?.MassKg ?? 0) * launcher.PayloadCount, stages);
     }
 }

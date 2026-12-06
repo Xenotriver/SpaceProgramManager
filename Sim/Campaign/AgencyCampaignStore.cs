@@ -1,3 +1,4 @@
+using H3;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -128,12 +129,14 @@ public sealed class AgencyCampaignStore
         var ids = new HashSet<Guid>();
         foreach (var satellite in state.Satellites)
         {
-            if (satellite is null || satellite.Id == Guid.Empty || !ids.Add(satellite.Id)
+            if (satellite is null || satellite.Slot is null
+                || satellite.Id == Guid.Empty || !ids.Add(satellite.Id)
                 || !state.Bodies.ContainsKey(satellite.Slot.BodyKey)
                 || !double.IsFinite(satellite.DeploymentGameHour)
                 || satellite.DeploymentGameHour is < 0 || satellite.DeploymentGameHour > state.GameTimeHours
                 || !double.IsFinite(satellite.ServiceLifeHours) || satellite.ServiceLifeHours <= 0
-                || !double.IsFinite(satellite.Reliability) || satellite.Reliability is < 0 or > 1)
+                || !double.IsFinite(satellite.Reliability) || satellite.Reliability is < 0 or > 1
+                || !ValidTargetRegion(satellite.TargetAreaRegion, satellite.Slot.BodyKey, state))
                 throw new InvalidDataException("Invalid satellite asset.");
             try { _ = OrbitGeometry.PeriodHours(satellite.Slot.BodyKey, satellite.Slot.AltitudeKm); }
             catch (ArgumentOutOfRangeException ex) { throw new InvalidDataException("Invalid satellite orbit.", ex); }
@@ -141,16 +144,26 @@ public sealed class AgencyCampaignStore
         var flightIds = new HashSet<Guid>();
         foreach (var flight in state.Flights)
         {
-            if (flight is null || flight.Id == Guid.Empty || !flightIds.Add(flight.Id)
+            if (flight is null || flight.Target is null || flight.Result is null
+                || flight.Id == Guid.Empty || !flightIds.Add(flight.Id)
                 || !state.Bodies.TryGetValue(flight.BodyKey, out var body)
                 || body.Launchers.All(launcher => launcher.Id != flight.LauncherId || !launcher.Launched)
                 || flight.Target.BodyKey != flight.BodyKey
                 || !double.IsFinite(flight.LaunchGameHour)
                 || flight.LaunchGameHour < 0 || flight.LaunchGameHour > state.GameTimeHours
-                || flight.Result is null || !double.IsFinite(flight.Result.DurationSeconds)
-                || flight.Result.DurationSeconds < 0)
+                || !double.IsFinite(flight.Result.DurationSeconds)
+                || flight.Result.DurationSeconds < 0
+                || !ValidTargetRegion(flight.TargetAreaRegion, flight.BodyKey, state))
                 throw new InvalidDataException("Invalid mission flight record.");
         }
+    }
+
+    private static bool ValidTargetRegion(ulong? regionValue, string bodyKey, AgencyCampaign state)
+    {
+        if (regionValue is null) return true;
+        if (!state.Fingerprints.TryGetValue(bodyKey, out var fingerprint)) return false;
+        var region = new H3Index(regionValue.Value);
+        return region.IsValidCell && region.Resolution == fingerprint.RegionResolution;
     }
 
     private sealed record CampaignFile(string Format, int Version, AgencyCampaign State);

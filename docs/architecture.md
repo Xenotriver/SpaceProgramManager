@@ -110,7 +110,8 @@ the bake fingerprint gate applies to every body. See
 delta-v budget, 3D guided point-mass ascent, orbital satellites and the
 embedded DE440 Moon position series. `MoonWindowFinder` ranks launch and
 first-orbit burn times. Mission Control connects part production, assembly,
-payload integration, orbital launch and replay to the agency. The numerical
+payload integration, counted satellite clusters, target-area choice, orbital
+launch and replay to the agency. The numerical
 `TranslunarTrajectory` currently computes an Earth–Moon close approach and
 capture estimate; powered lunar capture, descent and mission execution are
 unfinished. The older vertical test rocket remains a separate hardware path.

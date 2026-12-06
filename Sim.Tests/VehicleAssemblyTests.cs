@@ -1,5 +1,6 @@
 using Sim.Campaign;
 using Sim.Mission;
+using System.Text.Json;
 using Xunit;
 
 namespace Sim.Tests;
@@ -89,6 +90,60 @@ public class VehicleAssemblyTests
     }
 
     [Fact]
+    public void SatelliteClusterConsumesCountedPayloadsAndPersistsSeparation()
+    {
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint>
+        {
+            ["earth"] = new("earth", 6, 3, 41162, "earth-bake"),
+        });
+        var body = agency.Body("earth");
+        body.EngineInventory["v2_a4_model39"] = 1;
+        body.TankInventory["medium_tank"] = 1;
+        body.PayloadInventory["relay_satellite"] = 4;
+        var stages = new[] { new VehicleStageAssembly("v2_a4_model39", 1,
+            "medium_tank", 1, 200) };
+        Assert.True(agency.TryAssembleLauncher("earth", "Cluster", stages,
+            out var launcher, out var reason), reason);
+        Assert.NotNull(launcher);
+        Assert.False(agency.TryIntegratePayload("earth", launcher.Id,
+            "relay_satellite", out _, 8, 60));
+        Assert.False(agency.TryIntegratePayload("earth", launcher.Id,
+            "relay_satellite", out _, 4, 180));
+        Assert.Equal(4, body.PayloadInventory["relay_satellite"]);
+        Assert.True(agency.TryIntegratePayload("earth", launcher.Id,
+            "relay_satellite", out reason, 4, 60), reason);
+        Assert.Equal(0, body.PayloadInventory["relay_satellite"]);
+        Assert.Equal(1000, VehicleAssembly.Manifest(Assert.Single(body.Launchers)).PayloadKg);
+
+        var directory = Path.Combine(Path.GetTempPath(), "spm-cluster-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new AgencyCampaignStore(directory);
+            store.Save(agency);
+            var restored = Assert.Single(store.Load(agency.Fingerprints).Body("earth").Launchers);
+            Assert.Equal(4, restored.PayloadCount);
+            Assert.Equal(60, restored.PhaseSeparationDeg);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EarlierV7LauncherWithoutClusterFieldsKeepsSinglePayloadDefault()
+    {
+        const string json = """
+            {"Id":"00000000-0000-0000-0000-000000000001","Name":"Old",
+             "BodyKey":"earth","Stages":[],"PayloadPartId":"relay_satellite","Launched":false}
+            """;
+        var launcher = JsonSerializer.Deserialize<LauncherAsset>(json);
+        Assert.NotNull(launcher);
+        Assert.Equal(1, launcher.PayloadCount);
+        Assert.Equal(60, launcher.PhaseSeparationDeg);
+    }
+
+    [Fact]
     public void OverrideOnlyBypassesPredictionAndStillConsumesRealFlight()
     {
         var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint>
@@ -105,6 +160,9 @@ public class VehicleAssemblyTests
             false, true, out _, out _));
         Assert.False(agency.TryLaunchOrbital("earth", launcher.Id, target, 28.5, 0, 1.8,
             true, false, out _, out _));
+        Assert.False(agency.TryLaunchOrbital("earth", launcher.Id, target, 28.5, 0, 1.8,
+            true, true, out _, out _, targetAreaRegion: 42));
+        Assert.False(body.Launchers[0].Launched);
         Assert.True(agency.TryLaunchOrbital("earth", launcher.Id, target, 28.5, 0, 1.8,
             true, true, out var flight, out var reason), reason);
         Assert.NotNull(flight);
