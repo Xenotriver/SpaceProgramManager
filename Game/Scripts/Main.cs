@@ -370,7 +370,7 @@ public partial class Main : Node2D
             if (_moonWindow is { } window)
                 GD.Print($"moon window: launch={window.LaunchUtc:O} burn={window.BurnUtc:O} arrival={window.ArrivalUtc:O} risk={window.RiskScore:F2}");
             if (_moonApproach is { } approach)
-                GD.Print($"moon approach: close={approach.CloseApproach} missKm={approach.ApproachMissKm:F1} closestKm={approach.MinimumMoonDistanceKm:F1} injectionMps={approach.InjectionDeltaVMps:F0} captureMps={approach.CaptureDeltaVMps:F0}");
+                GD.Print($"moon approach: close={approach.CloseApproach} missKm={approach.ApproachMissKm:F1} closestKm={approach.MinimumMoonDistanceKm:F1} orbitAltitudeKm={approach.CaptureOrbitAltitudeKm:F1} injectionMps={approach.InjectionDeltaVMps:F0} captureMps={approach.CaptureDeltaVMps:F0}");
         }
 
         if (HasArgument("--maintenance"))

@@ -113,7 +113,8 @@ first-orbit burn times. Mission Control connects part production, assembly,
 payload integration, counted satellite clusters, target-area choice, an optional
 measured Earth-orbit contract, orbital launch and replay to the agency. The numerical
 `TranslunarTrajectory` currently computes an Earth–Moon close approach and
-capture estimate; powered lunar capture, descent and mission execution are
+the circularization impulse at its closest sampled approach; powered lunar capture,
+descent and mission execution are
 unfinished. The older vertical test rocket remains a separate hardware path.
 
 For M6.5, regional rover routes now pass actual fine-hex elevations into the

@@ -17,6 +17,9 @@ public class TranslunarTrajectoryTests
         Assert.InRange(result.ApproachMissKm, 0, 20_000);
         Assert.InRange(result.InjectionDeltaVMps, 2_000, 6_000);
         Assert.True(result.CaptureDeltaVMps > 0);
+        Assert.True(result.CaptureOrbitAltitudeKm > 0);
+        Assert.All(result.Samples.Where(sample => sample.MoonDistanceKm < 50_000),
+            sample => Assert.True(double.IsFinite(sample.MoonRelativeSpeedMps)));
         Assert.NotEmpty(result.Samples);
     }
 

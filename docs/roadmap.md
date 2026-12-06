@@ -493,6 +493,10 @@ site, several-launch
 constellation planning, broader mission contracts/programs, development units, manager
 delegation, modular launch complexes and operational satellite communications.
 The current transfer prototype does not simulate powered capture or descent.
+Its capture number is now the three-dimensional circularization impulse at the
+closest sampled lunar approach, with minute-scale sampling inside 50,000 km;
+the displayed orbit altitude follows that approach rather than an assumed
+100 km orbit.
 The first optional orbital contract is accepted in Missions, selected in Flight
 Control, and completes only when the recorded Earth periapsis reaches 200 km.
 

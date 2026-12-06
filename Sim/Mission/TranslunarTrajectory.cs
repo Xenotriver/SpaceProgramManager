@@ -1,7 +1,8 @@
 namespace Sim.Mission;
 
 public sealed record TranslunarSample(double HoursAfterBurn, double EarthDistanceKm,
-    double MoonDistanceKm, double MoonRelativeSpeedMps);
+    double MoonDistanceKm, double MoonRelativeSpeedMps,
+    Vector3d MoonRelativePositionKm, Vector3d MoonRelativeVelocityKmPerSecond);
 
 public sealed record TranslunarResult(bool CloseApproach, double InjectionDeltaVMps,
     double ApproachMissKm, double MoonRelativeSpeedMps, double CaptureDeltaVMps,
@@ -10,13 +11,15 @@ public sealed record TranslunarResult(bool CloseApproach, double InjectionDeltaV
     public double MinimumMoonDistanceKm => Samples.Count == 0 ? double.PositiveInfinity
         : Samples.Min(sample => sample.MoonDistanceKm);
     public bool LunarImpact => MinimumMoonDistanceKm <= 1737.4;
+    public double CaptureOrbitAltitudeKm => MinimumMoonDistanceKm - 1737.4;
 }
 
 /// <summary>
 /// Numerical Earth-Moon transfer shooting against DE440 geometry. The vehicle
 /// is a point mass after a transfer impulse; Earth and Moon gravity are
-/// integrated in 3D. A capture burn is budgeted at the approach point, but
-/// powered lunar orbit insertion and descent are separate future phases.
+/// integrated in 3D. A circularization impulse is budgeted at the closest
+/// sampled approach, but powered lunar orbit insertion and descent are
+/// separate future phases.
 /// </summary>
 public static class TranslunarTrajectory
 {
@@ -112,18 +115,20 @@ public static class TranslunarTrajectory
         var miss = (end.Position - target).Length;
         var closest = samples.MinBy(sample => sample.MoonDistanceKm)!;
         var approachRadius = closest.MoonDistanceKm;
-        var approachSpeed = closest.MoonRelativeSpeedMps / 1000;
-        var vInfinitySquared = Math.Max(0,
-            approachSpeed * approachSpeed - 2 * MoonMu / approachRadius);
-        const double captureAltitudeKm = 100;
-        var captureRadius = MoonRadiusKm + captureAltitudeKm;
-        var periapsisSpeed = Math.Sqrt(vInfinitySquared + 2 * MoonMu / captureRadius);
-        var circularSpeed = Math.Sqrt(MoonMu / captureRadius);
+        var moonRadial = closest.MoonRelativePositionKm.Normalized;
+        var transverse = closest.MoonRelativeVelocityKmPerSecond
+            - moonRadial * Vector3d.Dot(closest.MoonRelativeVelocityKmPerSecond, moonRadial);
+        var circularSpeed = Math.Sqrt(MoonMu / approachRadius);
+        var circularDirection = transverse.Length > 1e-9 ? transverse.Normalized
+            : Vector3d.Cross(moonRadial, Math.Abs(moonRadial.Z) < 0.9
+                ? new Vector3d(0, 0, 1) : new Vector3d(1, 0, 0)).Normalized;
+        var captureImpulse = (closest.MoonRelativeVelocityKmPerSecond
+            - circularDirection * circularSpeed).Length * 1000;
         return new TranslunarResult(closest.MoonDistanceKm < 20_000
                                     && samples.All(sample => sample.EarthDistanceKm > EarthRadiusKm
                                         && sample.MoonDistanceKm > MoonRadiusKm),
             (velocity - tangent * parkingSpeed).Length * 1000, miss,
-            closest.MoonRelativeSpeedMps, (periapsisSpeed - circularSpeed) * 1000,
+            closest.MoonRelativeSpeedMps, captureImpulse,
             totalSeconds / 3600, samples);
     }
 
@@ -141,12 +146,17 @@ public static class TranslunarTrajectory
             state = new State(
                 state.Position + (k1.Position + k2.Position * 2 + k3.Position * 2 + k4.Position) * (step / 6),
                 state.Velocity + (k1.Velocity + k2.Velocity * 2 + k3.Velocity * 2 + k4.Velocity) * (step / 6));
+            var relativePosition = state.Position - moon[index + 1];
             if (samples is not null && (index % 10 == 0 || index == moonMid.Count - 1
                                         || state.Position.Length < EarthRadiusKm
-                                        || (state.Position - moon[index + 1]).Length < MoonRadiusKm))
+                                        || relativePosition.Length < 50_000))
+            {
+                var relativeVelocity = state.Velocity
+                    - (moon[index + 1] - moon[index]) / step;
                 samples.Add(new TranslunarSample((index + 1) * step / 3600,
-                    state.Position.Length, (state.Position - moon[index + 1]).Length,
-                    (state.Velocity - (moon[index + 1] - moon[index]) / step).Length * 1000));
+                    state.Position.Length, relativePosition.Length,
+                    relativeVelocity.Length * 1000, relativePosition, relativeVelocity));
+            }
         }
         return state;
     }

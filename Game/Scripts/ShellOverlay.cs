@@ -2420,7 +2420,7 @@ public partial class ShellOverlay : Node2D
                 false, ShellCommand.None, null));
             if (currentApproach is { } approach)
                 rows.Add(new RowSpec("Transfer estimate",
-                    $"TLI {approach.InjectionDeltaVMps:0} m/s · capture {approach.CaptureDeltaVMps:0} m/s · closest {approach.MinimumMoonDistanceKm:0} km",
+                    $"TLI {approach.InjectionDeltaVMps:0} m/s · circularize {approach.CaptureDeltaVMps:0} m/s at {approach.CaptureOrbitAltitudeKm:0} km",
                     approach.CloseApproach ? "encounter" : "miss", false,
                     ShellCommand.None, null));
         }
