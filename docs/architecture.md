@@ -60,8 +60,8 @@ Projects: `SpaceProgramManager.slnx` → `Sim`, `Sim.Tests`, `Game`.
 | `Sim/World` | `BodyManifest`, `BodyWorld`, `KnownBodies`, `RegionTile`, `HexRecord`, `TileFormat`, `BiomeRegistry` |
 | `Sim/Site` | `LocalGrid` (37-cell axial disk), `SiteScore`, `SiteFactors`, `SiteScorerConfig`, `RegionTileScoring` (sunlight, comms, terrain, resources, crater clearance, water exclusion by default) |
 | `Sim/Buildings` | `BuildingDef` (18 shared IDs including `engine_factory`, plus Earth `offshore_pad`/`barge_port`), `BuildingCatalogue`, `BuildingRegistry`, `BuildingInstance` (`ParentHex` + `LocalCenter`), `BuildingStatus`, per-body biome restrictions, `buildOnWater` and local placement validation |
-| `Sim/Campaign` | `CampaignState`, site/region and save state, technology, rovers/barges, missions, failures/repairs, and `CampaignFactories` for prepaid FIFO production and inventory |
-| `Sim/Hardware` | `EngineDesign`, `EnginePresetCatalogue`, `EngineCurve`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`, `StandardAtmosphere`, `EngineEvaluator` and `EngineTestRunner`; deterministic pressure-fed/turbopump/SRM designs, transient thrust curves and seeded test runs |
+| `Sim/Campaign` | `CampaignState`, site/region and save state, technology, rovers/barges, missions, failures/repairs, `CampaignFactories` for prepaid FIFO production/inventory and `CampaignRockets` for assembled/used engines |
+| `Sim/Hardware` | `EngineDesign`, `EnginePresetCatalogue`, `EngineBenchmarks`, `VerticalFlight`, `EngineCurve`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`, `StandardAtmosphere`, `EngineEvaluator` and `EngineTestRunner`; engine-free evaluations, benchmark comparisons and simplified one-stage flights |
 
 `EngineTestRunner` reports and samples the same outcome distribution: nominal
 probability plus anomaly and RUD from the remaining budget. Feed and nozzle
@@ -86,6 +86,11 @@ simulation advances queues after the region's operating status is resolved;
 unloaded regions do not tick. `ShellOverlay` renders the factory view supplied by
 `Main`, and `Main` routes order/cancel commands through `CampaignState` and
 `CampaignService`.
+Save v6 adds a campaign-wide rocket hangar. Assembly consumes one finished
+catalogue engine, launch requires an operational pad in a loaded region, and
+the deterministic vertical flight result is saved once. Older saves migrate
+with an empty hangar. See [`hardware-calibration.md`](hardware-calibration.md)
+for historical reference limits and the deliberately reduced flight model.
 The XLR11 research order uses a typed `engine:<presetId>` contract counter:
 `CampaignState.TryDeliverContract` removes one whole unit from engine inventory
 and updates the saved progress, never the resource stockpile. Missions also

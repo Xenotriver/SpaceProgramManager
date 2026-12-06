@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-04**. Moon, Mars and Earth are playable. M6 adds engine presets, persistent factory production and a Missions research order for two XLR11 engines; the next slice is factory tooling and gradual production efficiency. The test stand shows graded anomaly penalties and uncertainty for feed/separation warnings. Verification includes **270 C# tests, 22 pipeline tests and 46 headless Godot checks**.
+Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. The test stand shows graded anomaly penalties and uncertainty for feed/separation warnings. Verification includes **279 C# tests and 22 pipeline tests**; see the development guide for headless checks.
 
 | Area | State |
 |---|---|
@@ -22,7 +22,7 @@ Snapshot: **2026-12-04**. Moon, Mars and Earth are playable. M6 adds engine pres
 | Sim core (engine-free) | **Done** — H3, biomes, water placement, movement, routing, tiles, site scoring, per-body building catalogues, sites, campaign, save store, slot catalogue |
 | Godot runtime | **Done** — main menu, slots, body selection, system map, seam-free H3-boundary globe, region/colony inspectors, site placement, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** — new/continue/load, manual save, toasts, pause, region search, settings, per-body last slots |
-| Campaign saves | **v5 (M6 C4b)** — adds factory queues and finished inventory to the M5 state; v1–v4 migrate in memory |
+| Campaign saves | **v6 (M6)** — adds assembled rockets and flight outcomes to v5 factory state; v1–v5 migrate in memory |
 | Tech tree | **Done (M5 C1)** — science-point purchases, prerequisites, `T` screen and `--tech` automation |
 | Rover logistics | **Done (M5 C2, extended for Earth)** — garage/rover and port/barge purchases, terrain-aware cross-region routing, fleet and Move screens, `A`/`R`/`V` keys, area view; D39/D55 |
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
@@ -36,7 +36,8 @@ Snapshot: **2026-12-04**. Moon, Mars and Earth are playable. M6 adds engine pres
 | Water presentation | **Done (Earth)** — presentation-only fluid sidecar with flat water fills and river strokes; biome byte remains authoritative |
 | Hardware designer | **Done (M6 C0–C3)** — deterministic liquid/SRM test stand with an Earth-standard atmosphere, clipped live cutaway, exact `#` entry, seeded TEST runs and a transient curve editor |
 | Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 46 headless Godot checks, 20 ms p95 frame budget |
+| Rocket tests | **First M6 vertical slice** — commit one finished engine to a one-stage rocket and launch from a finished pad; not yet staging or orbital guidance |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 47 headless Godot checks (including rocket assembly), 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
 mirrored in the working plan at `~/.opencode/plan/game_development_plan.md`.
@@ -134,12 +135,16 @@ impulse for local average thrust and Isp. Designs, curves and test runs are tran
 
 Place an **Engine Factory** from the site building catalogue, then finish
 construction and give it 5 kW of regional power. Open `H` → `F` (**Factories**),
-cycle to the installation and the engine you want, then choose **Queue one engine**.
+cycle to the installation and the engine you want, choose **Install tooling**,
+then **Queue one engine**.
 Each factory holds up to eight prepaid orders. Return to the map and run the clock
 to produce them; finished units go to campaign inventory. You can see the count
 for each design by changing the selected preset. Cancel pending orders before
 demolishing a factory; cancellation requires confirmation and gives no refund.
 `H` → `P` (**Presets**) loads a catalogue design for transient testing.
+`H` → `F` → **Test rockets** assembles one finished engine into a one-stage
+vehicle; an operational landing/offshore pad can launch a vertical test and
+save its apogee. See [model limits and historical targets](docs/hardware-calibration.md).
 
 **Globe**
 
@@ -314,6 +319,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its marker |
 | `--hardware-test` | With `--hardware`, print the deterministic TEST outcome, model odds and any feed/separation penalty ranges |
 | `--hardware-preset=<id>` | Designer preset for `--hardware`: `pressure-fed`, `turbopump`, `solid` or a catalogue id such as `xlr11_rmi6000c4` |
+| `--rockets --rocket-assemble=<id>` | Assemble one finished engine into a saved test rocket; `--rocket-launch` flies the first unflown rocket from a finished pad |
 | `--factories` | Open the factory screen and print the active region's queue count and campaign inventory |
 | `--factory-queue=<id>` | Queue one catalogue unit in a completed factory in the open region; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1) |
 | `--factory-work=<hours>` | With `--factories` or `--factory-queue`, advance the campaign after startup orders |

@@ -1,10 +1,10 @@
-# Save format (v5)
+# Save format (v6)
 
 The campaign save is a directory ("slot") containing one metadata file, one
 derived summary, and one JSON shard per region that has installations. The
 implementation is `Sim/Campaign/CampaignStore.cs` and
 `Sim/Campaign/CampaignSlotStore.cs`; this document is the contract. The current
-schema is **v5**; v1 through v4 saves are read and migrated in memory, never
+schema is **v6**; v1 through v5 saves are read and migrated in memory, never
 overwritten on load.
 
 ## Layout
@@ -36,7 +36,7 @@ integer range).
 ```json
 {
   "format": "spm-campaign",
-  "version": 5,
+  "version": 6,
   "bodyKey": "moon",
   "fineResolution": 6,
   "regionResolution": 3,
@@ -104,6 +104,15 @@ integer range).
       "arrivalGameHour": 46.5,
       "cargo": { "oxygen": 20 }
     }
+  ],
+  "rockets": [
+    {
+      "id": "30feccde-8f72-49d5-907b-19f2e7c39cf5",
+      "presetId": "aerojet_wac_corporal",
+      "structureMassKg": 143,
+      "propellantMassKg": 165,
+      "diameterM": 0.3
+    }
   ]
 }
 ```
@@ -111,7 +120,7 @@ integer range).
 | Field | Meaning |
 |---|---|
 | `format` | Always `spm-campaign` |
-| `version` | Schema version; currently `5` (v1–v4 are accepted and migrated) |
+| `version` | Schema version; currently `6` (v1–v5 are accepted and migrated) |
 | `bodyKey`, `fineResolution`, `regionResolution`, `regionCount`, `generatedUtc` | **Bake fingerprint** — must equal the loaded manifest |
 | `createdUtc`, `updatedUtc` | Campaign timestamps (UTC, ISO 8601) |
 | `gameTimeHours` | Authoritative in-game clock in hours; advanced in 0.25 h steps by `CampaignState.Tick` |
@@ -127,6 +136,7 @@ integer range).
 | `engineFactories` | Non-empty factory queues by installation GUID; each entry is a FIFO array of `presetId` and positive `remainingHours` |
 | `factoryTooling` | Optional installed preset and completed-unit experience by factory GUID; absent on older v5 saves |
 | `engineInventory` | Campaign-wide count of finished units by catalogue `presetId` |
+| `rockets` | v6 assembled single-stage rockets with committed engine, masses, diameter and optional one-time flight result |
 
 Null fields are omitted (`JsonIgnoreCondition.WhenWritingNull`). Property names
 are camelCase. Hex indices are decimal strings; RNG values are numeric `ulong`s.
@@ -215,6 +225,27 @@ disagrees with installed tooling refuses loading. This is an optional additive
 v5 field; v1–v4 migrate to empty tooling without a version bump. The fingerprint,
 `slot.json` and region shards are unchanged.
 
+### M6 rocket assembly and migration to v6
+
+The `rockets` array stores up to 64 unique rocket GUIDs. Each rocket commits
+one finished engine from `engineInventory` and records its preset id, positive
+structure and propellant masses, and diameter from 0.1–10 m. Unflown rockets
+may be disassembled to return their engine exactly once. Launch requires a
+finished `landing_pad` or `offshore_pad` in the active, loaded region, runs a
+deterministic vertical flight and stores its result in `flight` (`liftedOff`,
+`apogeeKm`, `flightSeconds`, `burnSeconds`, `initialTwr`,
+`idealDeltaVMps`). Even a failed lift-off consumes the rocket; a flown rocket
+cannot launch again or return its engine. Refer to
+[`hardware-calibration.md`](hardware-calibration.md) for flight-model limits.
+
+v1–v5 files start with no rockets; they keep all existing queues, tooling,
+inventory, economy, contracts and rover state. The migration is in memory;
+no legacy file is rewritten until saved explicitly. New rockets and inventory
+are committed together in the atomic metadata write. Invalid v6 rocket ids,
+unknown presets, nonsensical masses or non-finite flight results refuse
+loading without touching the file. The region shard layout, `slot.json` and
+bake fingerprint do not change; only the campaign/region `version` moves to 6.
+
 Versions 1–4 start with empty factories and inventory. V4 keeps its clock,
 economy, contracts, events, rovers and failure records. Existing migration rules
 still apply to older saves:
@@ -234,8 +265,8 @@ changing the file and applies these defaults in memory:
   loads replay the same sequence.
 - `gameTimeHours`, `visitedRegions`, `activeRegion`, fingerprint: preserved.
 
-The next write (`SaveMeta`) stores v5. A v2 or v3 metadata file has the same
-core fields, so it is read unchanged and rewritten as v5 on the next save.
+The next write (`SaveMeta`) stores v6. A v2 or v3 metadata file has the same
+core fields, so it is read unchanged and rewritten as v6 on the next save.
 V2/V3 files without M5 blocks start with empty contracts, events and rovers. These paths
 are covered by `CampaignStoreTests.Meta_MigratesV1SaveToCurrentDefaults`,
 `Meta_MigratesV2AndV3ToCurrentDefaults` and `V4Slot_LoadsWithoutFactoryStateAndKeepsEconomyAndSiteIdentity`.
@@ -285,7 +316,7 @@ from `campaign.json` and `regions/*.json`.
 one in `campaign.json`. Otherwise the store recounts the region shards and
 rewrites it. A corrupt or missing summary never blocks opening a slot.
 
-The summary is not part of the campaign schema: `campaign.json` is v5 (v1–v4
+The summary is not part of the campaign schema: `campaign.json` is v6 (v1–v5
 saves are migrated on load), an older runtime ignores `slot.json`, and a newer
 runtime rebuilds it from the campaign. Its own `spm-slot` version stays `1`; site
 selection is an optional UI field. The M4.5 `color` overlay value is likewise
@@ -304,7 +335,7 @@ change movement costs or add state to a slot.
 ```json
 {
   "format": "spm-campaign",
-  "version": 5,
+  "version": 6,
   "region": "589971619905011711",
   "sites": [
     {
@@ -372,7 +403,7 @@ null/empty. **The local footprint is never stored**: it is rebuilt from the
 definition and `localCenter` on load. V3 and newer shards have no `buildings` or
 `centerHex` field; those only appear in legacy shards.
 
-### v1–v4 → v5 shard migration
+### v1–v5 → v6 shard migration
 
 A legacy v1 or v2 shard holds a flat `buildings` array whose records use
 `centerHex` instead of `parentHex` / `localCenter`. `LoadRegion` converts each
@@ -381,10 +412,10 @@ distinct centre hex into one site with that centre's fine hex as `parentHex` and
 v1 records also receive the M1 defaults (`paused = false`, empty `statusReason`).
 The old no-overlap rule guarantees distinct centre hexes, so no conflict
 resolution is needed. Conversion is read-only until the next save, which writes
-v5. A v3 shard already has the current site shape and simply has no `failure`
+v6. A v3 shard already has the current site shape and simply has no `failure`
 records. A v4 shard keeps the same fields, including failure records, when
-rewritten as v5. Tests cover legacy conversion, the v4 upgrade and refusal of
-unknown versions.
+rewritten as v6. V5 has the same shard shape. Tests cover legacy conversion,
+the v4 upgrade and refusal of unknown versions.
 
 ## Invariants
 
@@ -433,12 +464,13 @@ an empty file.
 | Slot has no `slot.json` | Rebuilt from `campaign.json` + region shards on the next list |
 | `slot.json` has a stale `updatedUtc` | Rebuilt; its cached counts are ignored |
 | `slot.json` is corrupt or has another format/version | Ignored and overwritten when the slot is listed |
-| Metadata invalid JSON / wrong format / version outside 1–5 | Listed as **unreadable**; opening is refused and the file is never overwritten |
+| Metadata invalid JSON / wrong format / version outside 1–6 | Listed as **unreadable**; opening is refused and the file is never overwritten |
 | Metadata version 1 | Migrated in memory with starting defaults; the file is unchanged until the next save |
-| Metadata version 2, 3 or 4 | Same core fields; missing M5 blocks start empty, factory state starts empty, and the next save writes v5 |
+| Metadata version 2, 3 or 4 | Same core fields; missing M5 blocks start empty, factory and rocket state start empty, and the next save writes v6 |
+| Metadata version 5 | Factory queues, tooling and engine inventory load unchanged; rocket hangar starts empty until the next save writes v6 |
 | Region shard version 1 or 2 | Converted to one site per legacy `centerHex` at local `(0,0)`; v1 also gets `paused = false` and empty `statusReason`; file unchanged until the next save |
 | Region shard version 3 | Read directly; site shape is unchanged, `failure` is absent, footprints rebuilt from definitions |
-| Region shard version 4 or 5 | Read directly; typed failure records restored when present |
+| Region shard version 4, 5 or 6 | Read directly; typed failure records restored when present |
 | Region shard unknown format or unsupported version | Saving is disabled when the shard is opened; the original is kept in place |
 | Fingerprint mismatch | Listed as **incompatible** with both fingerprints; opening is refused and the files are kept |
 | Opening a readable slot | Load metadata, then `slot.json` (or a recount), then shards on demand |
@@ -458,16 +490,16 @@ colonies.
 
 ## Compatibility policy
 
-- `version` is bounded: the runtime accepts `1` through `5`; older versions are
+- `version` is bounded: the runtime accepts `1` through `6`; older versions are
   migrated in memory and rewritten only on an explicit save. Unknown or future
   versions are refused, not guessed, and the file is never overwritten.
 - Any schema change requires: bump `Version`, add a migration path from every
   still-supported older version, add a `CampaignStoreTests` fixture for each
-  migration, and update this document. The v5 path keeps the legacy shard
+  migration, and update this document. The v6 path keeps the legacy shard
   conversions working, including the bake fingerprint gate.
-- A v5 save is deliberately unreadable by the v4 runtime: it refuses the future
-  version and never overwrites the file. Engine production must not be silently dropped
-  by an older build.
+- A v6 save is deliberately unreadable by the v5 runtime: it refuses the future
+  version and never overwrites the file. Assembled engines and flight history
+  must not be silently dropped by an older build.
 - Unknown **fields** are tolerated by `System.Text.Json` (ignored), which allows
   additive changes in a future version only if old runtimes can safely ignore
   them. Do not rely on that for semantic changes.

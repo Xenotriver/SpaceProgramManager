@@ -7,7 +7,7 @@
 
 ## Status snapshot
 
-Anchor: **2026-12-05**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. The next factory slice adds prepaid tooling, empty-queue changeover and per-factory production learning. D61–D62 reconcile TEST odds, edited burn summaries and the atmosphere model, and add graded benchmark penalties with uncertainty. The first production contract delivers two XLR11 engines through Missions.
+Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. Tooling adds per-factory learning; the benchmark/vehicle slice calibrates four sourced variants and introduces single-stage vertical rocket tests with save v6. D61–D62 reconcile TEST odds, edited burn summaries and the atmosphere model, and add graded benchmark penalties with uncertainty. The first production contract delivers two XLR11 engines through Missions.
 
 | Area | State | Evidence |
 |---|---|---|
@@ -28,12 +28,13 @@ Anchor: **2026-12-05**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Multi-body | **Done (M4, extended for Earth)** | Moon + Mars + Earth, `--body`, system-map travel, body-keyed saves, cross-body refusal, fresh-slot creation; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** | Real Moon/Mars/Earth colour sidecars in globe/region/colony; Earth uses Blue Marble, CI uses a synthetic fixture; `Tab` or `--overlay=biome` falls back; no manifest/save change |
 | Water presentation | **Done (Earth)** | Presentation-only `fluid.bin` sidecar, flat water fills, river strokes and water hover text; biome byte stays authoritative |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 43 headless Godot smokes with navigation/yaw, hardware/test-result and curve-preset log assertions, `--frame-budget=20` p95 gate |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 47 headless Godot smokes (including rocket assembly), `--frame-budget=20` p95 gate |
 | M5 verification | **Done (M5 C5)** | Clean build, 190/190 C# tests, 5/5 pipeline tests, 25/25 smokes PASS (worst p95 7.14 ms), `git diff --check` clean; D43. Earth verification after D48: 212/212 C#, 22/22 pipeline, 32/32 smokes (worst p95 7.14 ms) |
 | Navigation verification | **Done (D54/D55)** | 19-tile flat window measured at p95 6.67 ms, isometric at p95 6.94 ms; shared-yaw, LMB/RMB, site-entry and Move-screen smokes added to CI; 212/212 C#, 22/22 pipeline, 39/39 smokes (worst p95 7.14 ms) |
 | Hardware verification | **Done (M6 C0–C4b, plus D61–D62 audit)** | Presets and clusters, bounded TEST odds and graded warnings, curve and flow checks, production/save migration, and a two-launch factory resume smoke |
 | Hardware designer | **Done (M6 C0–C3)** | Deterministic liquid/SRM evaluator, Earth-standard test atmosphere, clipped cutaway, exact `#` entry, seeded TEST and thrust-curve editing |
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
+| Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
 ### What "done" means today
 
@@ -489,6 +490,17 @@ queue; completed units enter campaign inventory. Save v5 keeps orders, payments
 and completed counts in the metadata file and migrates older saves in memory
 without changing the bake fingerprint or `slot.json`.
 
+The next M6 slice benchmarks XLR11, WAC Corporal, A-4 and Viking against
+published sea-level thrust and (where appropriate) powered duration. A-4 and
+RD-100 no longer share generic turbopump geometry. Tiny Tim remains stylized:
+its 24-nozzle, short-impulse booster cannot be claimed as calibrated by the
+current single-nozzle SRM model. See
+[`hardware-calibration.md`](hardware-calibration.md) for target/source and
+uncertainty details. A Rockets screen assembles a finished catalogue engine,
+consumes inventory, and launches once from an operational pad; save v6 stores
+the vehicle and its deterministic, simplified *vertical* flight result.
+Guidance, staging and orbital missions remain future work.
+
 The XLR11 research order is the first production contract: Missions accepts
 two finished XLR11 engines, delivered from campaign engine inventory one at a
 time. Partial progress and the single settlement survive save/reload in v5.
@@ -511,12 +523,24 @@ D62 gives feed and separation warnings a graded anomaly penalty and a displayed
 uncertainty range. Their animation no longer adds to RUD odds. Preset model scores
 still need historical calibration.
 
-**Remaining from plan §6.2 (parked after the tooling slice):** delegated manager,
-engine families, TVC, vehicle integration and later factory systems (automation
-and QA). Repository rule: if a
+**Remaining from plan §6.2 (parked after the vertical flight slice):** delegated
+manager, engine families, TVC, full vehicle integration (staging, control and
+orbital missions) and later factory systems (automation and QA). Repository rule: if a
 higher-pass simulation becomes too slow, consult the player before reducing
 fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.
+
+### M6.5 — Earth biomes and body-aware site/movement scoring (planned)
+
+After M6, replace Earth latitude-only taiga/tundra classification with
+verified global land-cover/climate data and test representative regions on
+multiple continents. Fix sunlight scoring's polar 100%-light shortcut and
+missing day/night cycle, including lunar terrain horizon and per-body tilt;
+replace Moon-only static-Earth comms with body-aware visibility; and use
+fine-hex elevation differences plus distance for rover grades rather than
+biome elevation ranks. Retain the bake fingerprint gate and protect existing
+Earth saves before any rebake. The detailed acceptance brief lives in
+`~/.opencode/plan/game_development_plan.md` §11.
 
 ## Cross-cutting backlog
 

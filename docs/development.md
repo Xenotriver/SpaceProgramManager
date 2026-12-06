@@ -151,6 +151,10 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--factory-queue=<id>` | Prepay one order in the active region; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1). |
 | `--factory-tool=<id>` | Install/change tooling in a finished factory before queueing; changeover needs an empty queue. |
 | `--factory-work=<hours>` | With `--factories`, `--factory-tool` or `--factory-queue`, advance loaded regions after submitting startup orders. |
+| `--rockets` | Open the Rockets screen and print the persistent rocket count and last apogee. |
+| `--rocket-assemble=<presetId>` | Consume one finished engine from campaign inventory and assemble a single-stage test rocket. |
+| `--rocket-structure=<kg>`, `--rocket-propellant=<kg>`, `--rocket-diameter=<m>` | Optional assembly dimensions (defaults come from the selected preset; solids have fixed grain mass). |
+| `--rocket-launch` | Launch the first unflown rocket from an operational pad in the active region and save its result. |
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`). |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign. |
 | `--nosave` | Disable persistence for this run. |

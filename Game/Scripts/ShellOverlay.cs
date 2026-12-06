@@ -38,6 +38,9 @@ public enum ShellCommand
     QueueEngine,
     CancelEngineQueue,
     InstallEngineTooling,
+    AssembleRocket,
+    DisassembleRocket,
+    LaunchRocket,
 }
 
 /// <summary>
@@ -65,6 +68,7 @@ public partial class ShellOverlay : Node2D
         Hardware,
         EnginePresets,
         Factories,
+        Rockets,
     }
 
     private const float RowHeight = 46f;
@@ -123,6 +127,7 @@ public partial class ShellOverlay : Node2D
     private readonly HardwareDesigner _designer = new();
     private int _factoryIndex;
     private int _factoryPresetIndex;
+    private int _rocketIndex;
     private Guid? _confirmQueueCancellation;
 
     private Screen _screen = Screen.Closed;
@@ -141,7 +146,8 @@ public partial class ShellOverlay : Node2D
 
     public sealed record FactoryRow(Guid Id, string Site, string Status, bool CanQueue,
         IReadOnlyList<EngineProductionOrder> Queue, string? ToolingPresetId, int CompletedWithTooling);
-    public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories, IReadOnlyDictionary<string, long> Inventory);
+    public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories,
+        IReadOnlyDictionary<string, long> Inventory, IReadOnlyList<RocketState> Rockets, bool HasLaunchPad);
     public Func<FactoryView>? FactoryViewProvider { get; set; }
 
     /// <summary>Save root shown in settings.</summary>
@@ -457,6 +463,15 @@ public partial class ShellOverlay : Node2D
         _selected = 0;
         if (_designer.HistoricalPreset is { } preset)
             _factoryPresetIndex = EnginePresetCatalogue.All.ToList().IndexOf(preset);
+        QueueRedraw();
+    }
+
+    public void OpenRockets()
+    {
+        OpenFactories();
+        _screen = Screen.Rockets;
+        _rocketIndex = 0;
+        _selected = 0;
         QueueRedraw();
     }
 
@@ -942,7 +957,11 @@ public partial class ShellOverlay : Node2D
             case ShellCommand.ResolveEvent:
             case ShellCommand.StartRepair:
             case ShellCommand.ToggleVisualLod:
+            case ShellCommand.AssembleRocket:
+            case ShellCommand.DisassembleRocket:
+            case ShellCommand.LaunchRocket:
                 Command?.Invoke(row.Command, row.Payload);
+                QueueRedraw();
                 return;
 
             case ShellCommand.InstallEngineTooling:
@@ -999,6 +1018,18 @@ public partial class ShellOverlay : Node2D
             case "next-factory-preset":
                 _factoryPresetIndex = (_factoryPresetIndex + 1) % EnginePresetCatalogue.All.Count;
                 _confirmQueueCancellation = null;
+                QueueRedraw();
+                break;
+
+            case "next-rocket":
+                _rocketIndex = (_rocketIndex + 1) % Math.Max(1, FactoryViewProvider?.Invoke().Rockets.Count ?? 0);
+                QueueRedraw();
+                break;
+
+            case "screen:rockets":
+                _screen = Screen.Rockets;
+                _rocketIndex = 0;
+                _selected = 0;
                 QueueRedraw();
                 break;
 
@@ -1103,6 +1134,10 @@ public partial class ShellOverlay : Node2D
             case Screen.Factories:
                 _screen = Screen.Hardware;
                 _confirmQueueCancellation = null;
+                break;
+
+            case Screen.Rockets:
+                _screen = Screen.Factories;
                 break;
 
             case Screen.Pause:
@@ -1576,6 +1611,13 @@ public partial class ShellOverlay : Node2D
                 BuildFactoryRows(specs);
                 break;
 
+            case Screen.Rockets:
+                title = "TEST ROCKETS";
+                subtitle = "Single-stage vertical flights · mass and drag are simplified";
+                hint = "↑↓ select · Enter choose · Esc back";
+                BuildRocketRows(specs);
+                break;
+
             default:
                 title = string.Empty;
                 subtitle = null;
@@ -1658,10 +1700,47 @@ public partial class ShellOverlay : Node2D
             null, false, ShellCommand.None, null));
         rows.Add(new RowSpec("Campaign inventory", $"Finished {preset.Name} units",
             (view?.Inventory.GetValueOrDefault(preset.Id) ?? 0).ToString("N0"), false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Test rockets", "Assemble an engine, then launch it from an operational pad.",
+            $"{view?.Rockets.Count ?? 0}  ›", true, ShellCommand.None, "screen:rockets"));
         rows.Add(new RowSpec(queued > 0 && _confirmQueueCancellation == factory?.Id ? "Confirm cancellation" : "Cancel all orders",
             "No refund. Finished units stay in inventory.", null, queued > 0,
             ShellCommand.CancelEngineQueue, factory?.Id.ToString("D")));
         rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+    }
+
+    private void BuildRocketRows(List<RowSpec> rows)
+    {
+        var view = FactoryViewProvider?.Invoke();
+        var preset = EnginePresetCatalogue.All[_factoryPresetIndex];
+        var rocket = view is { Rockets.Count: > 0 } ? view.Rockets[_rocketIndex % view.Rockets.Count] : null;
+        var propellant = CampaignState.DefaultRocketPropellantKg(preset);
+        var structure = CampaignState.DefaultRocketStructureKg(preset);
+        var diameter = CampaignState.DefaultRocketDiameterM(preset);
+
+        rows.Add(new RowSpec($"Engine: {preset.Name}", "Choose a finished engine from campaign inventory.",
+            "Change  ›", true, ShellCommand.None, "next-factory-preset"));
+        rows.Add(new RowSpec("Assemble test rocket",
+            $"Engine + {structure:0} kg structure + {propellant:0} kg propellant · {diameter:0.##} m wide",
+            $"{view?.Inventory.GetValueOrDefault(preset.Id) ?? 0} in stock",
+            view is not null && view.Inventory.GetValueOrDefault(preset.Id) > 0 && view.Rockets.Count < CampaignState.MaxRockets,
+            ShellCommand.AssembleRocket, preset.Id));
+        rows.Add(new RowSpec(rocket is null ? "No rockets assembled" : $"Rocket: {EnginePresetCatalogue.Find(rocket.PresetId)?.Name}",
+            rocket?.Flight is { } flight
+                ? (flight.LiftedOff ? $"Flight · apogee {flight.ApogeeKm:0.##} km · TWR {flight.InitialTwr:0.##}"
+                    : $"No lift-off · TWR {flight.InitialTwr:0.##}")
+                : rocket is null ? "Build an engine in a factory first." :
+                    $"{rocket.StructureMassKg:0} kg structure · {rocket.PropellantMassKg:0} kg propellant · {rocket.DiameterM:0.##} m",
+            rocket is null ? null : $"{_rocketIndex % view!.Rockets.Count + 1}/{view.Rockets.Count}  ›",
+            view is { Rockets.Count: > 1 }, ShellCommand.None, "next-rocket"));
+        rows.Add(new RowSpec("Launch vertical test",
+            view?.HasLaunchPad == true
+                ? "Consumes this rocket; saves its apogee and flight summary."
+                : "Requires a finished landing/offshore pad in the active region.",
+            null, rocket is { Flight: null } && view?.HasLaunchPad == true,
+            ShellCommand.LaunchRocket, rocket?.Id.ToString("D")));
+        rows.Add(new RowSpec("Disassemble rocket", "Only before flight · returns one engine to inventory.",
+            null, rocket is { Flight: null }, ShellCommand.DisassembleRocket, rocket?.Id.ToString("D")));
+        rows.Add(new RowSpec("Back to factories", null, null, true, ShellCommand.None, "back"));
     }
 
     private IEnumerable<Rect2> TimeButtonRects(Rect2 panel)

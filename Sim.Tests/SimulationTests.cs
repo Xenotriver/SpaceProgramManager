@@ -520,7 +520,9 @@ public class SimulationTests
         store.SaveRegion(index, campaign.Buildings(index));
         store.SaveMeta(campaign.Meta, fingerprint);
         var json = JsonNode.Parse(File.ReadAllText(store.MetaPath))!.AsObject();
+        json["version"] = 5;
         json.Remove("factoryTooling");
+        json.Remove("rockets");
         File.WriteAllText(store.MetaPath, json.ToJsonString());
         var original = File.ReadAllText(store.MetaPath);
 
@@ -546,6 +548,59 @@ public class SimulationTests
         var unsupported = File.ReadAllText(store.MetaPath);
         Assert.Throws<InvalidDataException>(() => store.LoadMeta(fingerprint));
         Assert.Equal(unsupported, File.ReadAllText(store.MetaPath));
+    }
+
+    [Fact]
+    public void FinishedEngine_AssemblesOneRocketAndFliesOnceAcrossV6Save()
+    {
+        using var fixture = new Fixture(KnownBodies.Earth);
+        using var world = fixture.Open();
+        var index = (ulong)fixture.Region;
+        var tile = world.GetRegion(index);
+        var factory = MakeDef(EngineFactoryState.BuildingId, powerKw: 5);
+        var pad = MakeDef("landing_pad");
+        var generator = MakeDef("generator", powerKw: -5);
+        var preset = EnginePresetCatalogue.Find("aerojet_wac_corporal")!;
+        var campaign = fixture.CreateCampaign(world, factory, pad, generator);
+        Assert.True(campaign.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var id = Assert.Single(campaign.Buildings(index)).Id;
+        Assert.True(campaign.TryPlace(generator, tile, fixture.NeighborOrdinals[0], LocalGrid.Center).Success);
+        Assert.True(campaign.TryInstallEngineTooling(index, id, preset.Id, out _));
+        Assert.True(campaign.TryQueueEngine(index, id, preset.Id, out _));
+        campaign.Tick(preset.Hours);
+        Assert.Equal(1L, campaign.EngineInventory[preset.Id]);
+        Assert.False(campaign.TryAssembleRocket(preset.Id, 0, 165, 0.3, out _, out _));
+        Assert.True(campaign.TryAssembleRocket(preset.Id, 100, 165, 0.3, out var rocket, out _));
+        Assert.False(campaign.EngineInventory.ContainsKey(preset.Id));
+        Assert.False(campaign.TryAssembleRocket(preset.Id, 100, 165, 0.3, out _, out _));
+        Assert.False(campaign.TryLaunchRocket(index, rocket!.Id, out _, out _));
+        Assert.True(campaign.TryPlace(pad, tile, fixture.NeighborOrdinals[1], LocalGrid.Center).Success);
+
+        var store = new CampaignStore(Path.Combine(fixture.Root, "rocket-slot"));
+        var fingerprint = BakeFingerprint.From(world.Manifest);
+        store.SaveRegion(index, campaign.Buildings(index));
+        store.SaveMeta(campaign.Meta, fingerprint);
+        var reloaded = fixture.CreateCampaign(world, factory, pad, generator);
+        reloaded.RestoreMeta(store.LoadMeta(fingerprint));
+        Assert.Equal(3, reloaded.InstallRegion(store.LoadRegion(index), tile).Loaded);
+        Assert.Equal(rocket, Assert.Single(reloaded.Rockets));
+        Assert.True(reloaded.TryLaunchRocket(index, rocket.Id, out var flight, out _));
+        Assert.True(flight!.LiftedOff);
+        Assert.True(flight.ApogeeKm > 0);
+        Assert.False(reloaded.TryLaunchRocket(index, rocket.Id, out _, out _));
+        Assert.False(reloaded.TryDisassembleRocket(rocket.Id, out _));
+        store.SaveMeta(reloaded.Meta, fingerprint);
+        reloaded.RestoreMeta(store.LoadMeta(fingerprint));
+        var launched = Assert.Single(reloaded.Rockets);
+        Assert.Equal(flight, launched.Flight);
+        Assert.False(reloaded.EngineInventory.ContainsKey(preset.Id));
+
+        var tampered = JsonNode.Parse(File.ReadAllText(store.MetaPath))!.AsObject();
+        tampered["rockets"]![0]!["presetId"] = "missing-preset";
+        File.WriteAllText(store.MetaPath, tampered.ToJsonString());
+        var original = File.ReadAllText(store.MetaPath);
+        Assert.Throws<InvalidDataException>(() => store.LoadMeta(fingerprint));
+        Assert.Equal(original, File.ReadAllText(store.MetaPath));
     }
 
     private static BuildingDef MakeDef(
@@ -574,10 +629,11 @@ public class SimulationTests
     {
         private const int FineResolution = 6;
         private const int RegionResolution = 3;
-        private const string BodyKey = "sim-test";
+        private readonly string _bodyKey;
 
-        public Fixture()
+        public Fixture(string bodyKey = "sim-test")
         {
+            _bodyKey = bodyKey;
             Region = HexGrid.FromLatLon(0.41590091884368713, 0.23004777276206262, RegionResolution);
             Cells = HexGrid.FineHexesInRegion(Region, FineResolution);
 
@@ -598,7 +654,7 @@ public class SimulationTests
             Registry = new BuildingRegistry(Array.Empty<BuildingDef>());
 
             Root = Path.Combine(Path.GetTempPath(), "spm-sim-tests", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(Path.Combine(Root, BodyKey));
+            Directory.CreateDirectory(Path.Combine(Root, _bodyKey));
             Save();
         }
 
@@ -614,7 +670,7 @@ public class SimulationTests
 
         public string Root { get; }
 
-        public BodyWorld Open() => BodyWorld.Open(BodyKey, Root);
+        public BodyWorld Open() => BodyWorld.Open(_bodyKey, Root);
 
         public CampaignState CreateCampaign(BodyWorld world, params BuildingDef[] defs)
         {
@@ -643,7 +699,7 @@ public class SimulationTests
             var craters = new CraterKind[Cells.Count];
             var length = TileFormat.HeaderBytes + Cells.Count * TileFormat.RecordBytes;
 
-            using (var stream = File.Create(Path.Combine(Root, BodyKey, "fine.bin")))
+            using (var stream = File.Create(Path.Combine(Root, _bodyKey, "fine.bin")))
             {
                 var header = new byte[TileFormat.HeaderBytes];
                 Encoding.ASCII.GetBytes(TileFormat.Magic, header);
@@ -668,7 +724,7 @@ public class SimulationTests
                 format = "spm-region-tiles",
                 version = TileFormat.Version,
                 generatedUtc = "2026-01-01T00:00:00+00:00",
-                body = new { key = BodyKey, displayName = "Sim Test Body", radiusKm = 1737.4 },
+                body = new { key = _bodyKey, displayName = "Sim Test Body", radiusKm = 1737.4 },
                 fineResolution = FineResolution,
                 regionResolution = RegionResolution,
                 recordBytes = TileFormat.RecordBytes,
@@ -692,7 +748,7 @@ public class SimulationTests
                 },
             });
 
-            File.WriteAllText(Path.Combine(Root, BodyKey, "manifest.json"), manifest);
+            File.WriteAllText(Path.Combine(Root, _bodyKey, "manifest.json"), manifest);
         }
     }
 }

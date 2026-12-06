@@ -31,13 +31,34 @@ public static class EnginePresetCatalogue
             ChamberLengthMm = 350,
             ChamberPressureBar = 20.6,
             InjectorPressureDropBar = 4.5,
+            TestPropellantMassKg = 165,
         }, 65_000, 6, 8),
         new EnginePreset("tiny_tim_booster", "Tiny Tim", EngineDesign.SolidDefault,
             85_000, 8, 10, Stylized: true),
-        new EnginePreset("v2_a4_model39", "A-4 Model 39", EngineDesign.TurbopumpDefault,
-            280_000, 25, 24, Stylized: true),
-        new EnginePreset("glushko_rd100", "RD-100", EngineDesign.TurbopumpDefault,
-            310_000, 30, 28, Stylized: true),
+        new EnginePreset("v2_a4_model39", "A-4 Model 39", EngineDesign.TurbopumpDefault with
+        {
+            PropellantId = "lox-ethanol75",
+            ChamberDiameterMm = 940,
+            ChamberLengthMm = 1150,
+            ThroatDiameterMm = 402,
+            ExitDiameterMm = 740,
+            NozzleLengthMm = 630,
+            ChamberPressureBar = 15.2,
+            InjectorPressureDropBar = 3.8,
+            TestPropellantMassKg = 9000,
+        }, 280_000, 25, 24),
+        new EnginePreset("glushko_rd100", "RD-100", EngineDesign.TurbopumpDefault with
+        {
+            PropellantId = "lox-ethanol75",
+            ChamberDiameterMm = 940,
+            ChamberLengthMm = 1150,
+            ThroatDiameterMm = 402,
+            ExitDiameterMm = 740,
+            NozzleLengthMm = 630,
+            ChamberPressureBar = 15.9,
+            InjectorPressureDropBar = 4,
+            TestPropellantMassKg = 9000,
+        }, 310_000, 30, 28, Stylized: true),
         new EnginePreset("xlr10_rm2_viking", "XLR10-RM-2 Viking", EngineDesign.TurbopumpDefault with
         {
             PropellantId = "lox-ethanol",
@@ -48,6 +69,7 @@ public static class EnginePresetCatalogue
             ChamberLengthMm = 750,
             ChamberPressureBar = 20.5,
             InjectorPressureDropBar = 4.5,
+            TestPropellantMassKg = 4600,
         }, 220_000, 20, 20),
         new EnginePreset("ks50_liliput", "KS-50 Liliput", new EngineDesign
         {

@@ -354,6 +354,7 @@ public class CampaignStoreTests : IDisposable
         store.SaveRegion(123, region.Buildings);
         Assert.Contains("\"engineFactories\": {}", File.ReadAllText(store.MetaPath));
         Assert.Contains("\"engineInventory\": {}", File.ReadAllText(store.MetaPath));
+        Assert.Contains("\"rockets\": []", File.ReadAllText(store.MetaPath));
         Assert.Equal(originalMetadata, File.ReadAllText(store.MetaPath + ".bak"));
         Assert.Equal(originalShard, File.ReadAllText(store.RegionPath(123) + ".bak"));
     }
@@ -365,6 +366,19 @@ public class CampaignStoreTests : IDisposable
         store.SaveMeta(new CampaignMeta(), Fingerprint);
         var json = File.ReadAllText(store.MetaPath)
             .Replace("\"engineInventory\": {}", "\"engineInventory\": { \"unknown\": 1 }", StringComparison.Ordinal);
+        File.WriteAllText(store.MetaPath, json);
+
+        Assert.Throws<InvalidDataException>(() => store.LoadMeta(Fingerprint));
+        Assert.Equal(json, File.ReadAllText(store.MetaPath));
+    }
+
+    [Fact]
+    public void V6Meta_MissingRocketHangarIsRejectedWithoutRewriting()
+    {
+        var store = new CampaignStore(_root);
+        store.SaveMeta(new CampaignMeta(), Fingerprint);
+        var json = File.ReadAllText(store.MetaPath)
+            .Replace("  \"rockets\": []", "  \"missingHangar\": []", StringComparison.Ordinal);
         File.WriteAllText(store.MetaPath, json);
 
         Assert.Throws<InvalidDataException>(() => store.LoadMeta(Fingerprint));

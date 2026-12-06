@@ -23,8 +23,8 @@ public sealed class CampaignStore
     /// <summary>Format id written into every save file.</summary>
     public const string FormatId = "spm-campaign";
 
-    /// <summary>Current save schema version (v5 adds engine production).</summary>
-    public const int Version = 5;
+    /// <summary>Current save schema version (v6 adds assembled rockets and flight outcomes).</summary>
+    public const int Version = 6;
 
     /// <summary>Oldest schema that can be read and migrated in place.</summary>
     public const int OldestSupportedVersion = 1;
@@ -138,6 +138,7 @@ public sealed class CampaignStore
                 }),
             EngineInventory = meta.EngineInventory.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            Rockets = meta.Rockets.OrderBy(rocket => rocket.Id).ToList(),
         };
 
         WriteAtomic(MetaPath, JsonSerializer.Serialize(dto, JsonOptions));
@@ -230,7 +231,40 @@ public sealed class CampaignStore
         ApplyM5Blocks(dto, meta);
         if (dto.Version >= 5)
             ApplyEngineProduction(dto, meta, path);
+        if (dto.Version >= 6)
+            ApplyRockets(dto, meta, path);
         return meta;
+    }
+
+    private static void ApplyRockets(CampaignDto dto, CampaignMeta meta, string path)
+    {
+        if (dto.Rockets is null)
+            throw new InvalidDataException($"{path}: v6 rocket hangar is missing.");
+        if (dto.Rockets is { Count: > CampaignState.MaxRockets })
+            throw new InvalidDataException($"{path}: rocket hangar exceeds capacity.");
+        var seen = new HashSet<Guid>();
+        foreach (var rocket in dto.Rockets ?? new())
+        {
+            if (rocket is null || rocket.Id == Guid.Empty || !seen.Add(rocket.Id)
+                || EnginePresetCatalogue.Find(rocket.PresetId)?.Id != rocket.PresetId
+                || !double.IsFinite(rocket.StructureMassKg) || rocket.StructureMassKg < 1
+                || !double.IsFinite(rocket.PropellantMassKg) || rocket.PropellantMassKg < 1
+                || rocket.PropellantMassKg > 100_000
+                || !double.IsFinite(rocket.DiameterM) || rocket.DiameterM is < 0.1 or > 10
+                || EnginePresetCatalogue.Find(rocket.PresetId) is { } preset
+                    && preset.Design.Architecture == EngineArchitecture.SolidMotor
+                    && Math.Abs(rocket.PropellantMassKg - EngineEvaluator.Evaluate(preset.Design).PropellantMassKg) > 0.01
+                || rocket.Flight is { } flight
+                    && (!double.IsFinite(flight.ApogeeKm) || flight.ApogeeKm < 0
+                        || flight.LiftedOff && flight.ApogeeKm <= 0
+                        || !double.IsFinite(flight.FlightSeconds) || flight.FlightSeconds <= 0
+                        || !double.IsFinite(flight.BurnSeconds) || flight.BurnSeconds <= 0
+                        || flight.BurnSeconds > flight.FlightSeconds
+                        || !double.IsFinite(flight.InitialTwr) || flight.InitialTwr < 0
+                        || !double.IsFinite(flight.IdealDeltaVMps) || flight.IdealDeltaVMps < 0))
+                throw new InvalidDataException($"{path}: invalid or unsupported rocket.");
+            meta.Rockets.Add(rocket);
+        }
     }
 
     private static void ApplyEngineProduction(CampaignDto dto, CampaignMeta meta, string path)
@@ -1087,6 +1121,7 @@ public sealed class CampaignStore
         public Dictionary<Guid, List<EngineProductionOrder>>? EngineFactories { get; set; }
         public Dictionary<Guid, FactoryToolingDto>? FactoryTooling { get; set; }
         public Dictionary<string, long>? EngineInventory { get; set; }
+        public List<RocketState>? Rockets { get; set; }
     }
 
     private sealed class FactoryToolingDto

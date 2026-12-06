@@ -357,6 +357,8 @@ public partial class Main : Node2D
 
         if (!skipCli && (HasArgument("--factories") || HasArgument("--factory-tool") || HasArgument("--factory-queue")))
             ApplyFactoryAutomation();
+        if (!skipCli && (HasArgument("--rockets") || HasArgument("--rocket-assemble") || HasArgument("--rocket-launch")))
+            ApplyRocketAutomation();
 
         var shotPath = FindShotPath();
         if (shotPath is not null)
@@ -559,7 +561,46 @@ public partial class Main : Node2D
                     _campaign.Factory(building.Id)?.CompletedWithTooling ?? 0))
                 .ToArray()
             : Array.Empty<ShellOverlay.FactoryRow>();
-        return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory);
+        var hasPad = _campaign.Meta.ActiveRegionIndex is { } active
+            && _campaign.Buildings(active).Any(building => building.DefId is "landing_pad" or "offshore_pad"
+                && building.Status == BuildingStatus.Operational);
+        return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory, _campaign.Rockets, hasPad);
+    }
+
+    private void ApplyRocketAutomation()
+    {
+        foreach (var presetId in ArgumentValues("--rocket-assemble"))
+        {
+            var preset = EnginePresetCatalogue.Find(presetId);
+            if (preset is null)
+            {
+                GD.PushWarning($"Unknown engine preset: {presetId}");
+                continue;
+            }
+            if (_campaign.TryAssembleRocket(preset.Id,
+                DoubleArgument("--rocket-structure", CampaignState.DefaultRocketStructureKg(preset)),
+                DoubleArgument("--rocket-propellant", CampaignState.DefaultRocketPropellantKg(preset)),
+                DoubleArgument("--rocket-diameter", CampaignState.DefaultRocketDiameterM(preset)),
+                out _, out var message))
+                _campaignService.SaveSimulation();
+            else
+                GD.PushWarning(message);
+        }
+
+        if (HasArgument("--rocket-launch"))
+        {
+            var rocket = _campaign.Rockets.FirstOrDefault(item => item.Flight is null);
+            if (rocket is null || _campaign.Meta.ActiveRegionIndex is not { } region)
+                GD.PushWarning("An unflown rocket and active region are required.");
+            else if (!_campaign.TryLaunchRocket(region, rocket.Id, out _, out var message))
+                GD.PushWarning(message);
+            else
+                _campaignService.SaveSimulation();
+        }
+        _shell.OpenRockets();
+        var launched = _campaign.Rockets.LastOrDefault(item => item.Flight is not null)?.Flight;
+        GD.Print($"rockets: total={_campaign.Rockets.Count} ready={_campaign.Rockets.Count(item => item.Flight is null)} " +
+                 $"last-apogee-km={(launched is null ? "none" : launched.ApogeeKm.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))}");
     }
 
     private void ApplyFactoryAutomation()
@@ -818,6 +859,38 @@ public partial class Main : Node2D
     {
         switch (command)
         {
+            case ShellCommand.AssembleRocket:
+            {
+                var preset = EnginePresetCatalogue.Find(payload);
+                if (preset is null)
+                    return;
+                var assembled = _campaign.TryAssembleRocket(preset.Id,
+                    CampaignState.DefaultRocketStructureKg(preset),
+                    CampaignState.DefaultRocketPropellantKg(preset),
+                    CampaignState.DefaultRocketDiameterM(preset), out _, out var message);
+                if (assembled)
+                    _campaignService.SaveSimulation();
+                _shell.PushToast(message, error: !assembled);
+                return;
+            }
+            case ShellCommand.DisassembleRocket:
+                if (Guid.TryParse(payload, out var disassembledId))
+                {
+                    var disassembled = _campaign.TryDisassembleRocket(disassembledId, out var message);
+                    if (disassembled)
+                        _campaignService.SaveSimulation();
+                    _shell.PushToast(message, error: !disassembled);
+                }
+                return;
+            case ShellCommand.LaunchRocket:
+                if (_campaign.Meta.ActiveRegionIndex is { } rocketRegion && Guid.TryParse(payload, out var rocketId))
+                {
+                    var launched = _campaign.TryLaunchRocket(rocketRegion, rocketId, out _, out var message);
+                    if (launched)
+                        _campaignService.SaveSimulation();
+                    _shell.PushToast(message, error: !launched);
+                }
+                return;
             case ShellCommand.InstallEngineTooling:
             {
                 var toolingParts = payload?.Split('|');
