@@ -142,6 +142,14 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--tech` | Open the tech tree after startup. |
 | `--missions` | Open the contracts and events screen after startup. |
 | `--maintenance` | Open the failures and repairs screen after startup. |
+
+Power is regional, not campaign-wide. A damaged solar array supplies no power
+until repaired, including after a save/reload; a factory with a queued order
+then reports a power deficit. In the region HUD an unavailable power producer
+is highlighted ahead of its consumers' deficit. Press `X` to open Maintenance,
+start the array's repair, and advance game time until it completes. Check the
+building's status and failure reason before treating a post-load power deficit
+as a save failure.
 | `--fleet` | Open the rover fleet/garage screen after startup. |
 | `--hardware` | Open the transient hardware designer after startup and print its deterministic result line. |
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its stable marker. |

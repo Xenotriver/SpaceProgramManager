@@ -459,6 +459,10 @@ public class SimulationTests
         var tile = world.GetRegion(index);
         var factory = MakeDef(EngineFactoryState.BuildingId);
         var campaign = fixture.CreateCampaign(world, factory);
+        // A wall-clock-derived RNG seed can randomly damage the factory before
+        // its first order finishes; this test covers tooling, not hazards.
+        campaign.Random.State = 1;
+        campaign.Meta.RngState = 1;
         var first = EnginePresetCatalogue.All[0];
         var second = EnginePresetCatalogue.All[1];
         Assert.True(campaign.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);

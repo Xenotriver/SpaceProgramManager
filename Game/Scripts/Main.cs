@@ -3148,9 +3148,17 @@ public partial class Main : Node2D
         var economy = _campaign.GetEconomy(index);
         line += $" · power {economy.SupplyKw:F0}/{economy.DemandKw:F0} kW · {economy.IdleCount} idle";
 
-        var reason = _campaign.Buildings(index)
-            .Select(building => building.StatusReason)
-            .FirstOrDefault(text => !string.IsNullOrEmpty(text));
+        // A consumer's power deficit can be a symptom of a failed generator.
+        // Prefer the actionable failure over the first installation's reason.
+        var failedGenerator = _campaign.Buildings(index)
+            .FirstOrDefault(building => building.Status is BuildingStatus.Damaged or BuildingStatus.Destroyed
+                && _registry.TryGet(building.DefId, out var def)
+                && def is not null && def.PowerKw < 0);
+        var reason = failedGenerator is not null
+            ? $"{(_registry.TryGet(failedGenerator.DefId, out var generator) ? generator?.DisplayName : failedGenerator.DefId)} {failedGenerator.Status.ToString().ToLowerInvariant()} · X to repair"
+            : _campaign.Buildings(index)
+                .Select(building => building.StatusReason)
+                .FirstOrDefault(text => !string.IsNullOrEmpty(text));
 
         if (!string.IsNullOrEmpty(reason))
         {

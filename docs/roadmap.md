@@ -36,6 +36,10 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+Power diagnostics: a saved damaged solar array remains offline after reload;
+the region HUD now points to the failed producer and the `X` repair screen
+before showing a dependent factory's power deficit. No save migration is needed.
+
 ### What "done" means today
 
 The player can: start or continue a named campaign from the main menu, keep
