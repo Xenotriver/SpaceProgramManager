@@ -33,6 +33,13 @@ public sealed partial class AgencyCampaign
             reason = "The target orbit belongs to another body.";
             return false;
         }
+        if (contractId is not null && !Contracts.Any(contract => contract.Id == contractId
+            && contract.DefId == ContractCatalogue.EarthOrbitContractId
+            && contract.Status == ContractStatus.Active))
+        {
+            reason = "Select an active orbital flight contract or fly independently.";
+            return false;
+        }
         var targetNodeDeg = 0.0;
         if (targetAreaRegion is { } area)
         {

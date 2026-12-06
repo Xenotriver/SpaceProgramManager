@@ -189,27 +189,29 @@ jobs:
           grep -q 'hardware curve: preset=taper' "$RUNNER_TEMP/spm-ci-moon-hardware-curve.log"
 
           # M6 C4b: load a clustered preset and resume a paid factory order across launches.
+          # Founding inventory is physically on Earth in v7, so this persistent
+          # production smoke runs there and checks the local v6 body shard.
           run_smoke moon moon-hardware-preset --hardware --hardware-preset=xlr11_rmi6000c4 --hardware-test
           grep -q 'hardware preset: id=xlr11_rmi6000c4 chambers=4 stylized=false' "$RUNNER_TEMP/spm-ci-moon-hardware-preset.log"
           grep -q 'hardware test flag: code=FEED_LIMIT .* rud=0.0pp range=' "$RUNNER_TEMP/spm-ci-moon-hardware-preset.log"
           factory_slot="$RUNNER_TEMP/spm-ci-factory-slot"
-          "$GODOT_BIN" --headless --path Game -- --body=moon "--save=$factory_slot" --fresh \
-            --view=site --region=592035265791393791 --hex=0 \
+          "$GODOT_BIN" --headless --path Game -- --body=earth "--save=$factory_slot" --fresh \
+            --view=site --region=590500691156402175 --hex=61 \
             --place=0,0,engine_factory --place=1,0,solar_array_small --advance=24 \
             --factory-tool=xlr11_rmi6000c4 --factory-queue=xlr11_rmi6000c4 --factory-work=6 --frame-budget=20 --frames=30 2>&1 \
             | tee "$RUNNER_TEMP/spm-ci-factory-queued.log"
           grep -q 'engine factories: count=1 queued=1 inventory=none' "$RUNNER_TEMP/spm-ci-factory-queued.log"
-          "$GODOT_BIN" --headless --path Game -- --body=moon "--save=$factory_slot" \
-            --view=site --region=592035265791393791 --hex=0 \
+          "$GODOT_BIN" --headless --path Game -- --body=earth "--save=$factory_slot" \
+            --view=site --region=590500691156402175 --hex=61 \
             --factories --factory-work=6 --frame-budget=20 --frames=30 2>&1 \
             | tee "$RUNNER_TEMP/spm-ci-factory-reloaded.log"
           grep -q 'engine factories: count=1 queued=0 inventory=xlr11_rmi6000c4:1' "$RUNNER_TEMP/spm-ci-factory-reloaded.log"
-          "$GODOT_BIN" --headless --path Game -- --body=moon "--save=$factory_slot" \
-            --view=site --region=592035265791393791 --hex=0 \
+          "$GODOT_BIN" --headless --path Game -- --body=earth "--save=$factory_slot" \
+            --view=site --region=590500691156402175 --hex=61 \
             --rockets --rocket-assemble=xlr11_rmi6000c4 --frame-budget=20 --frames=30 2>&1 \
             | tee "$RUNNER_TEMP/spm-ci-rocket-assembled.log"
           grep -q 'rockets: total=1 ready=1 last-apogee-km=none' "$RUNNER_TEMP/spm-ci-rocket-assembled.log"
-          python -c "import json; d=json.load(open('$factory_slot/campaign.json')); assert d['version']==6 and len(d['rockets'])==1 and not d['engineInventory']"
+          python -c "import json,pathlib; root=pathlib.Path('$factory_slot'); agency=json.loads((root/'campaign.json').read_text()); shard=root/'bodies'/agency['state']['generationId'].replace('-','')/'earth'/'campaign.json'; body=json.loads(shard.read_text()); assert agency['version']==7 and body['version']==6 and len(body['rockets'])==1 and not body['engineInventory']"
 
           # Earth water, fluid overlay and barge/port coverage.
           run_smoke earth earth-globe-color --view=globe --overlay=color

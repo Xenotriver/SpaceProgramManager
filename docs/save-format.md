@@ -20,6 +20,9 @@ overwritten or migrated in place. The v7 store checks every baked body's
 fingerprint and the agency generation ID before replacing an existing root.
 The detailed v6 contract below still governs each body shard; it does not
 describe the v7 root's JSON shape.
+The optional Earth-orbit contract uses the existing shared contract progress
+map with counter `orbit:earth:200`; its definition and payout remain static
+catalogue data, so it adds no save field.
 
 ## v7 root layout
 

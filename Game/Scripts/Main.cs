@@ -689,7 +689,14 @@ public partial class Main : Node2D
             body?.PayloadInventory ?? new Dictionary<string, long>(),
             (IReadOnlyList<LauncherAsset>?)body?.Launchers ?? Array.Empty<LauncherAsset>(),
             _agency?.Flights.LastOrDefault(flight => flight.BodyKey == _world.BodyKey),
-            _moonWindow, _moonApproach, _moonParking);
+            _moonWindow, _moonApproach, _moonParking,
+            _world.BodyKey == KnownBodies.Earth
+                ? _agency?.Contracts.Where(contract => contract.Status == ContractStatus.Active
+                    && contract.DefId == ContractCatalogue.EarthOrbitContractId)
+                    .Select(contract => new ShellOverlay.MissionContractOption(contract.Id,
+                        ContractCatalogue.EarthOrbitalPathfinder.DisplayName)).ToArray()
+                    ?? Array.Empty<ShellOverlay.MissionContractOption>()
+                : Array.Empty<ShellOverlay.MissionContractOption>());
     }
 
     private void ApplyRocketAutomation()
@@ -1336,7 +1343,7 @@ public partial class Main : Node2D
             case ShellCommand.LaunchOrbitalMission:
             {
                 var parts = payload?.Split('|');
-                if (parts is not { Length: 6 } || !Guid.TryParse(parts[0], out var launcherId)
+                if (parts is not { Length: 7 } || !Guid.TryParse(parts[0], out var launcherId)
                     || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var periapsis)
                     || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var apoapsis)
                     || !double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var inclination)
@@ -1347,6 +1354,7 @@ public partial class Main : Node2D
                     if (!ulong.TryParse(parts[5], out var region)) return;
                     targetArea = region;
                 }
+                var contractId = parts[6] == "none" ? null : parts[6];
                 var launcher = _agency.Body(_world.BodyKey).Launchers.FirstOrDefault(item => item.Id == launcherId);
                 if (launcher is null) return;
                 var tank = MissionParts.Tank(launcher.Stages[0].TankPartId);
@@ -1357,10 +1365,17 @@ public partial class Main : Node2D
                 var launched = _agency.TryLaunchOrbital(_world.BodyKey, launcherId, target,
                     view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, diameter,
                     view.HasPad, overridePrediction, out var flight, out var reason,
-                    targetAreaRegion: targetArea);
+                    contractId: contractId, targetAreaRegion: targetArea);
                 if (launched && flight is not null)
                 {
                     _campaign.Tick(_agency.GameTimeHours - startHour);
+                    if (contractId is not null)
+                    {
+                        var credited = _campaign.TryRecordOrbitalFlight(contractId,
+                            _world.BodyKey, flight.Result.FinalPeriapsisKm,
+                            flight.Result.OrbitAchieved);
+                        if (credited.Success) _shell.PushToast(credited.Message);
+                    }
                     _clock.Reset(_campaign.Meta.GameTimeHours);
                     _campaignService.SaveSimulation();
                     QueueRedraw();

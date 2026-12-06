@@ -157,6 +157,7 @@ public partial class ShellOverlay : Node2D
     private int _missionEngineCount = 1;
     private int _missionTankCount = 1;
     private int _missionOrbitProfile;
+    private int _missionContractIndex;
     private readonly Dictionary<string, OrbitTarget> _missionOrbitOverrides = new(StringComparer.Ordinal);
     private string _missionOrbitEditBody = string.Empty;
     private string _missionOrbitEditField = string.Empty;
@@ -190,6 +191,7 @@ public partial class ShellOverlay : Node2D
     public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories,
         IReadOnlyDictionary<string, long> Inventory, IReadOnlyList<RocketState> Rockets, bool HasLaunchPad);
     public sealed record TestResourceRow(string Id, double Amount);
+    public sealed record MissionContractOption(string Id, string Name);
     public sealed record MissionControlView(string BodyKey, double LaunchLatitudeDeg,
         double LaunchLongitudeDeg, ulong? LaunchRegion, bool HasFactory, bool HasPad,
         IReadOnlyDictionary<string, long> Engines,
@@ -197,7 +199,8 @@ public partial class ShellOverlay : Node2D
         IReadOnlyDictionary<string, long> Payloads,
         IReadOnlyList<LauncherAsset> Launchers,
         MissionFlightRecord? LastFlight, LunarWindow? Window,
-        TranslunarResult? MoonApproach, OrbitTarget? WindowParking);
+        TranslunarResult? MoonApproach, OrbitTarget? WindowParking,
+        IReadOnlyList<MissionContractOption> Contracts);
     public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
     public Func<FactoryView>? FactoryViewProvider { get; set; }
     public Func<MissionControlView>? MissionControlProvider { get; set; }
@@ -1306,6 +1309,12 @@ public partial class ShellOverlay : Node2D
                 QueueRedraw();
                 break;
 
+            case "mission:contract":
+                _missionContractIndex = (_missionContractIndex + 1) %
+                    ((MissionControlProvider?.Invoke().Contracts.Count ?? 0) + 1);
+                QueueRedraw();
+                break;
+
             case "mission:orbit":
                 _screen = Screen.MissionOrbit;
                 _selected = 0;
@@ -2367,6 +2376,11 @@ public partial class ShellOverlay : Node2D
         rows.Add(new RowSpec("Target orbit", target is null ? "Select a body" :
             $"{target.PeriapsisKm:0} × {target.ApoapsisKm:0} km · {target.InclinationDeg:0.#}°",
             "Edit  ›", true, ShellCommand.None, "mission:orbit"));
+        var contract = view is { Contracts.Count: > 0 } && _missionContractIndex > 0
+            ? view.Contracts[(_missionContractIndex - 1) % view.Contracts.Count] : null;
+        rows.Add(new RowSpec("Flight contract", contract?.Name ?? "Independent mission",
+            view is { Contracts.Count: > 0 } ? "Change  ›" : null,
+            view is { Contracts.Count: > 0 }, ShellCommand.None, "mission:contract"));
         if (view?.BodyKey == KnownBodies.Earth)
             rows.Add(new RowSpec("Satellite target area",
                 _missionTargetAreaBodyKey == view.BodyKey && _missionTargetAreaRegion is { } area
@@ -2390,7 +2404,7 @@ public partial class ShellOverlay : Node2D
             null, launcher is { Launched: false, PayloadPartId: not null }
                   && view?.HasPad == true && (budget?.Feasible == true || _missionOverride),
             ShellCommand.LaunchOrbitalMission,
-            $"{launcher?.Id:D}|{target?.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionOverride}|{(_missionTargetAreaBodyKey == view?.BodyKey ? _missionTargetAreaRegion?.ToString() : null) ?? "none"}"));
+            $"{launcher?.Id:D}|{target?.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionOverride}|{(_missionTargetAreaBodyKey == view?.BodyKey ? _missionTargetAreaRegion?.ToString() : null) ?? "none"}|{contract?.Id ?? "none"}"));
         if (view?.BodyKey == KnownBodies.Earth)
         {
             var currentWindow = target == view.WindowParking ? view.Window : null;
@@ -2410,9 +2424,6 @@ public partial class ShellOverlay : Node2D
                     approach.CloseApproach ? "encounter" : "miss", false,
                     ShellCommand.None, null));
         }
-        rows.Add(new RowSpec("Last flight", view?.LastFlight is { } flight
-            ? $"{(flight.Result.OrbitAchieved ? "Orbit achieved" : "Target missed")} · apogee {flight.Result.FinalApoapsisKm:0} km"
-            : "No orbital flight yet", null, false, ShellCommand.None, null));
         rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
     }
 

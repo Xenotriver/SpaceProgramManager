@@ -63,6 +63,8 @@ public sealed record ContractActionResult(
 public static class ContractCatalogue
 {
     public const string EngineCounterPrefix = "engine:";
+    public const string EarthOrbitCounter = "orbit:earth:200";
+    public const string EarthOrbitContractId = "earth_orbital_pathfinder";
     public const string Xlr11OrderId = "xlr11_research_order";
     public const string Xlr11PresetId = "xlr11_rmi6000c4";
     public const string OxygenResupplyId = "oxygen_resupply";
@@ -123,9 +125,23 @@ public static class ContractCatalogue
         CompletionBonus = 0.10,
     };
 
+    public static ContractDefinition EarthOrbitalPathfinder { get; } = new()
+    {
+        Id = EarthOrbitContractId,
+        DisplayName = "Earth Orbital Pathfinder",
+        Client = "Orbital Research Office",
+        Description = "Place an uncrewed payload in a stable Earth orbit above 200 km.",
+        Targets = Targets((EarthOrbitCounter, 1)),
+        DurationHours = 24 * 90,
+        CreditsReward = 3_000_000,
+        ScienceReward = 35,
+        CompletionBonus = 0.1,
+    };
+
     public static IReadOnlyList<ContractDefinition> All { get; } = new[]
     {
         Xlr11Order,
+        EarthOrbitalPathfinder,
         OxygenResupply,
         RefinedMetalsOrder,
         IceDelivery,
