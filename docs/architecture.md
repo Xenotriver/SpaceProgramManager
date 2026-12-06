@@ -107,6 +107,12 @@ vehicles. It does not generate windows or execute flights. The current runtime
 still has one body per slot and the vertical rocket test remains its only
 flight. See [`m6-m65-plan.md`](m6-m65-plan.md) for the completion contract.
 
+Subsequent `Sim/Mission` work adds stage and payload catalogues, 3D guided
+point-mass ascent, persistent orbital assets and an embedded DE440 lunar
+position series. `MoonWindowFinder` searches launch and first-orbit burn times
+against that series. These modules are currently independent of the Godot
+campaign service; the older vertical flight remains the runtime launch path.
+
 For M6.5, regional rover routes now pass actual fine-hex elevations into the
 movement model, and site sunlight uses a seasonal/daylight average with the
 selected body's axial tilt. Terrain shadows, runtime solar power and relay

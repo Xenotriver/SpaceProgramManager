@@ -1,4 +1,5 @@
 using Sim.Time;
+using Sim.Mission;
 
 namespace Sim.Campaign;
 
@@ -7,13 +8,17 @@ public sealed class AgencyBodyState
 {
     public Dictionary<string, double> Stockpile { get; init; } = new(StringComparer.Ordinal);
     public Dictionary<string, long> EngineInventory { get; init; } = new(StringComparer.Ordinal);
+    public Dictionary<string, long> TankInventory { get; init; } = new(StringComparer.Ordinal);
+    public Dictionary<string, long> PayloadInventory { get; init; } = new(StringComparer.Ordinal);
+    public List<LauncherAsset> Launchers { get; init; } = new();
+    public List<PartProductionOrder> PartOrders { get; init; } = new();
 }
 
 /// <summary>
 /// Authoritative v7 agency metadata. Credits and research are shared; physical
 /// inventory belongs to a body and must be moved by a mission.
 /// </summary>
-public sealed class AgencyCampaign
+public sealed partial class AgencyCampaign
 {
     public string ScenarioId { get; init; } = StartingScenarios.FoundingId;
     public DateTimeOffset EpochUtc { get; init; } = StartingScenarios.Founding.EpochUtc!.Value;
@@ -22,6 +27,22 @@ public sealed class AgencyCampaign
     public double SciencePoints { get; set; }
     public Dictionary<string, BakeFingerprint> Fingerprints { get; init; } = new(StringComparer.Ordinal);
     public Dictionary<string, AgencyBodyState> Bodies { get; init; } = new(StringComparer.Ordinal);
+    public List<SatelliteAsset> Satellites { get; init; } = new();
+    public List<MissionFlightRecord> Flights { get; init; } = new();
+
+    public void DeploySatellite(SatelliteAsset satellite)
+    {
+        ArgumentNullException.ThrowIfNull(satellite);
+        if (!Bodies.ContainsKey(satellite.Slot.BodyKey)
+            || satellite.Id == Guid.Empty || Satellites.Any(item => item.Id == satellite.Id)
+            || satellite.DeploymentGameHour > GameTimeHours
+            || !double.IsFinite(satellite.DeploymentGameHour) || satellite.DeploymentGameHour < 0
+            || !double.IsFinite(satellite.ServiceLifeHours) || satellite.ServiceLifeHours <= 0
+            || !double.IsFinite(satellite.Reliability) || satellite.Reliability is < 0 or > 1)
+            throw new ArgumentException("Invalid or duplicate satellite deployment.", nameof(satellite));
+        _ = OrbitGeometry.PeriodHours(satellite.Slot.BodyKey, satellite.Slot.AltitudeKm);
+        Satellites.Add(satellite);
+    }
 
     public DateTimeOffset CurrentDateUtc => ScenarioCalendar.AtGameHour(EpochUtc, GameTimeHours);
 
@@ -51,4 +72,63 @@ public sealed class AgencyCampaign
         => Bodies.TryGetValue(bodyKey, out var state)
             ? state
             : throw new ArgumentOutOfRangeException(nameof(bodyKey), bodyKey, "Body is not in this campaign.");
+
+    public bool TryAssembleLauncher(string bodyKey, string name,
+        IReadOnlyList<VehicleStageAssembly> stages, out LauncherAsset? launcher,
+        out string reason)
+    {
+        launcher = null;
+        if (!Bodies.TryGetValue(bodyKey, out var body))
+        {
+            reason = "Body is not in this campaign.";
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(name) || body.Launchers.Count >= 64)
+        {
+            reason = "Name is empty or the launcher hangar is full.";
+            return false;
+        }
+        var proposed = new LauncherAsset(Guid.NewGuid(), name.Trim(), bodyKey, stages.ToArray());
+        try { _ = VehicleAssembly.Manifest(proposed); }
+        catch (ArgumentException ex) { reason = ex.Message; return false; }
+        var engines = stages.GroupBy(stage => stage.EnginePresetId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Sum(stage => stage.EngineCount), StringComparer.Ordinal);
+        var tanks = stages.Where(stage => stage.TankPartId is not null)
+            .GroupBy(stage => stage.TankPartId!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Sum(stage => stage.TankCount), StringComparer.Ordinal);
+        if (engines.Any(part => body.EngineInventory.GetValueOrDefault(part.Key) < part.Value)
+            || tanks.Any(part => body.TankInventory.GetValueOrDefault(part.Key) < part.Value))
+        {
+            reason = "Finished engines or tanks are missing on this body.";
+            return false;
+        }
+        foreach (var (id, count) in engines) body.EngineInventory[id] -= count;
+        foreach (var (id, count) in tanks) body.TankInventory[id] -= count;
+        body.Launchers.Add(proposed);
+        launcher = proposed;
+        reason = "Launcher assembled and awaiting payload integration.";
+        return true;
+    }
+
+    public bool TryIntegratePayload(string bodyKey, Guid launcherId, string payloadId,
+        out string reason)
+    {
+        if (!Bodies.TryGetValue(bodyKey, out var body)
+            || body.Launchers.FirstOrDefault(item => item.Id == launcherId) is not { } launcher
+            || launcher.Launched || launcher.PayloadPartId is not null)
+        {
+            reason = "Select an unlaunched launcher awaiting a payload.";
+            return false;
+        }
+        if (MissionParts.Payload(payloadId) is null
+            || body.PayloadInventory.GetValueOrDefault(payloadId) < 1)
+        {
+            reason = "Finished payload is missing on this body.";
+            return false;
+        }
+        body.PayloadInventory[payloadId]--;
+        body.Launchers[body.Launchers.IndexOf(launcher)] = launcher with { PayloadPartId = payloadId };
+        reason = "Payload integrated.";
+        return true;
+    }
 }

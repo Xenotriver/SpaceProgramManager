@@ -12,6 +12,10 @@ for multiple baked bodies, with one shared treasury and per-body inventories.
 It is not connected to the game or the slot browser yet. Existing v6 slots
 remain the runtime format. The v7 store refuses unsupported versions and bake
 fingerprint changes before writing; no in-place v6 migration is planned.
+The prototype now also stores local tank/payload inventories, production queues,
+assembled launchers, orbital satellites and flight records. It is not a
+complete runtime save contract until region shards and the slot browser move
+to the agency layout.
 
 ## Layout
 

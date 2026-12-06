@@ -476,6 +476,17 @@ solver or guided flight. The M6 goal remains open: integrate multi-body state,
 vehicle/payload production, contracts/programs, real ephemeris, guided mission
 execution, constellation planning and manager delegation.
 
+**M6 core progress:** `Sim/Mission` now has persistent satellite slots,
+constellation phasing, finite service life and geometric surface visibility;
+catalogued tanks and uncrewed payloads; local FIFO part production; staged
+launcher assembly with later payload integration; and a deterministic 3D
+point-mass orbital ascent with stage separation and saved flight records.
+An embedded [DE440 Moon series](ephemeris.md) covers 1946–2200, and a window
+search ranks launch and transfer-burn times using real lunar positions.
+These systems remain isolated from the v6 Godot runtime. A numerical
+translunar/capture/landing trajectory, v7 runtime integration, mission-control
+screens, contracts/programs, development units and manager still block M6.
+
 **Status: C0–C3 and C4b shipped (D56–D60).** `Sim/Hardware` holds
 the engine-free parameter → outcome and transient test-run model:
 pressure-fed and turbopump open-exhaust

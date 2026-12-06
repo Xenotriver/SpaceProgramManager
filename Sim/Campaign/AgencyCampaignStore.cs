@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Sim.Time;
+using Sim.Mission;
 
 namespace Sim.Campaign;
 
@@ -87,8 +88,51 @@ public sealed class AgencyCampaignStore
                 throw new InvalidDataException($"Bake mismatch or missing body: {key}.");
             if (body.Stockpile.Any(pair => string.IsNullOrWhiteSpace(pair.Key)
                     || !double.IsFinite(pair.Value) || pair.Value < 0)
-                || body.EngineInventory.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value < 0))
+                || body.EngineInventory.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value < 0)
+                || body.TankInventory.Any(pair => MissionParts.Tank(pair.Key) is null || pair.Value < 0)
+                || body.PayloadInventory.Any(pair => MissionParts.Payload(pair.Key) is null || pair.Value < 0))
                 throw new InvalidDataException($"Invalid inventory on {key}.");
+            var launcherIds = new HashSet<Guid>();
+            foreach (var launcher in body.Launchers)
+            {
+                if (launcher is null || launcher.Id == Guid.Empty || !launcherIds.Add(launcher.Id)
+                    || launcher.BodyKey != key)
+                    throw new InvalidDataException($"Invalid launcher on {key}.");
+                try { _ = VehicleAssembly.Manifest(launcher); }
+                catch (ArgumentException ex) { throw new InvalidDataException($"Invalid launcher on {key}.", ex); }
+            }
+            if (body.PartOrders.Count > 8 || body.PartOrders.Any(order => order.Id == Guid.Empty
+                || order.Quantity is < 1 or > 32 || !double.IsFinite(order.RemainingHours)
+                || order.RemainingHours <= 0
+                || (order.Kind == ProducedPartKind.Tank ? MissionParts.Tank(order.PartId) is null
+                    : order.Kind != ProducedPartKind.Payload || MissionParts.Payload(order.PartId) is null)))
+                throw new InvalidDataException($"Invalid production queue on {key}.");
+        }
+        var ids = new HashSet<Guid>();
+        foreach (var satellite in state.Satellites)
+        {
+            if (satellite is null || satellite.Id == Guid.Empty || !ids.Add(satellite.Id)
+                || !state.Bodies.ContainsKey(satellite.Slot.BodyKey)
+                || !double.IsFinite(satellite.DeploymentGameHour)
+                || satellite.DeploymentGameHour is < 0 || satellite.DeploymentGameHour > state.GameTimeHours
+                || !double.IsFinite(satellite.ServiceLifeHours) || satellite.ServiceLifeHours <= 0
+                || !double.IsFinite(satellite.Reliability) || satellite.Reliability is < 0 or > 1)
+                throw new InvalidDataException("Invalid satellite asset.");
+            try { _ = OrbitGeometry.PeriodHours(satellite.Slot.BodyKey, satellite.Slot.AltitudeKm); }
+            catch (ArgumentOutOfRangeException ex) { throw new InvalidDataException("Invalid satellite orbit.", ex); }
+        }
+        var flightIds = new HashSet<Guid>();
+        foreach (var flight in state.Flights)
+        {
+            if (flight is null || flight.Id == Guid.Empty || !flightIds.Add(flight.Id)
+                || !state.Bodies.TryGetValue(flight.BodyKey, out var body)
+                || body.Launchers.All(launcher => launcher.Id != flight.LauncherId || !launcher.Launched)
+                || flight.Target.BodyKey != flight.BodyKey
+                || !double.IsFinite(flight.LaunchGameHour)
+                || flight.LaunchGameHour < 0 || flight.LaunchGameHour > state.GameTimeHours
+                || flight.Result is null || !double.IsFinite(flight.Result.DurationSeconds)
+                || flight.Result.DurationSeconds < 0)
+                throw new InvalidDataException("Invalid mission flight record.");
         }
     }
 

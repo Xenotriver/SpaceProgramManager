@@ -10,4 +10,8 @@
     <PackageReference Include="pocketken.H3" Version="4.5.0.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Mission/EphemerisAssets/moon_de440_daily.bin" />
+  </ItemGroup>
+
 </Project>

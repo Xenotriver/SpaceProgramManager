@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. The next campaign and mission systems are under construction: a 1946 starting-scenario selector and calendar display, an isolated agency save model, and a patched-conic preflight estimator. M6.5 now uses elevation grades for rover routing and an annual day/night solar baseline with body-specific axial tilt. Verification includes **297 C# tests and 22 pipeline tests**; see the development guide for headless checks.
+Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. New mission systems are under construction in `Sim`: a 1946 calendar, isolated multi-body agency save, staged vehicles and uncrewed payloads, orbital assets, guided orbital ascent and date-dependent lunar windows from an embedded JPL DE440 series. They are not yet connected to the Godot campaign. M6.5 uses elevation grades for rover routing and an annual day/night solar baseline with body-specific axial tilt. Verification includes **310 C# tests and 22 pipeline tests**; see the development guide for headless checks.
 
 | Area | State |
 |---|---|
