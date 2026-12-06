@@ -200,6 +200,7 @@ public partial class ShellOverlay : Node2D
         IReadOnlyList<LauncherAsset> Launchers,
         MissionFlightRecord? LastFlight, LunarWindow? Window,
         TranslunarResult? MoonApproach, OrbitTarget? WindowParking,
+        ulong? WindowLaunchRegion,
         IReadOnlyList<MissionContractOption> Contracts);
     public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
     public Func<FactoryView>? FactoryViewProvider { get; set; }
@@ -2407,8 +2408,10 @@ public partial class ShellOverlay : Node2D
             $"{launcher?.Id:D}|{target?.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionOverride}|{(_missionTargetAreaBodyKey == view?.BodyKey ? _missionTargetAreaRegion?.ToString() : null) ?? "none"}|{contract?.Id ?? "none"}"));
         if (view?.BodyKey == KnownBodies.Earth)
         {
-            var currentWindow = target == view.WindowParking ? view.Window : null;
-            var currentApproach = target == view.WindowParking ? view.MoonApproach : null;
+            var matchesWindow = target == view.WindowParking
+                && view.LaunchRegion == view.WindowLaunchRegion;
+            var currentWindow = matchesWindow ? view.Window : null;
+            var currentApproach = matchesWindow ? view.MoonApproach : null;
             rows.Add(new RowSpec("Find lunar transfer window", "Search the next 30 days using JPL DE440",
                 null, target?.PeriapsisKm >= 100, ShellCommand.FindMoonWindow,
                 target is null ? null :

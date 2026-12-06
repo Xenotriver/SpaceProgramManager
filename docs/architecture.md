@@ -116,6 +116,9 @@ measured Earth-orbit contract, orbital launch and replay to the agency. The nume
 the circularization impulse at its closest sampled approach; powered lunar capture,
 descent and mission execution are
 unfinished. The older vertical test rocket remains a separate hardware path.
+The interactive window search runs on a worker task and returns to the Godot
+main loop when ready. The CLI smoke path computes synchronously before frame
+sampling so its output is deterministic.
 
 For M6.5, regional rover routes now pass actual fine-hex elevations into the
 movement model, and site sunlight uses a seasonal/daylight average with the

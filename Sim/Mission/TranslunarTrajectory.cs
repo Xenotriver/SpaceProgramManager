@@ -40,7 +40,7 @@ public static class TranslunarTrajectory
         ephemeris ??= MoonEphemeris.Default;
         if (parking.BodyKey != "earth" || parking.PeriapsisKm < 100
             || parking.ApoapsisKm < parking.PeriapsisKm
-            || !double.IsFinite(approachAltitudeKm) || approachAltitudeKm is < 1_000 or > 60_000
+            || !double.IsFinite(approachAltitudeKm) || approachAltitudeKm is < 10 or > 60_000
             || !double.IsFinite(window.FlightHours) || window.FlightHours is < 24 or > 240)
             throw new ArgumentException("Invalid translunar target or parking orbit.");
         var coast = (window.BurnUtc - window.LaunchUtc).TotalHours;

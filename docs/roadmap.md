@@ -497,6 +497,9 @@ Its capture number is now the three-dimensional circularization impulse at the
 closest sampled lunar approach, with minute-scale sampling inside 50,000 km;
 the displayed orbit altitude follows that approach rather than an assumed
 100 km orbit.
+The player-triggered search runs off the Godot frame thread. Exact low-lunar
+targeting remains open: a requested 100 km approach can still miss the intended
+altitude substantially, so the preview must not be interpreted as orbit insertion.
 The first optional orbital contract is accepted in Missions, selected in Flight
 Control, and completes only when the recorded Earth periapsis reaches 200 km.
 

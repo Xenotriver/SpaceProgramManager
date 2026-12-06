@@ -90,6 +90,11 @@ public partial class Main : Node2D
     private LunarWindow? _moonWindow;
     private TranslunarResult? _moonApproach;
     private OrbitTarget? _moonParking;
+    private ulong? _moonLaunchRegion;
+    private Task<(LunarWindow Window, TranslunarResult Approach)>? _moonCalculation;
+    private OrbitTarget? _moonCalculationParking;
+    private ulong? _moonCalculationLaunchRegion;
+    private Guid _moonCalculationAgencyId;
     private Font _font = null!;
 
     private static string? _pendingSlot;
@@ -689,7 +694,7 @@ public partial class Main : Node2D
             body?.PayloadInventory ?? new Dictionary<string, long>(),
             (IReadOnlyList<LauncherAsset>?)body?.Launchers ?? Array.Empty<LauncherAsset>(),
             _agency?.Flights.LastOrDefault(flight => flight.BodyKey == _world.BodyKey),
-            _moonWindow, _moonApproach, _moonParking,
+            _moonWindow, _moonApproach, _moonParking, _moonLaunchRegion,
             _world.BodyKey == KnownBodies.Earth
                 ? _agency?.Contracts.Where(contract => contract.Status == ContractStatus.Active
                     && contract.DefId == ContractCatalogue.EarthOrbitContractId)
@@ -1405,12 +1410,35 @@ public partial class Main : Node2D
                             CultureInfo.InvariantCulture, out var inclination))
                         parking = new OrbitTarget(KnownBodies.Earth, perigee,
                             apogee, inclination);
+                    var latitude = view.LaunchLatitudeDeg;
+                    var longitude = view.LaunchLongitudeDeg;
+                    var startDate = _agency.CurrentDateUtc;
+                    if (payload is not null)
+                    {
+                        if (_moonCalculation is { IsCompleted: false })
+                        {
+                            _shell.PushToast("Lunar computer is still working.");
+                            return;
+                        }
+                        _moonCalculationParking = parking;
+                        _moonCalculationLaunchRegion = view.LaunchRegion;
+                        _moonCalculationAgencyId = _agency.GenerationId;
+                        _moonCalculation = Task.Run(() =>
+                        {
+                            var window = MoonWindowFinder.Recommend(parking,
+                                latitude, longitude, startDate);
+                            return (window, TranslunarTrajectory.Solve(window, parking,
+                                latitude, longitude));
+                        });
+                        _shell.PushToast("Computing lunar window and trajectory...");
+                        return;
+                    }
                     _moonWindow = MoonWindowFinder.Recommend(parking,
-                        view.LaunchLatitudeDeg, view.LaunchLongitudeDeg,
-                        _agency.CurrentDateUtc);
+                        latitude, longitude, startDate);
                     _moonApproach = TranslunarTrajectory.Solve(_moonWindow, parking,
-                        view.LaunchLatitudeDeg, view.LaunchLongitudeDeg);
+                        latitude, longitude);
                     _moonParking = parking;
+                    _moonLaunchRegion = view.LaunchRegion;
                     _shell.PushToast($"Window: {_moonWindow.LaunchUtc:dd MMM yyyy HH:mm} UTC; "
                         + $"approach {_moonApproach.ApproachMissKm:N0} km from target");
                 }
@@ -1419,6 +1447,7 @@ public partial class Main : Node2D
                     _moonWindow = null;
                     _moonApproach = null;
                     _moonParking = null;
+                    _moonLaunchRegion = null;
                     _shell.PushToast(ex.Message, error: true);
                 }
                 return;
@@ -1789,6 +1818,33 @@ public partial class Main : Node2D
     {
         if (!_started)
             return;
+
+        if (_moonCalculation is { IsCompleted: true } completedMoonCalculation)
+        {
+            _moonCalculation = null;
+            if (_world.BodyKey == KnownBodies.Earth
+                && _agency?.GenerationId == _moonCalculationAgencyId)
+            {
+                try
+                {
+                    var (window, approach) = completedMoonCalculation.GetAwaiter().GetResult();
+                    _moonWindow = window;
+                    _moonApproach = approach;
+                    _moonParking = _moonCalculationParking;
+                    _moonLaunchRegion = _moonCalculationLaunchRegion;
+                    _shell.PushToast($"Window: {window.LaunchUtc:dd MMM yyyy HH:mm} UTC; "
+                        + $"closest approach {approach.CaptureOrbitAltitudeKm:N0} km high");
+                }
+                catch (Exception ex)
+                {
+                    _moonWindow = null;
+                    _moonApproach = null;
+                    _moonParking = null;
+                    _moonLaunchRegion = null;
+                    _shell.PushToast(ex.GetBaseException().Message, error: true);
+                }
+            }
+        }
 
         UpdateGlobeLod((float)delta);
 

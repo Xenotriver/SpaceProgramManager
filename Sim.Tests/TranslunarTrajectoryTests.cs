@@ -36,4 +36,16 @@ public class TranslunarTrajectoryTests
         Assert.True(double.IsFinite(result.MinimumMoonDistanceKm));
         Assert.InRange(result.MoonRelativeSpeedMps, 500, 10_000);
     }
+
+    [Fact]
+    public void LowAltitudeRequestReportsFiniteActualClosestApproach()
+    {
+        var parking = new OrbitTarget("earth", 200, 200, 28.5);
+        var start = new DateTimeOffset(1969, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        var window = MoonWindowFinder.Recommend(parking, 28.5, -80.6, start);
+        var result = TranslunarTrajectory.Solve(window, parking, 28.5, -80.6, 100);
+        Assert.True(result.CloseApproach,
+            $"closest={result.CaptureOrbitAltitudeKm:F0} km miss={result.ApproachMissKm:F0} km impact={result.LunarImpact}");
+        Assert.InRange(result.CaptureOrbitAltitudeKm, 10, 1_000);
+    }
 }

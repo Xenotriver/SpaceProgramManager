@@ -154,12 +154,14 @@ above, and a headless flight-control smoke such as:
 & $godot --headless --path Game -- --body=earth --nosave --flight-control=flight --moon-window --frame-budget=20 --frames=30
 ```
 
-The December 2026 checkpoint passed 317 C# tests, 22 pipeline tests and the
+The December 2026 checkpoint passed 318 C# tests, 22 pipeline tests and the
 30-frame Earth gate (p95 7.14 ms versus 20 ms). The window command performs a
 numerical trajectory search before the frame sample begins, so its wall time is
 not represented by p95. In a sandbox, Godot may warn that it cannot write
 `user://` settings or log files; use a writable explicit `--save` root to
 exercise persistence.
+The Mission Control button performs the same search on a worker task and updates
+the screen on the main thread; `--moon-window` stays synchronous for automation.
 The persistent factory/reload/rocket CI smoke now starts on Earth region
 `590500691156402175`, fine hex ordinal `61`, because the v7 founding campaign
 starts with physical materials on Earth only. This hex is buildable in the
@@ -289,7 +291,7 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 317/317 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 318/318 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
 is not a diff error). Then run all 50 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same
