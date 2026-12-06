@@ -46,6 +46,23 @@ public static class MoonWindowFinder
         var moonAtArrival = ephemeris.At(arrivalUtc);
         var moonDirection = moonAtArrival.PositionKm.Normalized;
 
+        var (burnRadial, burnTangent) = ParkingFrame(parking,
+            launchLatitudeDeg, launchLongitudeDeg, launchUtc, coastHours);
+        var normal = Vector3d.Cross(burnRadial, burnTangent).Normalized;
+        var injectionError = Math.Acos(Math.Clamp(Vector3d.Dot(-burnRadial, moonDirection), -1, 1))
+                             * 180 / Math.PI;
+        var planeError = Math.Asin(Math.Clamp(Math.Abs(Vector3d.Dot(normal, moonDirection)), 0, 1))
+                         * 180 / Math.PI;
+        // A 1° injection miss costs more than a 1° out-of-plane approach.
+        var risk = injectionError + 0.6 * planeError;
+        return new LunarWindow(launchUtc, burnUtc, arrivalUtc, flightHours,
+            injectionError, planeError, risk);
+    }
+
+    internal static (Vector3d Radial, Vector3d Tangent) ParkingFrame(
+        OrbitTarget parking, double launchLatitudeDeg, double launchLongitudeDeg,
+        DateTimeOffset launchUtc, double coastHours)
+    {
         var latitude = launchLatitudeDeg * Math.PI / 180;
         var inertialLongitude = (launchLongitudeDeg + GreenwichSiderealDegrees(launchUtc))
                                 * Math.PI / 180;
@@ -57,17 +74,13 @@ public static class MoonWindowFinder
             / Math.Max(0.01, Math.Cos(latitude)), -1, 1);
         var heading = (east * eastShare
             + north * Math.Sqrt(Math.Max(0, 1 - eastShare * eastShare))).Normalized;
-        var normal = Vector3d.Cross(radial, heading).Normalized;
-        var parkingAngle = 2 * Math.PI * coastHours / parkingPeriodHours;
-        var burnRadial = radial * Math.Cos(parkingAngle) + heading * Math.Sin(parkingAngle);
-        var injectionError = Math.Acos(Math.Clamp(Vector3d.Dot(-burnRadial, moonDirection), -1, 1))
-                             * 180 / Math.PI;
-        var planeError = Math.Asin(Math.Clamp(Math.Abs(Vector3d.Dot(normal, moonDirection)), 0, 1))
-                         * 180 / Math.PI;
-        // A 1° injection miss costs more than a 1° out-of-plane approach.
-        var risk = injectionError + 0.6 * planeError;
-        return new LunarWindow(launchUtc, burnUtc, arrivalUtc, flightHours,
-            injectionError, planeError, risk);
+        var parkingRadius = EarthRadiusKm + parking.PeriapsisKm;
+        var parkingApoapsis = EarthRadiusKm + parking.ApoapsisKm;
+        var semiMajor = (parkingRadius + parkingApoapsis) / 2;
+        var period = 2 * Math.PI * Math.Sqrt(Math.Pow(semiMajor, 3) / EarthMuKm3S2) / 3600;
+        var angle = 2 * Math.PI * coastHours / period;
+        return (radial * Math.Cos(angle) + heading * Math.Sin(angle),
+            -radial * Math.Sin(angle) + heading * Math.Cos(angle));
     }
 
     public static LunarWindow Recommend(OrbitTarget parking, double launchLatitudeDeg,

@@ -465,16 +465,15 @@ follow-up.
 The detailed remaining acceptance checklist is in
 [`m6-m65-plan.md`](m6-m65-plan.md).
 
-**Implementation update (2026-12-06):** the 1946 starting scenario is selectable
-in the menu and the HUD shows its derived UTC date. The new `Sim/Time` calendar
-and a separate v7 `AgencyCampaignStore` establish the shared-agency and
-per-body-inventory shape, but the game still uses v6 body-specific slots. A
-`Sim/Mission/MissionPlanner` calculates staged ideal delta-v, lift-off TWR,
-parking-orbit, plane-change and approximate Earth-to-Moon transfer/capture/
-landing budgets. This is a preflight feasibility estimate, not a launch-window
-solver or guided flight. The M6 goal remains open: integrate multi-body state,
-vehicle/payload production, contracts/programs, real ephemeris, guided mission
-execution, constellation planning and manager delegation.
+**Implementation update (2026-12-06):** the 1946 founding scenario is selectable
+and the HUD shows UTC game time. Godot now loads one v7 agency slot with a shared
+clock, economy and contracts, with separate physical inventory and v6 region
+shards per baked body. Old root slots remain archived. Mission Control exposes
+local tank/payload production, staged launcher assembly, payload integration,
+orbital preflight, automatic launch and replay. A deterministic 3D ascent owns
+stage separation and a saved result. A numerical DE440-based Earth–Moon transfer
+prototype computes an encounter and capture estimate, but is not yet a playable
+lunar flight.
 
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
@@ -483,9 +482,12 @@ launcher assembly with later payload integration; and a deterministic 3D
 point-mass orbital ascent with stage separation and saved flight records.
 An embedded [DE440 Moon series](ephemeris.md) covers 1946–2200, and a window
 search ranks launch and transfer-burn times using real lunar positions.
-These systems remain isolated from the v6 Godot runtime. A numerical
-translunar/capture/landing trajectory, v7 runtime integration, mission-control
-screens, contracts/programs, development units and manager still block M6.
+The orbital loop is wired into the runtime. M6 remains open for lunar orbit
+insertion and landing, editable Earth/Moon orbital elements and landing site,
+target-area and constellation controls, mission contracts/programs, development
+units, manager delegation, modular launch complexes and operational satellite
+communications. The current transfer prototype does not simulate powered
+capture or descent.
 
 **Status: C0–C3 and C4b shipped (D56–D60).** `Sim/Hardware` holds
 the engine-free parameter → outcome and transient test-run model:

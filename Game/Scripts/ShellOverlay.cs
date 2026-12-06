@@ -6,6 +6,7 @@ using Godot;
 using Sim.Campaign;
 using Sim.Hardware;
 using Sim.Movement;
+using Sim.Mission;
 using Sim.Time;
 using Sim.World;
 
@@ -44,6 +45,11 @@ public enum ShellCommand
     DisassembleRocket,
     LaunchRocket,
     SetTestResource,
+    QueueMissionPart,
+    AssembleMissionLauncher,
+    IntegrateMissionPayload,
+    LaunchOrbitalMission,
+    FindMoonWindow,
 }
 
 /// <summary>
@@ -73,6 +79,11 @@ public partial class ShellOverlay : Node2D
         EnginePresets,
         Factories,
         Rockets,
+        MissionControl,
+        MissionManufacturing,
+        MissionAssembly,
+        MissionFlight,
+        MissionReplay,
         TestResources,
         ResourceAmount,
     }
@@ -134,6 +145,17 @@ public partial class ShellOverlay : Node2D
     private int _factoryIndex;
     private int _factoryPresetIndex;
     private int _rocketIndex;
+    private int _missionEngineIndex;
+    private int _missionTankIndex;
+    private int _missionPayloadIndex;
+    private int _missionLauncherIndex;
+    private int _missionStageCount = 1;
+    private int _missionEngineCount = 1;
+    private int _missionTankCount = 1;
+    private int _missionOrbitProfile;
+    private bool _missionOverride;
+    private MissionFlightRecord? _missionReplay;
+    private double _missionReplaySeconds;
     private int _resourcePage;
     private string _resourceId = string.Empty;
     private string _resourceInput = string.Empty;
@@ -158,8 +180,17 @@ public partial class ShellOverlay : Node2D
     public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories,
         IReadOnlyDictionary<string, long> Inventory, IReadOnlyList<RocketState> Rockets, bool HasLaunchPad);
     public sealed record TestResourceRow(string Id, double Amount);
+    public sealed record MissionControlView(string BodyKey, double LaunchLatitudeDeg,
+        double LaunchLongitudeDeg, ulong? LaunchRegion, bool HasFactory, bool HasPad,
+        IReadOnlyDictionary<string, long> Engines,
+        IReadOnlyDictionary<string, long> Tanks,
+        IReadOnlyDictionary<string, long> Payloads,
+        IReadOnlyList<LauncherAsset> Launchers,
+        MissionFlightRecord? LastFlight, LunarWindow? Window,
+        TranslunarResult? MoonApproach);
     public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
     public Func<FactoryView>? FactoryViewProvider { get; set; }
+    public Func<MissionControlView>? MissionControlProvider { get; set; }
 
     /// <summary>Save root shown in settings.</summary>
     public string SaveRootLabel { get; set; } = "user://saves";
@@ -502,6 +533,38 @@ public partial class ShellOverlay : Node2D
         QueueRedraw();
     }
 
+    public void OpenMissionControl()
+    {
+        if (_screen == Screen.MissionControl) { Close(); return; }
+        _returnScreen = _screen == Screen.Pause ? Screen.Pause : Screen.Closed;
+        _screen = Screen.MissionControl;
+        _selected = 0;
+        QueueRedraw();
+    }
+
+    public void OpenMissionControlPage(string? page)
+    {
+        OpenMissionControl();
+        _screen = page?.ToLowerInvariant() switch
+        {
+            "manufacturing" => Screen.MissionManufacturing,
+            "assembly" => Screen.MissionAssembly,
+            "flight" => Screen.MissionFlight,
+            _ => Screen.MissionControl,
+        };
+        QueueRedraw();
+    }
+
+    public void OpenMissionReplay(MissionFlightRecord flight)
+    {
+        ArgumentNullException.ThrowIfNull(flight);
+        _missionReplay = flight;
+        _missionReplaySeconds = 0;
+        _screen = Screen.MissionReplay;
+        _selected = 0;
+        QueueRedraw();
+    }
+
     /// <summary>Applies a transient thrust-curve preset for CLI automation.</summary>
     public void SetHardwareCurvePreset(string? preset) => _designer.SetCurvePreset(preset);
 
@@ -559,6 +622,13 @@ public partial class ShellOverlay : Node2D
 
     public override void _Process(double delta)
     {
+        if (_screen == Screen.MissionReplay && _missionReplay is { } replay
+            && _missionReplaySeconds < replay.Result.DurationSeconds)
+        {
+            _missionReplaySeconds = Math.Min(replay.Result.DurationSeconds,
+                _missionReplaySeconds + delta * 60);
+            QueueRedraw();
+        }
         if (_screen == Screen.Hardware)
         {
             _designer.Advance((float)delta);
@@ -1015,6 +1085,11 @@ public partial class ShellOverlay : Node2D
             case ShellCommand.AssembleRocket:
             case ShellCommand.DisassembleRocket:
             case ShellCommand.LaunchRocket:
+            case ShellCommand.QueueMissionPart:
+            case ShellCommand.AssembleMissionLauncher:
+            case ShellCommand.IntegrateMissionPayload:
+            case ShellCommand.LaunchOrbitalMission:
+            case ShellCommand.FindMoonWindow:
                 Command?.Invoke(row.Command, row.Payload);
                 QueueRedraw();
                 return;
@@ -1130,6 +1205,80 @@ public partial class ShellOverlay : Node2D
                 QueueRedraw();
                 break;
 
+            case "screen:mission-control":
+                OpenMissionControl();
+                break;
+
+            case "screen:mission-manufacturing":
+                _screen = Screen.MissionManufacturing;
+                _selected = 0;
+                QueueRedraw();
+                break;
+
+            case "screen:mission-assembly":
+                _screen = Screen.MissionAssembly;
+                _selected = 0;
+                QueueRedraw();
+                break;
+
+            case "screen:mission-flight":
+                _screen = Screen.MissionFlight;
+                _selected = 0;
+                QueueRedraw();
+                break;
+
+            case "mission:engine":
+                _missionEngineIndex = (_missionEngineIndex + 1) % EnginePresetCatalogue.All.Count;
+                QueueRedraw();
+                break;
+
+            case "mission:tank":
+                _missionTankIndex = (_missionTankIndex + 1) % MissionParts.Tanks.Count;
+                QueueRedraw();
+                break;
+
+            case "mission:payload":
+                _missionPayloadIndex = (_missionPayloadIndex + 1) % MissionParts.Payloads.Count;
+                QueueRedraw();
+                break;
+
+            case "mission:stages":
+                _missionStageCount = _missionStageCount % 3 + 1;
+                QueueRedraw();
+                break;
+
+            case "mission:engines-per-stage":
+                _missionEngineCount = _missionEngineCount == 8 ? 1 : _missionEngineCount * 2;
+                QueueRedraw();
+                break;
+
+            case "mission:tanks-per-stage":
+                _missionTankCount = _missionTankCount == 4 ? 1 : _missionTankCount * 2;
+                QueueRedraw();
+                break;
+
+            case "mission:launcher":
+                _missionLauncherIndex = (_missionLauncherIndex + 1) % Math.Max(1,
+                    MissionControlProvider?.Invoke().Launchers.Count ?? 0);
+                QueueRedraw();
+                break;
+
+            case "mission:orbit":
+                _missionOrbitProfile = (_missionOrbitProfile + 1) % 3;
+                QueueRedraw();
+                break;
+
+            case "mission:override":
+                _missionOverride = !_missionOverride;
+                QueueRedraw();
+                break;
+
+            case "mission:skip-replay":
+                if (_missionReplay is { } replay)
+                    _missionReplaySeconds = replay.Result.DurationSeconds;
+                QueueRedraw();
+                break;
+
             case "screen:slots":
                 _returnScreen = _screen;
                 _screen = Screen.Slots;
@@ -1226,10 +1375,21 @@ public partial class ShellOverlay : Node2D
             case Screen.Fleet:
             case Screen.Move:
             case Screen.Missions:
+            case Screen.MissionControl:
             case Screen.Maintenance:
             case Screen.Hardware:
             case Screen.TestResources:
                 _screen = _returnScreen;
+                break;
+
+            case Screen.MissionManufacturing:
+            case Screen.MissionAssembly:
+            case Screen.MissionFlight:
+                _screen = Screen.MissionControl;
+                break;
+
+            case Screen.MissionReplay:
+                _screen = Screen.MissionFlight;
                 break;
 
             case Screen.ResourceAmount:
@@ -1395,6 +1555,8 @@ public partial class ShellOverlay : Node2D
                     true, ShellCommand.None, "screen:move"));
                 specs.Add(new RowSpec("Missions", "Accept contracts, deliver cargo and answer events", "C",
                     true, ShellCommand.None, "screen:missions"));
+                specs.Add(new RowSpec("Flight control", "Manufacture parts, assemble launchers and plan orbital missions", null,
+                    true, ShellCommand.None, "screen:mission-control"));
                 specs.Add(new RowSpec("Maintenance", "Repair damaged installations", "X",
                     true, ShellCommand.None, "screen:maintenance"));
                 specs.Add(new RowSpec("Hardware designer", "Design engines and solid motors on the test stand", "H",
@@ -1740,6 +1902,51 @@ public partial class ShellOverlay : Node2D
                 BuildRocketRows(specs);
                 break;
 
+            case Screen.MissionControl:
+                title = "FLIGHT CONTROL";
+                subtitle = $"{BodyLabel} · agency mission operations";
+                hint = "Choose an operation · Esc back";
+                var mission = MissionControlProvider?.Invoke();
+                specs.Add(new RowSpec("Manufacturing", "Produce tanks and uncrewed payloads at a local factory",
+                    mission?.HasFactory == true ? "factory ready  ›" : "factory required  ›",
+                    true, ShellCommand.None, "screen:mission-manufacturing"));
+                specs.Add(new RowSpec("Vehicle assembly", "Use finished engines and tanks; integrate payload later",
+                    $"{mission?.Launchers.Count ?? 0} in hangar  ›", true,
+                    ShellCommand.None, "screen:mission-assembly"));
+                specs.Add(new RowSpec("Plan orbital flight", "Select a target orbit and operational launch region",
+                    mission?.HasPad == true ? "pad ready  ›" : "pad required  ›",
+                    true, ShellCommand.None, "screen:mission-flight"));
+                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+                break;
+
+            case Screen.MissionManufacturing:
+                title = "MISSION PARTS";
+                subtitle = "Paid local FIFO production · active factory required";
+                hint = "Choose part · Enter queue · Esc back";
+                BuildMissionManufacturingRows(specs);
+                break;
+
+            case Screen.MissionAssembly:
+                title = "LAUNCHER ASSEMBLY";
+                subtitle = "Finished engines and tanks are consumed on assembly";
+                hint = "Cycle parts and stage counts · Esc back";
+                BuildMissionAssemblyRows(specs);
+                break;
+
+            case Screen.MissionFlight:
+                title = "ORBITAL FLIGHT PLAN";
+                subtitle = $"{BodyLabel} · automated flight from the active launch region";
+                hint = "Inspect budget · launch · Esc back";
+                BuildMissionFlightRows(specs);
+                break;
+
+            case Screen.MissionReplay:
+                title = "FLIGHT TELEMETRY";
+                subtitle = "Recorded trajectory · playback does not change the result";
+                hint = "Watch or skip · Esc returns to flight control";
+                BuildMissionReplayRows(specs);
+                break;
+
             case Screen.TestResources:
                 title = "TEST RESOURCES";
                 subtitle = "Sandbox override · saved immediately · not earned through gameplay";
@@ -1896,6 +2103,162 @@ public partial class ShellOverlay : Node2D
         rows.Add(new RowSpec("Disassemble rocket", "Only before flight · returns one engine to inventory.",
             null, rocket is { Flight: null }, ShellCommand.DisassembleRocket, rocket?.Id.ToString("D")));
         rows.Add(new RowSpec("Back to factories", null, null, true, ShellCommand.None, "back"));
+    }
+
+    private void BuildMissionManufacturingRows(List<RowSpec> rows)
+    {
+        var view = MissionControlProvider?.Invoke();
+        var tank = MissionParts.Tanks[_missionTankIndex % MissionParts.Tanks.Count];
+        var payload = MissionParts.Payloads[_missionPayloadIndex % MissionParts.Payloads.Count];
+        rows.Add(new RowSpec($"Tank: {tank.Name}",
+            $"{tank.PropellantCapacityKg:N0} kg propellant · {tank.MetalsCost} metals · {tank.CreditsCost:N0} cr",
+            $"{view?.Tanks.GetValueOrDefault(tank.Id) ?? 0} ready  ›", true,
+            ShellCommand.None, "mission:tank"));
+        rows.Add(new RowSpec("Produce one tank", "24 h local factory work · paid on queue",
+            null, view?.HasFactory == true, ShellCommand.QueueMissionPart,
+            $"tank|{tank.Id}", false, "Build and power an engine factory in this region"));
+        rows.Add(new RowSpec($"Payload: {payload.Name}",
+            $"{payload.MassKg:N0} kg · {payload.MetalsCost} metals · {payload.ElectronicsCost} electronics",
+            $"{view?.Payloads.GetValueOrDefault(payload.Id) ?? 0} ready  ›", true,
+            ShellCommand.None, "mission:payload"));
+        rows.Add(new RowSpec("Produce one payload", "48 h local factory work · paid on queue",
+            null, view?.HasFactory == true, ShellCommand.QueueMissionPart,
+            $"payload|{payload.Id}", false, "Build and power an engine factory in this region"));
+        rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+    }
+
+    private void BuildMissionAssemblyRows(List<RowSpec> rows)
+    {
+        var view = MissionControlProvider?.Invoke();
+        var engine = EnginePresetCatalogue.All[_missionEngineIndex % EnginePresetCatalogue.All.Count];
+        var tank = MissionParts.Tanks[_missionTankIndex % MissionParts.Tanks.Count];
+        var payload = MissionParts.Payloads[_missionPayloadIndex % MissionParts.Payloads.Count];
+        var solid = engine.Design.Architecture == EngineArchitecture.SolidMotor;
+        var launcher = view is { Launchers.Count: > 0 }
+            ? view.Launchers[_missionLauncherIndex % view.Launchers.Count] : null;
+        rows.Add(new RowSpec($"Engine: {engine.Name}",
+            $"{view?.Engines.GetValueOrDefault(engine.Id) ?? 0} finished on {BodyLabel}",
+            "Change  ›", true, ShellCommand.None, "mission:engine"));
+        rows.Add(new RowSpec(solid ? "Solid motor includes propellant" : $"Tank: {tank.Name}",
+            solid ? "No external tank" : $"{view?.Tanks.GetValueOrDefault(tank.Id) ?? 0} finished on {BodyLabel}",
+            solid ? null : "Change  ›", !solid, ShellCommand.None, "mission:tank"));
+        rows.Add(new RowSpec("Stages", "Bottom to top · identical selected parts for now",
+            $"{_missionStageCount}  ›", true, ShellCommand.None, "mission:stages"));
+        rows.Add(new RowSpec("Engines per stage", "Cluster finished engines",
+            $"{_missionEngineCount}  ›", true, ShellCommand.None, "mission:engines-per-stage"));
+        rows.Add(new RowSpec("Tanks per stage", solid ? "Integrated motor" : "Set propellant capacity",
+            solid ? "0" : $"{_missionTankCount}  ›", !solid,
+            ShellCommand.None, "mission:tanks-per-stage"));
+        var needEngines = _missionStageCount * _missionEngineCount;
+        var needTanks = solid ? 0 : _missionStageCount * _missionTankCount;
+        var canAssemble = view is not null
+            && view.Engines.GetValueOrDefault(engine.Id) >= needEngines
+            && (solid || view.Tanks.GetValueOrDefault(tank.Id) >= needTanks);
+        rows.Add(new RowSpec("Assemble launcher", "Finished vehicle waits for payload integration",
+            $"{needEngines} engine(s) · {needTanks} tank(s)", canAssemble,
+            ShellCommand.AssembleMissionLauncher,
+            $"{engine.Id}|{(solid ? "none" : tank.Id)}|{_missionStageCount}|{_missionEngineCount}|{(solid ? 0 : _missionTankCount)}",
+            false, "Produce the required engines and tanks first"));
+        rows.Add(new RowSpec(launcher is null ? "No launcher in hangar" : $"Launcher: {launcher.Name}",
+            launcher is null ? "Assemble one above" : launcher.Launched ? "Already flown" :
+                launcher.PayloadPartId is null ? "Awaiting payload" : $"Payload: {launcher.PayloadPartId}",
+            launcher is null ? null : $"{_missionLauncherIndex % view!.Launchers.Count + 1}/{view.Launchers.Count}  ›",
+            view is { Launchers.Count: > 1 }, ShellCommand.None, "mission:launcher"));
+        rows.Add(new RowSpec($"Payload: {payload.Name}",
+            $"{view?.Payloads.GetValueOrDefault(payload.Id) ?? 0} finished on {BodyLabel}",
+            "Change  ›", true, ShellCommand.None, "mission:payload"));
+        rows.Add(new RowSpec("Integrate payload", "Commit one finished payload to this vehicle",
+            null, launcher is { Launched: false, PayloadPartId: null }
+                  && view!.Payloads.GetValueOrDefault(payload.Id) > 0,
+            ShellCommand.IntegrateMissionPayload, $"{launcher?.Id:D}|{payload.Id}"));
+        rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+    }
+
+    private void BuildMissionFlightRows(List<RowSpec> rows)
+    {
+        var view = MissionControlProvider?.Invoke();
+        var launcher = view is { Launchers.Count: > 0 }
+            ? view.Launchers[_missionLauncherIndex % view.Launchers.Count] : null;
+        rows.Add(new RowSpec("Launch region", view?.LaunchRegion is { } region
+            ? $"Region {region} · {view.LaunchLatitudeDeg:0.##}°, {view.LaunchLongitudeDeg:0.##}°"
+            : "Open a region and build an operational pad", view?.HasPad == true ? "pad ready" : "no pad",
+            false, ShellCommand.None, null));
+        rows.Add(new RowSpec(launcher is null ? "No assembled launcher" : $"Launcher: {launcher.Name}",
+            launcher is null ? "Assemble and integrate a payload first" :
+                launcher.PayloadPartId is null ? "Awaiting payload" : $"Payload: {launcher.PayloadPartId}",
+            launcher is null ? null : $"{_missionLauncherIndex % view!.Launchers.Count + 1}/{view.Launchers.Count}  ›",
+            view is { Launchers.Count: > 1 }, ShellCommand.None, "mission:launcher"));
+        var target = view is null ? null : MissionProfiles.Target(view.BodyKey,
+            _missionOrbitProfile, view.LaunchLatitudeDeg);
+        rows.Add(new RowSpec("Target orbit", target is null ? "Select a body" :
+            $"{target.PeriapsisKm:0} × {target.ApoapsisKm:0} km · {target.InclinationDeg:0.#}°",
+            "Change  ›", true, ShellCommand.None, "mission:orbit"));
+        MissionBudget? budget = null;
+        if (launcher is { Launched: false, PayloadPartId: not null } && target is not null)
+        {
+            try { budget = MissionPlanner.Evaluate(VehicleAssembly.Manifest(launcher),
+                target, view!.LaunchLatitudeDeg); }
+            catch (ArgumentException) { /* The launch action returns the precise validation error. */ }
+        }
+        rows.Add(new RowSpec("Flight computer", budget is null ? "Complete the vehicle to preview" :
+            $"needs {budget.RequiredMps:N0} m/s · ideal {budget.VehicleIdealMps:N0} m/s · TWR {budget.VehicleLiftOffTwr:0.##}",
+            budget?.Feasible == true ? "GO" : "NO GO", false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Prediction override", "Allows a risky flight; cannot replace hardware or pad",
+            _missionOverride ? "ON  ›" : "OFF  ›", true, ShellCommand.None, "mission:override"));
+        rows.Add(new RowSpec("Authorize orbital launch", "Autopilot computes the trajectory and advances game time",
+            null, launcher is { Launched: false, PayloadPartId: not null }
+                  && view?.HasPad == true && (budget?.Feasible == true || _missionOverride),
+            ShellCommand.LaunchOrbitalMission,
+            $"{launcher?.Id:D}|{_missionOrbitProfile}|{_missionOverride}"));
+        if (view?.BodyKey == KnownBodies.Earth)
+        {
+            rows.Add(new RowSpec("Find lunar transfer window", "Search the next 30 days using JPL DE440",
+                null, true, ShellCommand.FindMoonWindow, null));
+            rows.Add(new RowSpec("Moon approach", view.Window is null ? "No window computed yet" :
+                $"Launch {view.Window.LaunchUtc:dd MMM HH:mm} UTC · burn {view.Window.BurnUtc:dd MMM HH:mm} · arrival {view.Window.ArrivalUtc:dd MMM HH:mm}",
+                view.MoonApproach is null ? null :
+                    $"miss {view.MoonApproach.ApproachMissKm:0} km",
+                false, ShellCommand.None, null));
+            if (view.MoonApproach is { } approach)
+                rows.Add(new RowSpec("Transfer estimate",
+                    $"TLI {approach.InjectionDeltaVMps:0} m/s · capture {approach.CaptureDeltaVMps:0} m/s · closest {approach.MinimumMoonDistanceKm:0} km",
+                    approach.CloseApproach ? "encounter" : "miss", false,
+                    ShellCommand.None, null));
+        }
+        rows.Add(new RowSpec("Last flight", view?.LastFlight is { } flight
+            ? $"{(flight.Result.OrbitAchieved ? "Orbit achieved" : "Target missed")} · apogee {flight.Result.FinalApoapsisKm:0} km"
+            : "No orbital flight yet", null, false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+    }
+
+    private void BuildMissionReplayRows(List<RowSpec> rows)
+    {
+        if (_missionReplay is not { } flight) return;
+        var result = flight.Result;
+        var sample = result.Samples.LastOrDefault(item => item.TimeSeconds <= _missionReplaySeconds)
+            ?? result.Samples.FirstOrDefault();
+        rows.Add(new RowSpec("Mission clock",
+            $"{_missionReplaySeconds:0} / {result.DurationSeconds:0} seconds · stage {(sample?.ActiveStage ?? 0) + 1}",
+            _missionReplaySeconds >= result.DurationSeconds ? "complete" : "playing",
+            false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Vehicle telemetry",
+            sample is null ? "No samples" :
+                $"Altitude {sample.AltitudeKm:0.##} km · speed {sample.SpeedMps:0} m/s · propellant {sample.RemainingPropellantKg:0} kg",
+            null, false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Stage events",
+            result.Separations.Count == 0 ? "No stage separation" :
+                string.Join(" · ", result.Separations.Select(item =>
+                    $"S{item.StageIndex + 1} at {item.TimeSeconds:0}s")),
+            null, false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Flight outcome",
+            result.OrbitAchieved
+                ? $"Orbit achieved · {result.FinalPeriapsisKm:0} × {result.FinalApoapsisKm:0} km"
+                : $"Target missed · maximum altitude {result.MaximumAltitudeKm:0} km",
+            result.OrbitAchieved ? "success" : "miss", false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Skip to outcome", "Jump to the end of recorded telemetry",
+            null, _missionReplaySeconds < result.DurationSeconds,
+            ShellCommand.None, "mission:skip-replay"));
+        rows.Add(new RowSpec("Return to flight plan", null, null, true, ShellCommand.None, "back"));
     }
 
     private IEnumerable<Rect2> TimeButtonRects(Rect2 panel)

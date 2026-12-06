@@ -63,7 +63,8 @@ public sealed partial class AgencyCampaign
             GameTimeHours, result, contractId, targetAreaRegion);
         body.Launchers[body.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
         Flights.Add(flight);
-        GameTimeHours += Math.Ceiling(result.DurationSeconds / 3600);
+        AdvanceProduction(Math.Ceiling(result.DurationSeconds / 3600),
+            key => Bodies[key].PartFactoryOperational);
         if (result.OrbitAchieved && MissionParts.Payload(launcher.PayloadPartId) is
             { Kind: PayloadKind.Satellite } payload)
         {

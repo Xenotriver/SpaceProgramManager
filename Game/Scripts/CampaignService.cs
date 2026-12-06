@@ -88,6 +88,9 @@ public sealed class CampaignService
     /// <summary>Raised for problems the player should see (message, isError).</summary>
     public event Action<string, bool>? Notified;
 
+    /// <summary>Allows the agency root to persist shared state before this body metadata.</summary>
+    public event Action<CampaignMeta>? MetaSaving;
+
     /// <summary>
     /// Loads the slot, if it exists and matches the loaded bake. A save that cannot
     /// be understood is left untouched and saving is disabled for the session.
@@ -320,6 +323,7 @@ public sealed class CampaignService
                 _builtRegions.Add(regionIndex);
             }
 
+            MetaSaving?.Invoke(_campaign.Meta);
             Store.SaveMeta(_campaign.Meta, _fingerprint);
             SaveSummary();
 
@@ -381,6 +385,7 @@ public sealed class CampaignService
         try
         {
             _campaign.Meta.UpdatedUtc = DateTimeOffset.UtcNow;
+            MetaSaving?.Invoke(_campaign.Meta);
             Store.SaveMeta(_campaign.Meta, _fingerprint);
             return true;
         }

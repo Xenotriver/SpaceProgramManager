@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. New mission systems are under construction in `Sim`: a 1946 calendar, isolated multi-body agency save, staged vehicles and uncrewed payloads, orbital assets, guided orbital ascent and date-dependent lunar windows from an embedded JPL DE440 series. They are not yet connected to the Godot campaign. M6.5 uses elevation grades for rover routing and an annual day/night solar baseline with body-specific axial tilt. Verification includes **310 C# tests and 22 pipeline tests**; see the development guide for headless checks.
+Snapshot: **2026-12-06**. Moon, Mars and Earth are playable in one v7 agency campaign, with a shared 1946 UTC clock and economy and local inventory per body. Mission Control produces tanks and payloads, assembles staged launchers, integrates payloads, checks orbital preflight and launches automatic 3D flights with replay. A JPL DE440 lunar window finder and numerical transfer prototype exist; playable lunar capture/landing and the remaining M6 systems are still in progress. M6.5 has a first elevation-grade rover model and annual day/night solar baseline. See the development guide for verification commands.
 
 | Area | State |
 |---|---|
@@ -22,7 +22,7 @@ Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine 
 | Sim core (engine-free) | **Done** — H3, biomes, water placement, movement, routing, tiles, site scoring, per-body building catalogues, sites, campaign, save store, slot catalogue |
 | Godot runtime | **Done** — main menu, slots, body selection, system map, seam-free H3-boundary globe, region/colony inspectors, site placement, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** — new/continue/load, manual save, toasts, pause, region search, settings, per-body last slots |
-| Campaign saves | **v6 (M6)** — adds assembled rockets and flight outcomes to v5 factory state; v1–v5 migrate in memory |
+| Campaign saves | **v7 agency** — shared root and local v6 body shards; v1–v6 root slots archived and untouched |
 | Tech tree | **Done (M5 C1)** — science-point purchases, prerequisites, `T` screen and `--tech` automation |
 | Rover logistics | **Done (M5 C2, extended for Earth)** — garage/rover and port/barge purchases, terrain-aware cross-region routing, fleet and Move screens, `A`/`R`/`V` keys, area view; D39/D55 |
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
@@ -31,13 +31,13 @@ Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine 
 | Area-first navigation | **Done** — globe click/`--region` opens the 19-tile area window; LMB opens the true region view, RMB recentres, RMB drag pans, `Enter` also drills in; `G` toggles a two-ring isometric diorama with all five overlays; D40/D54 |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
 | Site view (per-hex grid) | **Done (M3)** — 37-cell radius-3 local grid; multiple installations per fine hex |
-| Multi-body | **Done (M4, extended for Earth)** — Moon + Mars + Earth, body-keyed saves, cross-body refusal, system-map travel; Earth is the launch default |
+| Multi-body | **v7 shared agency** — Moon + Mars + Earth in one slot, with local physical inventory and bake fingerprint checks |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** — real Moon/Mars/Earth colour sidecars in globe, region and colony views; Earth CI uses a synthetic fixture; biome fallback |
 | Water presentation | **Done (Earth)** — presentation-only fluid sidecar with flat water fills and river strokes; biome byte remains authoritative |
 | Hardware designer | **Done (M6 C0–C3)** — deterministic liquid/SRM test stand with an Earth-standard atmosphere, clipped live cutaway, exact `#` entry, seeded TEST runs and a transient curve editor |
 | Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
-| Rocket tests | **First M6 vertical slice** — commit one finished engine to a one-stage rocket and launch from a finished pad; not yet staging or orbital guidance |
-| Mission planning | **Core estimator only** — staged-vehicle delta-v and Earth-to-Moon patched-conic budget; no launch window, guided flight or UI integration yet |
+| Rocket tests | **Orbital M6 slice** — staged launchers, uncrewed payloads, guided ascent, persisted flight and replay from Mission Control |
+| Mission planning | **Partial M6** — orbital preflight and launch, DE440 lunar windows and numerical close-approach prototype; lunar capture/landing remain open |
 | CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 47 headless Godot checks (including rocket assembly), 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
@@ -326,6 +326,8 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--tech` | Open the tech tree after startup |
 | `--fleet` | Open the fleet/garage/port screen after startup |
 | `--missions` | Open the contracts and events screen after startup |
+| `--flight-control[=manufacturing\|assembly\|flight]` | Open Mission Control or one of its pages |
+| `--moon-window` | Compute an Earth-to-Moon window and numerical approach preview; no launch |
 | `--maintenance` | Open the failures and repairs screen after startup |
 | `--hardware` | Open the hardware designer and print its result line after startup |
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its marker |

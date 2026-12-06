@@ -12,6 +12,7 @@ public sealed class AgencyBodyState
     public Dictionary<string, long> PayloadInventory { get; init; } = new(StringComparer.Ordinal);
     public List<LauncherAsset> Launchers { get; init; } = new();
     public List<PartProductionOrder> PartOrders { get; init; } = new();
+    public bool PartFactoryOperational { get; set; }
 }
 
 /// <summary>
@@ -20,11 +21,23 @@ public sealed class AgencyBodyState
 /// </summary>
 public sealed partial class AgencyCampaign
 {
+    public string Name { get; set; } = "Agency Campaign";
+    public Guid GenerationId { get; init; } = Guid.NewGuid();
+    public string ActiveBodyKey { get; set; } = "earth";
+    public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedUtc { get; set; } = DateTimeOffset.UtcNow;
     public string ScenarioId { get; init; } = StartingScenarios.FoundingId;
     public DateTimeOffset EpochUtc { get; init; } = StartingScenarios.Founding.EpochUtc!.Value;
     public double GameTimeHours { get; set; }
     public double Credits { get; set; } = CampaignDefaults.StartingCredits;
     public double SciencePoints { get; set; }
+    public HashSet<string> UnlockedTechs { get; init; } = new(StringComparer.Ordinal);
+    public List<CampaignContract> Contracts { get; init; } = new();
+    public List<PendingCampaignEvent> PendingEvents { get; init; } = new();
+    public List<CampaignEventLogEntry> EventLog { get; init; } = new();
+    public double? EventCooldownGameHour { get; set; }
+    public ulong RngSeed { get; set; }
+    public ulong RngState { get; set; }
     public Dictionary<string, BakeFingerprint> Fingerprints { get; init; } = new(StringComparer.Ordinal);
     public Dictionary<string, AgencyBodyState> Bodies { get; init; } = new(StringComparer.Ordinal);
     public List<SatelliteAsset> Satellites { get; init; } = new();
@@ -59,6 +72,10 @@ public sealed partial class AgencyCampaign
         }
         if (campaign.Bodies.Count == 0)
             throw new ArgumentException("At least one baked body is required.", nameof(fingerprints));
+        campaign.ActiveBodyKey = campaign.Bodies.ContainsKey("earth")
+            ? "earth" : campaign.Bodies.Keys.First();
+        campaign.RngSeed = CampaignDefaults.DeterministicSeed(campaign.CreatedUtc);
+        campaign.RngState = campaign.RngSeed;
 
         // The founding scenario begins with materials on Earth only. A campaign
         // cannot build on another body until a mission transports the inventory.

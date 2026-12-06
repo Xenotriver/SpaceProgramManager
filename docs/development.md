@@ -143,6 +143,23 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--map` | Open the Solar System Map after startup. |
 | `--tech` | Open the tech tree after startup. |
 | `--missions` | Open the contracts and events screen after startup. |
+| `--flight-control[=manufacturing\|assembly\|flight]` | Open Mission Control or one of its production, assembly or flight pages. |
+| `--moon-window` | On Earth, compute a DE440 lunar window and numerical close-approach preview; does not launch. |
+
+For the current M6 integration gate, run `dotnet build SpaceProgramManager.slnx`,
+`dotnet test Sim.Tests/Sim.Tests.csproj`, the pipeline unittest discovery command
+above, and a headless flight-control smoke such as:
+
+```powershell
+& $godot --headless --path Game -- --body=earth --nosave --flight-control=flight --moon-window --frame-budget=20 --frames=30
+```
+
+The December 2026 checkpoint passed 314 C# tests, 22 pipeline tests and the
+30-frame Earth gate (p95 7.14 ms versus 20 ms). The window command performs a
+numerical trajectory search before the frame sample begins, so its wall time is
+not represented by p95. In a sandbox, Godot may warn that it cannot write
+`user://` settings or log files; use a writable explicit `--save` root to
+exercise persistence.
 | `--maintenance` | Open the failures and repairs screen after startup. |
 | `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay); no resources change until a value is applied. |
 
@@ -267,7 +284,7 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 310/310 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 314/314 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
 is not a diff error). Then run all 46 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same

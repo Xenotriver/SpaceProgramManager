@@ -37,11 +37,41 @@ public class AgencyCampaignStoreTests
             Assert.Throws<InvalidDataException>(() => store.Load(changed));
             Assert.Throws<InvalidDataException>(() => store.Save(AgencyCampaign.Create(changed)));
             Assert.Equal(state.EpochUtc, store.Load(Fingerprints()).EpochUtc);
+            var otherAgency = AgencyCampaign.Create(Fingerprints());
+            Assert.Throws<InvalidDataException>(() => store.Save(otherAgency));
+            Assert.Equal(state.GenerationId, store.Load(Fingerprints()).GenerationId);
         }
         finally
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public void BodyBridgeSharesEconomyAndKeepsPhysicalInventoryLocal()
+    {
+        var agency = AgencyCampaign.Create(Fingerprints());
+        var earth = new CampaignMeta();
+        agency.ApplyToBodyMeta("earth", earth);
+        earth.Credits -= 1_000;
+        earth.GameTimeHours = 24;
+        earth.Stockpile["metals"] -= 10;
+        earth.UnlockedTechs.Add("basic_metallurgy");
+        agency.CaptureFromBodyMeta("earth", earth);
+
+        var moon = new CampaignMeta();
+        agency.ApplyToBodyMeta("moon", moon);
+        Assert.Equal(earth.Credits, moon.Credits);
+        Assert.Equal(24, moon.GameTimeHours);
+        Assert.Contains("basic_metallurgy", moon.UnlockedTechs);
+        Assert.Empty(moon.Stockpile);
+        moon.Credits -= 2_000;
+        agency.CaptureFromBodyMeta("moon", moon);
+
+        agency.ApplyToBodyMeta("earth", earth);
+        Assert.Equal(CampaignDefaults.StartingCredits - 3_000, earth.Credits);
+        Assert.Equal(240, earth.Stockpile["metals"]);
+        Assert.Empty(agency.Body("moon").Stockpile);
     }
 
     private static Dictionary<string, BakeFingerprint> Fingerprints() => new(StringComparer.Ordinal)

@@ -12,6 +12,7 @@ using Sim.Campaign;
 using Sim.Hardware;
 using Sim.Hex;
 using Sim.Movement;
+using Sim.Mission;
 using Sim.Time;
 using Sim.World;
 
@@ -82,7 +83,12 @@ public partial class Main : Node2D
     private ShellOverlay _shell = null!;
     private CanvasLayer _worldLayer = null!;
     private GameSettings _settings = null!;
-    private CampaignSlotStore _catalogue = null!;
+    private AgencySlotStore _catalogue = null!;
+    private IReadOnlyDictionary<string, BakeFingerprint> _fingerprints = null!;
+    private AgencyCampaign? _agency;
+    private AgencyCampaignStore? _agencyStore;
+    private LunarWindow? _moonWindow;
+    private TranslunarResult? _moonApproach;
     private Font _font = null!;
 
     private static string? _pendingSlot;
@@ -147,7 +153,7 @@ public partial class Main : Node2D
     {
         _font = ThemeDB.FallbackFont;
         _settings = GameSettings.Load();
-        _catalogue = new CampaignSlotStore(_settings.SaveRoot);
+        _catalogue = new AgencySlotStore(_settings.SaveRoot);
 
         var explicitBody = _pendingBody ?? ArgumentValue("--body");
         var requestedBody = explicitBody ?? KnownBodies.Earth;
@@ -165,6 +171,7 @@ public partial class Main : Node2D
         }
 
         _world = OpenBody(bodyKey);
+        _fingerprints = AvailableFingerprints(_world);
         _imagery = SurfaceImagery.TryLoad(_world);
         if (_imagery is not null)
         {
@@ -249,6 +256,7 @@ public partial class Main : Node2D
         _shell.MissionViewProvider = CurrentMissionsView;
         _shell.MaintenanceViewProvider = CurrentMaintenanceView;
         _shell.FactoryViewProvider = CurrentFactoryView;
+        _shell.MissionControlProvider = CurrentMissionControlView;
         _shell.TestResourcesProvider = () =>
             new[] { new ShellOverlay.TestResourceRow("credits", _campaign.Meta.Credits),
                     new ShellOverlay.TestResourceRow("science", _campaign.Meta.SciencePoints) }
@@ -312,11 +320,21 @@ public partial class Main : Node2D
             return;
         }
 
-        StartCampaign(
-            reloadSlot ?? ResolveStartupSlot(),
-            fresh: HasArgument("--fresh"),
-            ignoreCliSave: bodySwitch,
-            skipCliView: skipCli);
+        try
+        {
+            StartCampaign(
+                reloadSlot ?? ResolveStartupSlot(),
+                fresh: HasArgument("--fresh") && !bodySwitch,
+                skipCliView: skipCli);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                                      or InvalidDataException or ArgumentException)
+        {
+            GD.PushWarning($"agency campaign not loaded: {ex.Message}");
+            ShowMainMenu();
+            _shell.PushToast($"campaign not loaded: {ex.Message}", error: true);
+            return;
+        }
 
         if (!skipCli)
             ApplyCommandLine();
@@ -338,6 +356,20 @@ public partial class Main : Node2D
         {
             _shell.OpenMissions();
             GD.Print($"missions: offers={string.Join(",", _campaign.AvailableContracts.Select(item => item.Id))}");
+        }
+
+        if (HasArgument("--flight-control"))
+        {
+            _shell.OpenMissionControlPage(ArgumentValue("--flight-control"));
+            GD.Print($"flight control: body={_world.BodyKey} launchers={_agency?.Body(_world.BodyKey).Launchers.Count ?? 0}");
+        }
+        if (HasArgument("--moon-window") && _world.BodyKey == KnownBodies.Earth)
+        {
+            HandleMissionCommand(ShellCommand.FindMoonWindow, null);
+            if (_moonWindow is { } window)
+                GD.Print($"moon window: launch={window.LaunchUtc:O} burn={window.BurnUtc:O} arrival={window.ArrivalUtc:O} risk={window.RiskScore:F2}");
+            if (_moonApproach is { } approach)
+                GD.Print($"moon approach: close={approach.CloseApproach} missKm={approach.ApproachMissKm:F1} closestKm={approach.MinimumMoonDistanceKm:F1} injectionMps={approach.InjectionDeltaVMps:F0} captureMps={approach.CaptureDeltaVMps:F0}");
         }
 
         if (HasArgument("--maintenance"))
@@ -383,46 +415,65 @@ public partial class Main : Node2D
         var explicitSlot = ArgumentValue("--slot");
         if (!string.IsNullOrWhiteSpace(explicitSlot))
             return explicitSlot;
-
-        return _settings.LastSlotFor(_world.BodyKey) ?? CampaignSlotStore.DefaultSlotId;
+        var saveOverride = ArgumentValue("--save");
+        if (!string.IsNullOrWhiteSpace(saveOverride))
+            return new DirectoryInfo(Path.GetFullPath(saveOverride)).Name;
+        if (HasArgument("--nosave")) return "volatile";
+        var last = _settings.LastSlotFor(_world.BodyKey);
+        if (last is not null && _catalogue.TryGet(last, _fingerprints)?.State == SlotState.Ok)
+            return last;
+        return _catalogue.Create(NextCampaignName(), _fingerprints);
     }
 
     private void StartCampaign(
         string slotId,
         bool fresh,
-        bool ignoreCliSave = false,
         bool skipCliView = false)
     {
-        var fingerprint = BakeFingerprint.From(_world.Manifest);
+        if (Path.GetFileName(slotId) != slotId || slotId is "." or "..")
+            throw new ArgumentException("Invalid agency slot id.", nameof(slotId));
         string slotDirectory;
         string slotName;
 
-        // A UI body switch must never inherit --save from the original launch:
-        // that directory belongs to the previous body's fingerprint.
-        var saveOverride = ignoreCliSave ? null : ArgumentValue("--save");
+        // An agency slot spans all baked bodies, including when --save points
+        // to an explicit directory. A body switch keeps that same root.
+        var saveOverride = ArgumentValue("--save");
         if (!string.IsNullOrWhiteSpace(saveOverride))
         {
             slotDirectory = Path.GetFullPath(saveOverride);
             slotId = new DirectoryInfo(slotDirectory).Name;
-            slotName = _catalogue.TryGet(slotId, fingerprint)?.Name
+            slotName = _catalogue.TryGet(slotId, _fingerprints)?.Name
                        ?? CampaignSlotStore.DefaultName(slotId);
         }
         else
         {
             slotDirectory = Path.Combine(_settings.SaveRoot, slotId);
-            slotName = _catalogue.TryGet(slotId, fingerprint)?.Name
+            slotName = _catalogue.TryGet(slotId, _fingerprints)?.Name
                        ?? CampaignSlotStore.DefaultName(slotId);
         }
+
+        var saving = !HasArgument("--nosave");
+        _agencyStore = saving ? new AgencyCampaignStore(slotDirectory) : null;
+        _agency = _agencyStore is not null && File.Exists(_agencyStore.MetaPath) && !fresh
+            ? _agencyStore.Load(_fingerprints)
+            : AgencyCampaign.Create(_fingerprints);
+        if (_agencyStore is not null && (fresh || !File.Exists(_agencyStore.MetaPath)))
+        {
+            _agency.Name = slotName;
+            _agencyStore.Save(_agency);
+        }
+        var bodyDirectory = Path.Combine(slotDirectory, "bodies",
+            _agency.GenerationId.ToString("N"), _world.BodyKey);
 
         _campaign = new CampaignState(_world, _registry);
         _campaignService = new CampaignService(
             _world,
             _campaign,
-            slotDirectory,
+            bodyDirectory,
             slotId,
             slotName,
-            enabled: !HasArgument("--nosave"),
-            fresh: fresh);
+            enabled: saving,
+            fresh: false);
         _campaignService.Notified += (message, error) => _shell.PushToast(message, error);
         _campaignService.StatusChanged += QueueRedraw;
 
@@ -430,6 +481,13 @@ public partial class Main : Node2D
         _managementView.SetCampaign(_campaign);
 
         _campaignService.Load();
+        if (_campaignService.Store is null && saving)
+            throw new InvalidDataException("Body campaign is incompatible with its agency save.");
+        _agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
+        _campaign.RestoreMeta(_campaign.Meta);
+        _campaignService.MetaSaving += OnAgencyMetaSaving;
+        if (saving)
+            _campaignService.SaveSimulation();
         _started = true;
         _worldLayer.Visible = true;
         _shell.Close();
@@ -437,7 +495,8 @@ public partial class Main : Node2D
 
         if (string.IsNullOrWhiteSpace(saveOverride))
         {
-            _settings.SetLastSlot(_world.BodyKey, _campaignService.SlotId);
+            foreach (var key in _fingerprints.Keys)
+                _settings.SetLastSlot(key, _campaignService.SlotId);
         }
 
         var view = _campaignService.ViewState;
@@ -513,6 +572,37 @@ public partial class Main : Node2D
         QueueRedraw();
     }
 
+    private void OnAgencyMetaSaving(CampaignMeta meta)
+    {
+        if (_agency is null) return;
+        var knownFactory = _campaign.LoadedRegions
+            .SelectMany(region => _campaign.Buildings(region))
+            .Where(building => building.DefId == EngineFactoryState.BuildingId)
+            .ToArray();
+        if (knownFactory.Length > 0)
+            _agency.Body(_world.BodyKey).PartFactoryOperational = knownFactory.Any(
+                building => building.Status == BuildingStatus.Operational && !building.Paused);
+        var elapsed = meta.GameTimeHours - _agency.GameTimeHours;
+        if (elapsed > 0)
+            _agency.AdvanceProduction(elapsed,
+                key => _agency.Body(key).PartFactoryOperational);
+        _agency.CaptureFromBodyMeta(_world.BodyKey, meta);
+        if (_agencyStore is null) return;
+        _agencyStore.Save(_agency);
+        new CampaignStore(_agencyStore.SlotDirectory).SaveSummary(new SlotSummary
+        {
+            Id = _campaignService.SlotId,
+            Name = _agency.Name,
+            Path = _agencyStore.SlotDirectory,
+            CreatedUtc = _agency.CreatedUtc,
+            UpdatedUtc = _agency.UpdatedUtc,
+            LastPlayedUtc = DateTimeOffset.UtcNow,
+            BodyKey = _world.BodyKey,
+            Credits = _agency.Credits,
+            View = _campaignService.ViewState,
+        });
+    }
+
     private void ShowMainMenu()
     {
         _started = false;
@@ -529,8 +619,7 @@ public partial class Main : Node2D
         _managementView.Visible = false;
         _siteView.Visible = false;
 
-        var fingerprint = BakeFingerprint.From(_world.Manifest);
-        _shell.OpenMenu(_catalogue.List(fingerprint), _settings.LastSlotFor(_world.BodyKey));
+        _shell.OpenMenu(_catalogue.List(_fingerprints), _settings.LastSlotFor(_world.BodyKey));
         QueueRedraw();
     }
 
@@ -578,6 +667,28 @@ public partial class Main : Node2D
             && _campaign.Buildings(active).Any(building => building.DefId is "landing_pad" or "offshore_pad"
                 && building.Status == BuildingStatus.Operational);
         return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory, _campaign.Rockets, hasPad);
+    }
+
+    private ShellOverlay.MissionControlView CurrentMissionControlView()
+    {
+        var region = _campaign.Meta.ActiveRegionIndex;
+        var (lat, lon) = region is { } index
+            ? HexGrid.ToLatLon(new H3Index(index)) : (0.0, 0.0);
+        var buildings = region is { } active
+            ? _campaign.Buildings(active) : Array.Empty<BuildingInstance>();
+        var hasPad = buildings.Any(building => building.DefId is "landing_pad" or "offshore_pad"
+            && building.Status == BuildingStatus.Operational && !building.Paused);
+        var hasFactory = buildings.Any(building => building.DefId == EngineFactoryState.BuildingId
+            && building.Status == BuildingStatus.Operational && !building.Paused);
+        var body = _agency?.Body(_world.BodyKey);
+        return new ShellOverlay.MissionControlView(_world.BodyKey, lat, lon, region,
+            hasFactory, hasPad,
+            _campaign.EngineInventory,
+            body?.TankInventory ?? new Dictionary<string, long>(),
+            body?.PayloadInventory ?? new Dictionary<string, long>(),
+            (IReadOnlyList<LauncherAsset>?)body?.Launchers ?? Array.Empty<LauncherAsset>(),
+            _agency?.Flights.LastOrDefault(flight => flight.BodyKey == _world.BodyKey),
+            _moonWindow, _moonApproach);
     }
 
     private void ApplyRocketAutomation()
@@ -872,6 +983,13 @@ public partial class Main : Node2D
     {
         switch (command)
         {
+            case ShellCommand.QueueMissionPart:
+            case ShellCommand.AssembleMissionLauncher:
+            case ShellCommand.IntegrateMissionPayload:
+            case ShellCommand.LaunchOrbitalMission:
+            case ShellCommand.FindMoonWindow:
+                HandleMissionCommand(command, payload);
+                return;
             case ShellCommand.SetTestResource:
             {
                 var resourceParts = payload?.Split('|', 2);
@@ -965,14 +1083,20 @@ public partial class Main : Node2D
                     return;
                 }
 
-                _settings.SetLastSlot(_world.BodyKey, payload);
+                foreach (var key in _fingerprints.Keys)
+                    _settings.SetLastSlot(key, payload);
                 ReloadInto(payload);
                 return;
 
             case ShellCommand.NewCampaign:
-                var fingerprint = BakeFingerprint.From(_world.Manifest);
-                var id = _catalogue.Create(NextCampaignName(), new CampaignMeta(), fingerprint);
-                _settings.SetLastSlot(_world.BodyKey, id);
+                if (payload != StartingScenarios.FoundingId)
+                {
+                    _shell.PushToast("This starting scenario is unavailable.", error: true);
+                    return;
+                }
+                var id = _catalogue.Create(NextCampaignName(), _fingerprints);
+                foreach (var key in _fingerprints.Keys)
+                    _settings.SetLastSlot(key, id);
                 ReloadInto(id);
                 return;
 
@@ -990,11 +1114,12 @@ public partial class Main : Node2D
                     _shell.PushToast($"delete failed: {ex.Message}", error: true);
                 }
 
-                if (string.Equals(_settings.LastSlotFor(_world.BodyKey), payload, StringComparison.Ordinal))
-                    _settings.SetLastSlot(_world.BodyKey, null);
+                foreach (var key in _fingerprints.Keys)
+                    if (string.Equals(_settings.LastSlotFor(key), payload, StringComparison.Ordinal))
+                        _settings.SetLastSlot(key, null);
 
                 _shell.SetSlots(
-                    _catalogue.List(BakeFingerprint.From(_world.Manifest)),
+                    _catalogue.List(_fingerprints),
                     _settings.LastSlotFor(_world.BodyKey));
                 _shell.ShowSlots();
                 return;
@@ -1149,6 +1274,119 @@ public partial class Main : Node2D
         }
     }
 
+    private void HandleMissionCommand(ShellCommand command, string? payload)
+    {
+        if (_agency is null) return;
+        var view = CurrentMissionControlView();
+        switch (command)
+        {
+            case ShellCommand.QueueMissionPart:
+            {
+                var parts = payload?.Split('|', 2);
+                if (parts is not { Length: 2 }) return;
+                var kind = parts[0] == "tank" ? ProducedPartKind.Tank : ProducedPartKind.Payload;
+                var queued = _agency.TryQueuePart(_world.BodyKey, kind, parts[1], 1,
+                    view.HasFactory, out var reason);
+                if (queued)
+                {
+                    _agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
+                    _campaign.RestoreMeta(_campaign.Meta);
+                    _campaignService.SaveSimulation();
+                }
+                _shell.PushToast(reason, error: !queued);
+                return;
+            }
+            case ShellCommand.AssembleMissionLauncher:
+            {
+                var parts = payload?.Split('|');
+                if (parts is not { Length: 5 }
+                    || !int.TryParse(parts[2], out var stageCount)
+                    || !int.TryParse(parts[3], out var engines)
+                    || !int.TryParse(parts[4], out var tanks)) return;
+                var tank = MissionParts.Tank(parts[1]);
+                var structure = 100 + (tank?.PropellantCapacityKg ?? 0) * tanks * 0.1;
+                var stages = Enumerable.Range(0, stageCount)
+                    .Select(_ => new VehicleStageAssembly(parts[0], engines,
+                        parts[1] == "none" ? null : parts[1], tanks, structure)).ToArray();
+                var assembled = _agency.TryAssembleLauncher(_world.BodyKey,
+                    $"Launcher {_agency.Body(_world.BodyKey).Launchers.Count + 1}",
+                    stages, out _, out var reason);
+                if (assembled)
+                {
+                    _agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
+                    _campaign.RestoreMeta(_campaign.Meta);
+                    _campaignService.SaveSimulation();
+                }
+                _shell.PushToast(reason, error: !assembled);
+                return;
+            }
+            case ShellCommand.IntegrateMissionPayload:
+            {
+                var parts = payload?.Split('|', 2);
+                if (parts is not { Length: 2 } || !Guid.TryParse(parts[0], out var launcherId)) return;
+                var integrated = _agency.TryIntegratePayload(_world.BodyKey, launcherId,
+                    parts[1], out var reason);
+                if (integrated) _campaignService.SaveSimulation();
+                _shell.PushToast(reason, error: !integrated);
+                return;
+            }
+            case ShellCommand.LaunchOrbitalMission:
+            {
+                var parts = payload?.Split('|');
+                if (parts is not { Length: 3 } || !Guid.TryParse(parts[0], out var launcherId)
+                    || !int.TryParse(parts[1], out var profile)
+                    || !bool.TryParse(parts[2], out var overridePrediction)) return;
+                var launcher = _agency.Body(_world.BodyKey).Launchers.FirstOrDefault(item => item.Id == launcherId);
+                if (launcher is null) return;
+                var tank = MissionParts.Tank(launcher.Stages[0].TankPartId);
+                var diameter = tank?.DiameterM ??
+                    CampaignState.DefaultRocketDiameterM(EnginePresetCatalogue.Find(launcher.Stages[0].EnginePresetId)!);
+                var target = MissionProfiles.Target(_world.BodyKey, profile, view.LaunchLatitudeDeg);
+                var startHour = _agency.GameTimeHours;
+                var launched = _agency.TryLaunchOrbital(_world.BodyKey, launcherId, target,
+                    view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, diameter,
+                    view.HasPad, overridePrediction, out var flight, out var reason,
+                    targetAreaRegion: view.LaunchRegion);
+                if (launched && flight is not null)
+                {
+                    _campaign.Tick(_agency.GameTimeHours - startHour);
+                    _clock.Reset(_campaign.Meta.GameTimeHours);
+                    _campaignService.SaveSimulation();
+                    QueueRedraw();
+                    _shell.OpenMissionReplay(flight);
+                }
+                _shell.PushToast(reason, error: !launched || flight?.Result.OrbitAchieved != true);
+                return;
+            }
+            case ShellCommand.FindMoonWindow:
+            {
+                if (_world.BodyKey != KnownBodies.Earth)
+                {
+                    _shell.PushToast("Lunar transfer starts from Earth.", error: true);
+                    return;
+                }
+                try
+                {
+                    var parking = MissionProfiles.Target(KnownBodies.Earth, 0, view.LaunchLatitudeDeg);
+                    _moonWindow = MoonWindowFinder.Recommend(parking,
+                        view.LaunchLatitudeDeg, view.LaunchLongitudeDeg,
+                        _agency.CurrentDateUtc);
+                    _moonApproach = TranslunarTrajectory.Solve(_moonWindow, parking,
+                        view.LaunchLatitudeDeg, view.LaunchLongitudeDeg);
+                    _shell.PushToast($"Window: {_moonWindow.LaunchUtc:dd MMM yyyy HH:mm} UTC; "
+                        + $"approach {_moonApproach.ApproachMissKm:N0} km from target");
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                {
+                    _moonWindow = null;
+                    _moonApproach = null;
+                    _shell.PushToast(ex.Message, error: true);
+                }
+                return;
+            }
+        }
+    }
+
     private void SaveAfterMissionAction()
     {
         _campaignService.SetViewState(CaptureView());
@@ -1192,17 +1430,11 @@ public partial class Main : Node2D
         {
             using var targetWorld = OpenBody(target);
             var fingerprint = BakeFingerprint.From(targetWorld.Manifest);
-            var slotId = _settings.LastSlotFor(target);
-            var slot = slotId is null ? null : _catalogue.TryGet(slotId, fingerprint);
-
-            if (slot is null || slot.State != SlotState.Ok)
-            {
-                slotId = _catalogue.Create(
-                    $"{KnownBodies.DisplayName(target)} Campaign {NextCampaignNumber(fingerprint)}",
-                    new CampaignMeta(),
-                    fingerprint);
-            }
-
+            if (_agency is null || !_agency.Fingerprints.TryGetValue(target, out var saved)
+                || fingerprint != saved)
+                throw new InvalidDataException("The target body bake is not part of this agency campaign.");
+            var slotId = _campaignService?.SlotId
+                ?? throw new InvalidDataException("No agency slot is active.");
             _settings.SetLastSlot(target, slotId);
             _pendingBody = target;
             _pendingSlot = slotId;
@@ -1219,10 +1451,7 @@ public partial class Main : Node2D
     }
 
     private string NextCampaignName()
-        => $"Campaign {NextCampaignNumber(BakeFingerprint.From(_world.Manifest))}";
-
-    private int NextCampaignNumber(BakeFingerprint fingerprint)
-        => _catalogue.List(fingerprint).Count + 1;
+        => $"Agency Campaign {_catalogue.List(_fingerprints).Count + 1}";
 
     private void ApplyCommandLine()
     {
@@ -3274,6 +3503,21 @@ public partial class Main : Node2D
         {
             return false;
         }
+    }
+
+    private static IReadOnlyDictionary<string, BakeFingerprint> AvailableFingerprints(BodyWorld active)
+    {
+        var result = new Dictionary<string, BakeFingerprint>(StringComparer.Ordinal)
+        {
+            [active.BodyKey] = BakeFingerprint.From(active.Manifest),
+        };
+        foreach (var key in KnownBodies.ReadyKeys)
+        {
+            if (result.ContainsKey(key) || !HasBodyBake(key)) continue;
+            using var world = OpenBody(key);
+            result[key] = BakeFingerprint.From(world.Manifest);
+        }
+        return result;
     }
 
     private static BodyWorld OpenBody(string bodyKey)

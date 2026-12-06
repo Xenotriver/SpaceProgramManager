@@ -1,21 +1,41 @@
-# Save format (v6)
+# Save format (v7 agency, v6 body shards)
 
-The campaign save is a directory ("slot") containing one metadata file, one
-derived summary, and one JSON shard per region that has installations. The
-implementation is `Sim/Campaign/CampaignStore.cs` and
-`Sim/Campaign/CampaignSlotStore.cs`; this document is the contract. The current
-schema is **v6**; v1 through v5 saves are read and migrated in memory, never
-overwritten on load.
+The playable campaign is a v7 agency slot. Its root `campaign.json` is
+authoritative for the shared UTC clock, treasury, research, contracts, events,
+per-body physical inventory, produced parts, launchers, satellites and guided
+flight records. `AgencyCampaignStore` and `AgencySlotStore` own this layer.
+Region installations and local factory state remain in v6 `CampaignStore`
+shards under `bodies/<generationId>/<bodyKey>/`. `AgencyMetaBridge` copies the
+shared and local fields at load/save boundaries. `slot.json` is a rebuildable
+summary and view cache, not campaign authority.
 
-An isolated `AgencyCampaignStore` prototype reads and writes v7 agency metadata
-for multiple baked bodies, with one shared treasury and per-body inventories.
-It is not connected to the game or the slot browser yet. Existing v6 slots
-remain the runtime format. The v7 store refuses unsupported versions and bake
-fingerprint changes before writing; no in-place v6 migration is planned.
-The prototype now also stores local tank/payload inventories, production queues,
-assembled launchers, orbital satellites and flight records. It is not a
-complete runtime save contract until region shards and the slot browser move
-to the agency layout.
+Older v1–v6 root slots are listed as archived/incompatible and never
+overwritten or migrated in place. The v7 store checks every baked body's
+fingerprint and the agency generation ID before replacing an existing root.
+The detailed v6 contract below still governs each body shard; it does not
+describe the v7 root's JSON shape.
+
+## v7 root layout
+
+```
+user://saves/<agency-slot>/
+├─ campaign.json                   # authoritative v7 agency metadata
+├─ campaign.json.bak               # preceding agency metadata
+├─ slot.json                       # derived slot summary and UI state
+└─ bodies/<generationId>/
+   ├─ earth/                       # v6 body metadata + region shards
+   ├─ moon/
+   └─ mars/
+```
+
+Only bodies with an available bake are included. Local inventory starts on
+Earth in the 1946 scenario; Moon and Mars begin empty. Body switching uses the
+same agency slot and preserves its global clock and economy. The body's v6
+metadata is a local implementation detail; its duplicated global fields are
+refreshed from the agency root when that body is loaded. A changed bake or an
+unknown root version disables the slot rather than replacing it.
+
+## Legacy v6 body shard format
 
 ## Layout
 

@@ -1,0 +1,179 @@
+namespace Sim.Mission;
+
+public sealed record TranslunarSample(double HoursAfterBurn, double EarthDistanceKm,
+    double MoonDistanceKm, double MoonRelativeSpeedMps);
+
+public sealed record TranslunarResult(bool CloseApproach, double InjectionDeltaVMps,
+    double ApproachMissKm, double MoonRelativeSpeedMps, double CaptureDeltaVMps,
+    double FlightHours, IReadOnlyList<TranslunarSample> Samples)
+{
+    public double MinimumMoonDistanceKm => Samples.Count == 0 ? double.PositiveInfinity
+        : Samples.Min(sample => sample.MoonDistanceKm);
+    public bool LunarImpact => MinimumMoonDistanceKm <= 1737.4;
+}
+
+/// <summary>
+/// Numerical Earth-Moon transfer shooting against DE440 geometry. The vehicle
+/// is a point mass after a transfer impulse; Earth and Moon gravity are
+/// integrated in 3D. A capture burn is budgeted at the approach point, but
+/// powered lunar orbit insertion and descent are separate future phases.
+/// </summary>
+public static class TranslunarTrajectory
+{
+    private const double EarthMu = 398600.4418; // km^3 / s^2
+    private const double MoonMu = 4902.8001;
+    private const double EarthRadiusKm = 6371;
+    private const double MoonRadiusKm = 1737.4;
+    private const double StepSeconds = 60;
+
+    private readonly record struct State(Vector3d Position, Vector3d Velocity);
+    private readonly record struct Derivative(Vector3d Position, Vector3d Velocity);
+
+    public static TranslunarResult Solve(LunarWindow window, OrbitTarget parking,
+        double launchLatitudeDeg, double launchLongitudeDeg,
+        double approachAltitudeKm = 10_000, MoonEphemeris? ephemeris = null)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ephemeris ??= MoonEphemeris.Default;
+        if (parking.BodyKey != "earth" || parking.PeriapsisKm < 100
+            || parking.ApoapsisKm < parking.PeriapsisKm
+            || !double.IsFinite(approachAltitudeKm) || approachAltitudeKm is < 1_000 or > 60_000
+            || !double.IsFinite(window.FlightHours) || window.FlightHours is < 24 or > 240)
+            throw new ArgumentException("Invalid translunar target or parking orbit.");
+        var coast = (window.BurnUtc - window.LaunchUtc).TotalHours;
+        var (radial, tangent) = MoonWindowFinder.ParkingFrame(parking,
+            launchLatitudeDeg, launchLongitudeDeg, window.LaunchUtc, coast);
+        var radius = EarthRadiusKm + parking.PeriapsisKm;
+        var apoapsis = EarthRadiusKm + parking.ApoapsisKm;
+        var parkingSemiMajor = (radius + apoapsis) / 2;
+        var parkingSpeed = Math.Sqrt(EarthMu * (2 / radius - 1 / parkingSemiMajor));
+        var arrivalMoon = ephemeris.At(window.ArrivalUtc);
+        var arrivalDirection = arrivalMoon.PositionKm.Normalized;
+        var approachRadial = -arrivalDirection;
+        var target = arrivalMoon.PositionKm + approachRadial * (MoonRadiusKm + approachAltitudeKm);
+        var transferSemiMajor = (radius + arrivalMoon.PositionKm.Length) / 2;
+        var transferSpeed = Math.Sqrt(EarthMu * (2 / radius - 1 / transferSemiMajor));
+        var position = radial * radius;
+        var velocity = tangent * transferSpeed;
+
+        var totalSeconds = (window.ArrivalUtc - window.BurnUtc).TotalSeconds;
+        var steps = (int)Math.Ceiling(totalSeconds / StepSeconds);
+        var step = totalSeconds / steps;
+        var moon = new Vector3d[steps + 1];
+        var moonMid = new Vector3d[steps];
+        for (var index = 0; index <= steps; index++)
+        {
+            moon[index] = ephemeris.At(window.BurnUtc.AddSeconds(index * step)).PositionKm;
+            if (index < steps)
+                moonMid[index] = ephemeris.At(window.BurnUtc.AddSeconds((index + 0.5) * step)).PositionKm;
+        }
+
+        // Finite-difference shooting adjusts all three velocity components.
+        // A bounded correction keeps a poor initial window from producing an
+        // unphysical one-step solution.
+        foreach (var gravityScale in new[] { 0.0, 0.25, 0.5, 0.75, 1.0 })
+        {
+            for (var iteration = 0; iteration < 12; iteration++)
+            {
+                var baseEnd = Integrate(position, velocity, moon, moonMid, step,
+                    gravityScale).Position;
+                var residual = target - baseEnd;
+                if (residual.Length < 20) break;
+                const double perturb = 0.0001; // 0.1 m/s
+                var dx = (Integrate(position, velocity + new Vector3d(perturb, 0, 0),
+                    moon, moonMid, step, gravityScale).Position - baseEnd) / perturb;
+                var dy = (Integrate(position, velocity + new Vector3d(0, perturb, 0),
+                    moon, moonMid, step, gravityScale).Position - baseEnd) / perturb;
+                var dz = (Integrate(position, velocity + new Vector3d(0, 0, perturb),
+                    moon, moonMid, step, gravityScale).Position - baseEnd) / perturb;
+                var correction = SolveLinear(dx, dy, dz, residual);
+                if (!double.IsFinite(correction.Length)) break;
+                var maximumCorrection = residual.Length < 10_000 ? 0.05 : 0.3;
+                if (correction.Length > maximumCorrection)
+                    correction *= maximumCorrection / correction.Length;
+                var bestVelocity = velocity;
+                var bestMiss = residual.Length;
+                for (var fraction = 1.0; fraction >= 1.0 / 1024; fraction *= 0.5)
+                {
+                    var candidate = velocity + correction * fraction;
+                    var candidateMiss = (target - Integrate(position, candidate,
+                        moon, moonMid, step, gravityScale).Position).Length;
+                    if (candidateMiss >= bestMiss) continue;
+                    bestMiss = candidateMiss;
+                    bestVelocity = candidate;
+                }
+                if (bestVelocity == velocity) break;
+                velocity = bestVelocity;
+            }
+        }
+
+        var samples = new List<TranslunarSample>();
+        var end = Integrate(position, velocity, moon, moonMid, step, 1, samples);
+        var miss = (end.Position - target).Length;
+        var closest = samples.MinBy(sample => sample.MoonDistanceKm)!;
+        var approachRadius = closest.MoonDistanceKm;
+        var approachSpeed = closest.MoonRelativeSpeedMps / 1000;
+        var vInfinitySquared = Math.Max(0,
+            approachSpeed * approachSpeed - 2 * MoonMu / approachRadius);
+        const double captureAltitudeKm = 100;
+        var captureRadius = MoonRadiusKm + captureAltitudeKm;
+        var periapsisSpeed = Math.Sqrt(vInfinitySquared + 2 * MoonMu / captureRadius);
+        var circularSpeed = Math.Sqrt(MoonMu / captureRadius);
+        return new TranslunarResult(closest.MoonDistanceKm < 20_000
+                                    && samples.All(sample => sample.EarthDistanceKm > EarthRadiusKm
+                                        && sample.MoonDistanceKm > MoonRadiusKm),
+            (velocity - tangent * parkingSpeed).Length * 1000, miss,
+            closest.MoonRelativeSpeedMps, (periapsisSpeed - circularSpeed) * 1000,
+            totalSeconds / 3600, samples);
+    }
+
+    private static State Integrate(Vector3d position, Vector3d velocity,
+        IReadOnlyList<Vector3d> moon, IReadOnlyList<Vector3d> moonMid,
+        double step, double gravityScale, List<TranslunarSample>? samples = null)
+    {
+        var state = new State(position, velocity);
+        for (var index = 0; index < moonMid.Count; index++)
+        {
+            var k1 = Rate(state, moon[index], gravityScale);
+            var k2 = Rate(Add(state, k1, step / 2), moonMid[index], gravityScale);
+            var k3 = Rate(Add(state, k2, step / 2), moonMid[index], gravityScale);
+            var k4 = Rate(Add(state, k3, step), moon[index + 1], gravityScale);
+            state = new State(
+                state.Position + (k1.Position + k2.Position * 2 + k3.Position * 2 + k4.Position) * (step / 6),
+                state.Velocity + (k1.Velocity + k2.Velocity * 2 + k3.Velocity * 2 + k4.Velocity) * (step / 6));
+            if (samples is not null && (index % 10 == 0 || index == moonMid.Count - 1
+                                        || state.Position.Length < EarthRadiusKm
+                                        || (state.Position - moon[index + 1]).Length < MoonRadiusKm))
+                samples.Add(new TranslunarSample((index + 1) * step / 3600,
+                    state.Position.Length, (state.Position - moon[index + 1]).Length,
+                    (state.Velocity - (moon[index + 1] - moon[index]) / step).Length * 1000));
+        }
+        return state;
+    }
+
+    private static State Add(State state, Derivative derivative, double scale)
+        => new(state.Position + derivative.Position * scale,
+            state.Velocity + derivative.Velocity * scale);
+
+    private static Derivative Rate(State state, Vector3d moon, double gravityScale)
+    {
+        var earthDistance = Math.Max(1, state.Position.Length);
+        var moonOffset = moon - state.Position;
+        var moonDistance = Math.Max(1, moonOffset.Length);
+        var acceleration = state.Position * (-EarthMu / Math.Pow(earthDistance, 3))
+            + moonOffset * (gravityScale * MoonMu / Math.Pow(moonDistance, 3))
+            - moon * (gravityScale * MoonMu / Math.Pow(moon.Length, 3));
+        return new Derivative(state.Velocity, acceleration);
+    }
+
+    private static Vector3d SolveLinear(Vector3d a, Vector3d b, Vector3d c, Vector3d result)
+    {
+        var determinant = Vector3d.Dot(a, Vector3d.Cross(b, c));
+        if (Math.Abs(determinant) < 1e-12)
+            return new Vector3d(double.NaN, double.NaN, double.NaN);
+        return new Vector3d(
+            Vector3d.Dot(result, Vector3d.Cross(b, c)) / determinant,
+            Vector3d.Dot(a, Vector3d.Cross(result, c)) / determinant,
+            Vector3d.Dot(a, Vector3d.Cross(b, result)) / determinant);
+    }
+}

@@ -97,21 +97,23 @@ The XLR11 research order uses a typed `engine:<presetId>` contract counter:
 and updates the saved progress, never the resource stockpile. Missions also
 shows completed but unclaimed contracts so the player can collect the payout.
 
-The next architecture is being built alongside this v6 runtime. `Sim/Time`
-defines scenario epochs and deterministic UTC conversion;
-`AgencyCampaign` and `AgencyCampaignStore` prototype v7 metadata with shared
-agency funds and physical per-body inventories. They are not yet wired to
-`CampaignService`, body switching or the slot browser. `MissionPlanner`
-supplies only a patched-conic preflight budget for staged
-vehicles. It does not generate windows or execute flights. The current runtime
-still has one body per slot and the vertical rocket test remains its only
-flight. See [`m6-m65-plan.md`](m6-m65-plan.md) for the completion contract.
+`Sim/Time` defines scenario epochs and deterministic UTC conversion. The v7
+`AgencyCampaign` root owns shared funds, research, contracts, events, clock and
+per-body physical inventories. `AgencySlotStore` lists playable v7 slots and
+archived v1–v6 roots. `Main` loads a body-specific v6 shard through
+`CampaignService`; `AgencyMetaBridge` copies shared and local fields at the
+boundary. Body switching keeps the agency slot and its generation ID, while
+the bake fingerprint gate applies to every body. See
+[`save-format.md`](save-format.md) for ownership and layout.
 
-Subsequent `Sim/Mission` work adds stage and payload catalogues, 3D guided
-point-mass ascent, persistent orbital assets and an embedded DE440 lunar
-position series. `MoonWindowFinder` searches launch and first-orbit burn times
-against that series. These modules are currently independent of the Godot
-campaign service; the older vertical flight remains the runtime launch path.
+`Sim/Mission` includes staged vehicle and payload catalogues, a preflight
+delta-v budget, 3D guided point-mass ascent, orbital satellites and the
+embedded DE440 Moon position series. `MoonWindowFinder` ranks launch and
+first-orbit burn times. Mission Control connects part production, assembly,
+payload integration, orbital launch and replay to the agency. The numerical
+`TranslunarTrajectory` currently computes an Earth–Moon close approach and
+capture estimate; powered lunar capture, descent and mission execution are
+unfinished. The older vertical test rocket remains a separate hardware path.
 
 For M6.5, regional rover routes now pass actual fine-hex elevations into the
 movement model, and site sunlight uses a seasonal/daylight average with the

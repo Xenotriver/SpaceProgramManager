@@ -52,7 +52,9 @@ public sealed class AgencyCampaignStore
         if (File.Exists(MetaPath))
         {
             // Loading first also rejects an older schema and a changed bake.
-            _ = Load(state.Fingerprints);
+            var existing = Load(state.Fingerprints);
+            if (existing.GenerationId != state.GenerationId)
+                throw new InvalidDataException("A different agency owns this slot; it was not changed.");
         }
 
         Directory.CreateDirectory(SlotDirectory);
@@ -77,7 +79,16 @@ public sealed class AgencyCampaignStore
         if (scenario?.EpochUtc is not { } epoch || epoch != state.EpochUtc
             || !double.IsFinite(state.GameTimeHours) || state.GameTimeHours < 0
             || !double.IsFinite(state.Credits) || state.Credits < 0
-            || !double.IsFinite(state.SciencePoints) || state.SciencePoints < 0)
+            || !double.IsFinite(state.SciencePoints) || state.SciencePoints < 0
+            || string.IsNullOrWhiteSpace(state.Name)
+            || state.GenerationId == Guid.Empty
+            || state.Fingerprints is null || state.Bodies is null
+            || !state.Bodies.ContainsKey(state.ActiveBodyKey)
+            || state.CreatedUtc.Offset != TimeSpan.Zero
+            || state.UpdatedUtc.Offset != TimeSpan.Zero
+            || state.RngSeed == 0 || state.RngState == 0
+            || state.UnlockedTechs is null || state.Contracts is null
+            || state.PendingEvents is null || state.EventLog is null)
             throw new InvalidDataException("Invalid agency scenario, calendar or economy.");
         if (state.Fingerprints.Count != expected.Count || state.Bodies.Count != expected.Count)
             throw new InvalidDataException("Agency body set differs from the available bakes.");
@@ -86,6 +97,10 @@ public sealed class AgencyCampaignStore
             if (!state.Fingerprints.TryGetValue(key, out var stored) || stored != fingerprint
                 || !state.Bodies.TryGetValue(key, out var body) || body is null)
                 throw new InvalidDataException($"Bake mismatch or missing body: {key}.");
+            if (body.Stockpile is null || body.EngineInventory is null
+                || body.TankInventory is null || body.PayloadInventory is null
+                || body.Launchers is null || body.PartOrders is null)
+                throw new InvalidDataException($"Missing inventory or vehicles on {key}.");
             if (body.Stockpile.Any(pair => string.IsNullOrWhiteSpace(pair.Key)
                     || !double.IsFinite(pair.Value) || pair.Value < 0)
                 || body.EngineInventory.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value < 0)
@@ -108,6 +123,8 @@ public sealed class AgencyCampaignStore
                     : order.Kind != ProducedPartKind.Payload || MissionParts.Payload(order.PartId) is null)))
                 throw new InvalidDataException($"Invalid production queue on {key}.");
         }
+        if (state.Satellites is null || state.Flights is null)
+            throw new InvalidDataException("Missing agency flight assets.");
         var ids = new HashSet<Guid>();
         foreach (var satellite in state.Satellites)
         {
