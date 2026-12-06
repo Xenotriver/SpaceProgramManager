@@ -38,7 +38,7 @@ Snapshot: **2026-12-06**. Moon, Mars and Earth are playable in one v7 agency cam
 | Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
 | Rocket tests | **Orbital M6 slice** — staged launchers, uncrewed payloads, guided ascent, persisted flight and replay from Mission Control |
 | Mission planning | **Partial M6** — orbital preflight and launch, optional Earth orbit contract, multi-satellite phasing and Earth target area, DE440 lunar windows and numerical close-approach prototype; lunar capture/landing remain open |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 47 headless Godot checks (including rocket assembly), 20 ms p95 frame budget |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 50 headless Godot checks (including Mission Control and lunar preview), 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
 mirrored in the working plan at `~/.opencode/plan/game_development_plan.md`.

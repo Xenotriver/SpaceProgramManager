@@ -222,3 +222,12 @@ jobs:
           run_smoke earth earth-area --view=area --region=590500691156402175
           run_smoke earth earth-area-iso --view=area --region=590500691156402175 --projection=iso
           run_smoke earth earth-fleet --view=area --fleet
+
+          # M6 agency flight centre and offline lunar trajectory preview.
+          run_smoke earth earth-mission-assembly --flight-control=assembly
+          grep -q 'flight control: body=earth' "$RUNNER_TEMP/spm-ci-earth-mission-assembly.log"
+          run_smoke earth earth-mission-flight --flight-control=flight
+          grep -q 'flight control: body=earth' "$RUNNER_TEMP/spm-ci-earth-mission-flight.log"
+          run_smoke earth earth-moon-window --flight-control=flight --moon-window
+          grep -q 'moon window: launch=' "$RUNNER_TEMP/spm-ci-earth-moon-window.log"
+          grep -q 'moon approach: close=' "$RUNNER_TEMP/spm-ci-earth-moon-window.log"
