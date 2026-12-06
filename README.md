@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. Spontaneous equipment failures now use a lower gameplay hazard; event-choice failures and saved damage remain. The test stand shows graded anomaly penalties and uncertainty for feed/separation warnings. Verification includes **280 C# tests and 22 pipeline tests**; see the development guide for headless checks.
+Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. Spontaneous equipment failures now use a lower gameplay hazard; event-choice failures and saved damage remain. The test stand shows graded anomaly penalties and uncertainty for feed/separation warnings. Verification includes **281 C# tests and 22 pipeline tests**; see the development guide for headless checks.
 
 | Area | State |
 |---|---|
@@ -188,6 +188,17 @@ Severe failures destroy an installation but can still be repaired. Repairs finis
 in game time, so switching screens or saving mid-repair is safe. An operational
 installation can also fail spontaneously at a low per-hour hazard rate; paused
 ones are skipped.
+
+**Test resource editor (`I`)**
+
+While playing, press `I` (or choose **Test resources** from Pause) to open the
+sandbox stockpile editor. Select a resource, type an exact non-negative amount,
+and press Enter to save it to the active campaign. The paged list includes
+starting resources, materials used by building/rover/repair definitions, and
+resources already present in the save, plus credits and science points. It
+includes metals even when your stockpile is empty; it does not treat electricity
+as stored cargo. This overrides normal economy rules for testing and changes
+the current save immediately; it is not a reward or a cheat-free gameplay action.
 
 **Region view**
 

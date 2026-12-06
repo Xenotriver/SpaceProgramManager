@@ -142,6 +142,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--tech` | Open the tech tree after startup. |
 | `--missions` | Open the contracts and events screen after startup. |
 | `--maintenance` | Open the failures and repairs screen after startup. |
+| `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay); no resources change until a value is applied. |
 
 Power is regional, not campaign-wide. A damaged solar array supplies no power
 until repaired, including after a save/reload; a factory with a queued order

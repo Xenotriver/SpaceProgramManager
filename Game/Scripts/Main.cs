@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using Godot;
@@ -248,6 +249,12 @@ public partial class Main : Node2D
         _shell.MissionViewProvider = CurrentMissionsView;
         _shell.MaintenanceViewProvider = CurrentMaintenanceView;
         _shell.FactoryViewProvider = CurrentFactoryView;
+        _shell.TestResourcesProvider = () =>
+            new[] { new ShellOverlay.TestResourceRow("credits", _campaign.Meta.Credits),
+                    new ShellOverlay.TestResourceRow("science", _campaign.Meta.SciencePoints) }
+                .Concat(_campaign.TestResourceIds().Select(id =>
+                    new ShellOverlay.TestResourceRow(id, _campaign.Meta.Stockpile.GetValueOrDefault(id))))
+                .ToArray();
 
         GD.Print($"{KnownBodies.DisplayName(_world.BodyKey)} loaded: {_world.Regions.Count} regions, {_world.Biomes.Count} biomes.");
 
@@ -335,6 +342,12 @@ public partial class Main : Node2D
 
         if (HasArgument("--maintenance"))
             _shell.OpenMaintenance();
+
+        if (HasArgument("--test-resources"))
+        {
+            _shell.OpenTestResources();
+            GD.Print($"test resources: {string.Join(",", _campaign.TestResourceIds())}");
+        }
 
         if (HasArgument("--hardware"))
         {
@@ -859,6 +872,23 @@ public partial class Main : Node2D
     {
         switch (command)
         {
+            case ShellCommand.SetTestResource:
+            {
+                var resourceParts = payload?.Split('|', 2);
+                if (_campaignService.Store is null || resourceParts is not { Length: 2 }
+                    || !double.TryParse(resourceParts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var amount))
+                {
+                    _shell.PushToast("A writable campaign and valid amount are required.", error: true);
+                    return;
+                }
+                var changed = _campaign.TrySetTestResource(resourceParts[0], amount, out var message);
+                var saved = !changed || _campaignService.SaveSimulation();
+                if (!saved)
+                    message = "Amount changed in memory, but saving failed; check the save status.";
+                _shell.PushToast(message, error: !changed || !saved);
+                QueueRedraw();
+                return;
+            }
             case ShellCommand.AssembleRocket:
             {
                 var preset = EnginePresetCatalogue.Find(payload);
@@ -1739,6 +1769,10 @@ public partial class Main : Node2D
 
             case Key.X when !_shell.IsOpen:
                 _shell.OpenMaintenance();
+                break;
+
+            case Key.I when !_shell.IsOpen:
+                _shell.OpenTestResources();
                 break;
 
             case Key.G when _mode == Mode.Region:

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Godot;
 using Sim.Campaign;
@@ -41,6 +42,7 @@ public enum ShellCommand
     AssembleRocket,
     DisassembleRocket,
     LaunchRocket,
+    SetTestResource,
 }
 
 /// <summary>
@@ -69,6 +71,8 @@ public partial class ShellOverlay : Node2D
         EnginePresets,
         Factories,
         Rockets,
+        TestResources,
+        ResourceAmount,
     }
 
     private const float RowHeight = 46f;
@@ -128,6 +132,9 @@ public partial class ShellOverlay : Node2D
     private int _factoryIndex;
     private int _factoryPresetIndex;
     private int _rocketIndex;
+    private int _resourcePage;
+    private string _resourceId = string.Empty;
+    private string _resourceInput = string.Empty;
     private Guid? _confirmQueueCancellation;
 
     private Screen _screen = Screen.Closed;
@@ -148,6 +155,8 @@ public partial class ShellOverlay : Node2D
         IReadOnlyList<EngineProductionOrder> Queue, string? ToolingPresetId, int CompletedWithTooling);
     public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories,
         IReadOnlyDictionary<string, long> Inventory, IReadOnlyList<RocketState> Rockets, bool HasLaunchPad);
+    public sealed record TestResourceRow(string Id, double Amount);
+    public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
     public Func<FactoryView>? FactoryViewProvider { get; set; }
 
     /// <summary>Save root shown in settings.</summary>
@@ -466,6 +475,22 @@ public partial class ShellOverlay : Node2D
         QueueRedraw();
     }
 
+    /// <summary>Opens the explicit campaign resource sandbox (never a normal economy action).</summary>
+    public void OpenTestResources()
+    {
+        if (_screen is Screen.TestResources or Screen.ResourceAmount)
+        {
+            Close();
+            return;
+        }
+
+        _returnScreen = _screen == Screen.Pause ? Screen.Pause : Screen.Closed;
+        _screen = Screen.TestResources;
+        _resourcePage = 0;
+        _selected = 0;
+        QueueRedraw();
+    }
+
     public void OpenRockets()
     {
         OpenFactories();
@@ -771,6 +796,34 @@ public partial class ShellOverlay : Node2D
 
     private void HandleKey(InputEventKey key)
     {
+        if (_screen == Screen.ResourceAmount)
+        {
+            switch (key.Keycode)
+            {
+                case Key.Escape:
+                    Back();
+                    return;
+                case Key.Enter or Key.KpEnter:
+                    _selected = 1;
+                    ActivateSelected();
+                    return;
+                case Key.Backspace:
+                    if (_resourceInput.Length > 0)
+                        _resourceInput = _resourceInput[..^1];
+                    QueueRedraw();
+                    return;
+            }
+
+            var typed = (char)key.Unicode;
+            if (!key.CtrlPressed && _resourceInput.Length < 20
+                && (char.IsAsciiDigit(typed) || typed is '.' or ','))
+            {
+                _resourceInput += typed == ',' ? '.' : typed;
+                QueueRedraw();
+            }
+            return;
+        }
+
         if (_screen == Screen.Search)
         {
             switch (key.Keycode)
@@ -964,6 +1017,11 @@ public partial class ShellOverlay : Node2D
                 QueueRedraw();
                 return;
 
+            case ShellCommand.SetTestResource:
+                Command?.Invoke(row.Command, row.Payload);
+                Back();
+                return;
+
             case ShellCommand.InstallEngineTooling:
             case ShellCommand.QueueEngine:
                 _confirmQueueCancellation = null;
@@ -1006,9 +1064,39 @@ public partial class ShellOverlay : Node2D
             Back();
             return;
         }
+        if (_screen == Screen.TestResources && row.Payload is { } resource
+            && resource.StartsWith("resource:", StringComparison.Ordinal))
+        {
+            _resourceId = resource["resource:".Length..];
+            _resourceInput = string.Empty;
+            _screen = Screen.ResourceAmount;
+            _selected = 1;
+            QueueRedraw();
+            return;
+        }
 
         switch (row.Payload)
         {
+            case "next-resource-page":
+                _resourcePage++;
+                _selected = 0;
+                QueueRedraw();
+                break;
+
+            case "previous-resource-page":
+                _resourcePage = Math.Max(0, _resourcePage - 1);
+                _selected = 0;
+                QueueRedraw();
+                break;
+
+            case "screen:test-resources":
+                _returnScreen = _screen == Screen.Pause ? Screen.Pause : Screen.Closed;
+                _screen = Screen.TestResources;
+                _resourcePage = 0;
+                _selected = 0;
+                QueueRedraw();
+                break;
+
             case "next-factory":
                 _factoryIndex = (_factoryIndex + 1) % Math.Max(1, FactoryViewProvider?.Invoke().Factories.Count ?? 0);
                 _confirmQueueCancellation = null;
@@ -1127,7 +1215,13 @@ public partial class ShellOverlay : Node2D
             case Screen.Missions:
             case Screen.Maintenance:
             case Screen.Hardware:
+            case Screen.TestResources:
                 _screen = _returnScreen;
+                break;
+
+            case Screen.ResourceAmount:
+                _screen = Screen.TestResources;
+                _resourceInput = string.Empty;
                 break;
 
             case Screen.EnginePresets:
@@ -1265,6 +1359,8 @@ public partial class ShellOverlay : Node2D
                 specs.Add(new RowSpec("Resume", null, "Esc", true, ShellCommand.None, "close"));
                 specs.Add(new RowSpec("Save now", "Campaign is also autosaved on every change", "F5",
                     true, ShellCommand.SaveNow, null));
+                specs.Add(new RowSpec("Test resources", "Sandbox override · directly changes this campaign save", "I",
+                    true, ShellCommand.None, "screen:test-resources"));
                 specs.Add(new RowSpec("Tech tree", "Spend science points on new technology", "T",
                     true, ShellCommand.None, "screen:tech"));
                 specs.Add(new RowSpec("Rover fleet", "Buy rovers and inspect cross-region trips", "R",
@@ -1616,6 +1712,39 @@ public partial class ShellOverlay : Node2D
                 subtitle = "Single-stage vertical flights · mass and drag are simplified";
                 hint = "↑↓ select · Enter choose · Esc back";
                 BuildRocketRows(specs);
+                break;
+
+            case Screen.TestResources:
+                title = "TEST RESOURCES";
+                subtitle = "Sandbox override · saved immediately · not earned through gameplay";
+                hint = "↑↓ choose · Enter edit · Esc back";
+                var resources = TestResourcesProvider?.Invoke() ?? Array.Empty<TestResourceRow>();
+                const int pageSize = 7;
+                var pages = Math.Max(1, (resources.Count + pageSize - 1) / pageSize);
+                _resourcePage = Math.Clamp(_resourcePage, 0, pages - 1);
+                foreach (var resource in resources.Skip(_resourcePage * pageSize).Take(pageSize))
+                    specs.Add(new RowSpec(resource.Id, null, $"{resource.Amount:N2}  ›",
+                        true, ShellCommand.None, $"resource:{resource.Id}"));
+                if (_resourcePage > 0)
+                    specs.Add(new RowSpec("Previous page", null, null, true, ShellCommand.None, "previous-resource-page"));
+                if (_resourcePage + 1 < pages)
+                    specs.Add(new RowSpec("Next page", null, $"{_resourcePage + 1}/{pages}  ›",
+                        true, ShellCommand.None, "next-resource-page"));
+                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+                break;
+
+            case Screen.ResourceAmount:
+                title = $"SET {_resourceId.ToUpperInvariant()}";
+                subtitle = $"Current: {(TestResourcesProvider?.Invoke().FirstOrDefault(item => item.Id == _resourceId)?.Amount ?? 0):N2}";
+                hint = "Type a non-negative number · Backspace erase · Enter save · Esc cancel";
+                var valid = double.TryParse(_resourceInput, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                    && double.IsFinite(value) && value >= 0 && value <= CampaignState.MaxTestResourceAmount;
+                specs.Add(new RowSpec("New amount", "Use a decimal point or comma; 0 is allowed",
+                    _resourceInput.Length == 0 ? "_" : _resourceInput, false, ShellCommand.None, null));
+                specs.Add(new RowSpec("Apply test override", "Persist immediately in this campaign slot", null,
+                    valid, ShellCommand.SetTestResource, $"{_resourceId}|{_resourceInput}",
+                    false, "Enter a number between 0 and 1,000,000,000,000"));
+                specs.Add(new RowSpec("Cancel", null, null, true, ShellCommand.None, "back"));
                 break;
 
             default:

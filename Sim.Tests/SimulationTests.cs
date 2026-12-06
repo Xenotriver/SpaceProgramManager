@@ -607,6 +607,43 @@ public class SimulationTests
         Assert.Equal(original, File.ReadAllText(store.MetaPath));
     }
 
+    [Fact]
+    public void TestResources_IncludeUnownedMaterialsAndPersistExactOverrides()
+    {
+        using var fixture = new Fixture();
+        using var world = fixture.Open();
+        var campaign = fixture.CreateCampaign(world);
+        var ids = campaign.TestResourceIds();
+        Assert.Contains("metals", ids);
+        Assert.Contains("radioactives", ids);
+        Assert.Contains("regolith", ids);
+        Assert.Contains("refined_metals", ids);
+        Assert.DoesNotContain("power", ids);
+        Assert.DoesNotContain("cargo", ids);
+        Assert.DoesNotContain("credits", ids);
+
+        Assert.False(campaign.TrySetTestResource("metals", -1, out _));
+        Assert.False(campaign.TrySetTestResource("metals", double.PositiveInfinity, out _));
+        Assert.False(campaign.TrySetTestResource("unknown", 1, out _));
+        Assert.Equal(250, campaign.Meta.Stockpile["metals"]);
+        Assert.True(campaign.TrySetTestResource("metals", 0, out _));
+        Assert.True(campaign.TrySetTestResource("metals", 500.5, out _));
+        Assert.True(campaign.TrySetTestResource("regolith", 0, out _));
+        Assert.True(campaign.TrySetTestResource("radioactives", 10, out _));
+        Assert.True(campaign.TrySetTestResource("credits", 1234, out _));
+        Assert.True(campaign.TrySetTestResource("science", 17.5, out _));
+
+        var store = new CampaignStore(Path.Combine(fixture.Root, "test-resources-slot"));
+        var fingerprint = BakeFingerprint.From(world.Manifest);
+        store.SaveMeta(campaign.Meta, fingerprint);
+        var restored = store.LoadMeta(fingerprint);
+        Assert.Equal(500.5, restored.Stockpile["metals"]);
+        Assert.Equal(0, restored.Stockpile["regolith"]);
+        Assert.Equal(10, restored.Stockpile["radioactives"]);
+        Assert.Equal(1234, restored.Credits);
+        Assert.Equal(17.5, restored.SciencePoints);
+    }
+
     private static BuildingDef MakeDef(
         string id,
         double buildHours = 0.0,

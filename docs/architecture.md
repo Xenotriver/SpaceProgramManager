@@ -61,6 +61,7 @@ Projects: `SpaceProgramManager.slnx` → `Sim`, `Sim.Tests`, `Game`.
 | `Sim/Site` | `LocalGrid` (37-cell axial disk), `SiteScore`, `SiteFactors`, `SiteScorerConfig`, `RegionTileScoring` (sunlight, comms, terrain, resources, crater clearance, water exclusion by default) |
 | `Sim/Buildings` | `BuildingDef` (18 shared IDs including `engine_factory`, plus Earth `offshore_pad`/`barge_port`), `BuildingCatalogue`, `BuildingRegistry`, `BuildingInstance` (`ParentHex` + `LocalCenter`), `BuildingStatus`, per-body biome restrictions, `buildOnWater` and local placement validation |
 | `Sim/Campaign` | `CampaignState`, site/region and save state, technology, rovers/barges, missions, failures/repairs, `CampaignFactories` for prepaid FIFO production/inventory and `CampaignRockets` for assembled/used engines |
+| `Sim/Campaign/CampaignTestResources.cs` | Explicit test-only override of credits, science and stockpile, with IDs derived from campaign data and gameplay definitions; uses the existing metadata save, not a new schema |
 | `Sim/Hardware` | `EngineDesign`, `EnginePresetCatalogue`, `EngineBenchmarks`, `VerticalFlight`, `EngineCurve`, `HardwareCatalogue`, `BurnAreaCatalogue`, `NozzleMath`, `StandardAtmosphere`, `EngineEvaluator` and `EngineTestRunner`; engine-free evaluations, benchmark comparisons and simplified one-stage flights |
 
 `EngineTestRunner` reports and samples the same outcome distribution: nominal

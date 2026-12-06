@@ -41,6 +41,9 @@ the region HUD now points to the failed producer and the `X` repair screen
 before showing a dependent factory's power deficit. No save migration is needed.
 The early-testing spontaneous hazard was reduced 50× to 0.00002 per active
 building-hour; event-choice damage and existing failures still apply.
+Test tooling: `I` / Pause → Test resources provides a paged, explicit sandbox
+override of every defined stockpile material plus credits/science; edits are
+validated and saved to the active campaign, without changing the save schema.
 
 ### What "done" means today
 
