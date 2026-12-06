@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. The test stand shows graded anomaly penalties and uncertainty for feed/separation warnings. Verification includes **279 C# tests and 22 pipeline tests**; see the development guide for headless checks.
+Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. Spontaneous equipment failures now use a lower gameplay hazard; event-choice failures and saved damage remain. The test stand shows graded anomaly penalties and uncertainty for feed/separation warnings. Verification includes **280 C# tests and 22 pipeline tests**; see the development guide for headless checks.
 
 | Area | State |
 |---|---|

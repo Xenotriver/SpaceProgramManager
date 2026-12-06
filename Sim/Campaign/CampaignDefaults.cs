@@ -46,8 +46,11 @@ public static class CampaignDefaults
     /// <summary>Severity at or above which a failure destroys rather than damages.</summary>
     public const double FailureDestroyedSeverity = 0.85;
 
-    /// <summary>Per-building, per-game-hour hazard for operational installations.</summary>
-    public const double HazardPerBuildingHour = 0.001;
+    /// <summary>
+    /// Per-building, per-game-hour hazard for active installations. A small base
+    /// rate keeps failures meaningful without routinely disabling entire bases.
+    /// </summary>
+    public const double HazardPerBuildingHour = 0.00002;
 
     /// <summary>
     /// Fills credits, stockpile and RNG state for a campaign that has no

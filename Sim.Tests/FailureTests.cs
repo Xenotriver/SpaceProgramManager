@@ -215,6 +215,16 @@ public class FailureTests : IDisposable
     }
 
     [Fact]
+    public void Hazard_ActiveBaseRateIsRareEvenAcrossSeveralInstallations()
+    {
+        // Ten active buildings for a 30-day month should average fewer than
+        // 0.15 spontaneous failures; events and player choices are separate.
+        Assert.Equal(0.00002, CampaignDefaults.HazardPerBuildingHour);
+        Assert.InRange(10 * 30 * 24 * CampaignDefaults.HazardPerBuildingHour, 0, 0.15);
+        Assert.InRange(CampaignDefaults.HazardPerBuildingHour * CampaignState.MaxTickHours, 0, 1);
+    }
+
+    [Fact]
     public void Failure_RoundTripsThroughV4Shard()
     {
         using var world = _fixture.Open();

@@ -39,6 +39,8 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 Power diagnostics: a saved damaged solar array remains offline after reload;
 the region HUD now points to the failed producer and the `X` repair screen
 before showing a dependent factory's power deficit. No save migration is needed.
+The early-testing spontaneous hazard was reduced 50× to 0.00002 per active
+building-hour; event-choice damage and existing failures still apply.
 
 ### What "done" means today
 

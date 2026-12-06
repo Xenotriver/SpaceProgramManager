@@ -902,6 +902,14 @@ consume no bandwidth, so the loop is deliberately shallow. Only loaded regions
 are hazarded or listed in the maintenance screen, matching the existing tick
 limitation. No save-schema, fingerprint or tile-format change was needed.
 
+**Balance adjustment (2026-12-06).** The initial 0.001 chance per active
+building per game hour was useful for exercising repair tests, but caused a
+power failure roughly every few hundred hours in an ordinary multi-building
+base. The baseline hazard is now 0.00002 per building-hour (50× lower):
+ten active buildings average 0.144 spontaneous failures per 30-day game month.
+Event-choice failures are unchanged. Existing failed installations remain
+failed until repaired; this rule change needs no save migration.
+
 ---
 
 ## D43 — M5 closes on a reproducible verification gate

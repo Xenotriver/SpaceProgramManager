@@ -149,7 +149,9 @@ then reports a power deficit. In the region HUD an unavailable power producer
 is highlighted ahead of its consumers' deficit. Press `X` to open Maintenance,
 start the array's repair, and advance game time until it completes. Check the
 building's status and failure reason before treating a post-load power deficit
-as a save failure.
+as a save failure. Spontaneous failure risk is now 0.00002 per active
+building-hour, 50× below the early testing value; this only affects future
+rolls. Player-selected event failures and already-saved damage are unaffected.
 | `--fleet` | Open the rover fleet/garage screen after startup. |
 | `--hardware` | Open the transient hardware designer after startup and print its deterministic result line. |
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its stable marker. |
