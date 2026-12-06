@@ -499,7 +499,9 @@ repeated work. Tooling costs 25% of a preset's credits plus 50% of its metals
 (both rounded up); changeover requires an empty queue and resets experience.
 Each completed matching engine reduces work for *new* orders by 2.5% up to
 10 units (25% maximum). Optional v5 metadata persists tooling and experience;
-old paid queues remain playable without retroactive charges.
+old paid queues remain playable without retroactive charges. The factory screen's
+Install tooling action now dispatches to the campaign and refreshes the UI
+(2026-12-06); previously only the CLI path invoked the installation.
 
 D61 makes nominal, anomaly and RUD odds explicit and keeps them within one
 probability budget. A TEST below the stand's sustained-flow range is unavailable;

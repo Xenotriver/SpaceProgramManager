@@ -945,6 +945,7 @@ public partial class ShellOverlay : Node2D
                 Command?.Invoke(row.Command, row.Payload);
                 return;
 
+            case ShellCommand.InstallEngineTooling:
             case ShellCommand.QueueEngine:
                 _confirmQueueCancellation = null;
                 Command?.Invoke(row.Command, row.Payload);
