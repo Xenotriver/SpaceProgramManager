@@ -33,7 +33,7 @@ public sealed partial class CampaignState
 
         _world = world;
         _registry = registry;
-        _siteConfig = siteConfig ?? new SiteScorerConfig { BodyRadiusKm = world.Manifest.Body.RadiusKm };
+        _siteConfig = siteConfig ?? SiteScorerConfig.ForBody(world.BodyKey, world.Manifest.Body.RadiusKm);
         Random = new DeterministicRandom(Meta.RngSeed);
     }
 

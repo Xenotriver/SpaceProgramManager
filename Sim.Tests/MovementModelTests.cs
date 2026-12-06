@@ -94,4 +94,26 @@ public class MovementModelTests
             MovementModel.SpeedMultiplier(Ocean, Ocean, CraterKind.None, TerrainMode.Waterborne));
         Assert.Equal(0.0, MovementModel.SpeedMultiplier(Ocean, Plains, CraterKind.None, TerrainMode.Waterborne));
     }
+
+    [Fact]
+    public void ActualGrade_UsesHeightEvenWhenBiomeRankIsUnchanged()
+    {
+        var uphill = MovementModel.SpeedMultiplierFromGrade(Plains, Plains, 100, 150, 1);
+        var downhill = MovementModel.SpeedMultiplierFromGrade(Plains, Plains, 150, 100, 1);
+        Assert.Equal(0.8, uphill, 10);
+        Assert.Equal(1.15, downhill, 10);
+        Assert.True(downhill > uphill);
+        Assert.Equal(1.0, MovementModel.SpeedMultiplierFromGrade(Plains, Plains, 100, 100, 1));
+    }
+
+    [Fact]
+    public void ActualGrade_IsBoundedAndCraterStillDoesNotStack()
+    {
+        Assert.Equal(MovementModel.MinimumUphillSpeedMultiplier,
+            MovementModel.SpeedMultiplierFromGrade(Plains, Mountains, 0, 900, 1));
+        Assert.Equal(MovementModel.SingleCellCraterSpeedMultiplier,
+            MovementModel.SpeedMultiplierFromGrade(Plains, Mountains, 0, 900, 1, CraterKind.SingleCell));
+        Assert.Equal(0.0,
+            MovementModel.SpeedMultiplierFromGrade(Plains, Ocean, 0, -20, 1));
+    }
 }

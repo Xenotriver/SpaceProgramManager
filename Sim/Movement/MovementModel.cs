@@ -19,6 +19,9 @@ public enum CraterKind
 /// </summary>
 public static class MovementModel
 {
+    /// <summary>Steepest uphill speed is bounded so every traversable edge has finite cost.</summary>
+    public const double MinimumUphillSpeedMultiplier = 0.25;
+
     /// <summary>Uphill (moving to a higher rank): 20% speed penalty.</summary>
     public const double UphillSpeedMultiplier = 0.80;
 
@@ -102,6 +105,34 @@ public static class MovementModel
             return DownhillSpeedMultiplier;
 
         return 1.0;
+    }
+
+    /// <summary>
+    /// Speed from directed rise over surface distance. Biome ranks are deliberately
+    /// ignored: two cells of the same biome may have a steep grade. A 5% climb
+    /// yields the old 0.8 speed factor, while a 5% descent reaches the 1.15 cap.
+    /// Destination craters retain their existing non-stacking penalty.
+    /// </summary>
+    public static double SpeedMultiplierFromGrade(
+        Biome from,
+        Biome to,
+        double fromElevationM,
+        double toElevationM,
+        double distanceKm,
+        CraterKind crater = CraterKind.None,
+        TerrainMode mode = TerrainMode.Land)
+    {
+        if (!double.IsFinite(fromElevationM) || !double.IsFinite(toElevationM)
+            || !double.IsFinite(distanceKm) || distanceKm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(distanceKm), "Finite elevations and positive distance are required.");
+        if (!CanEnter(to, mode)) return 0.0;
+        if (from.IsWater || to.IsWater || crater != CraterKind.None)
+            return SpeedMultiplier(from, to, crater, mode);
+
+        var grade = (toElevationM - fromElevationM) / (distanceKm * 1000.0);
+        return grade >= 0
+            ? Math.Clamp(1.0 - 4.0 * grade, MinimumUphillSpeedMultiplier, 1.0)
+            : Math.Min(1.0 - 3.0 * grade, DownhillSpeedMultiplier);
     }
 
     /// <summary>

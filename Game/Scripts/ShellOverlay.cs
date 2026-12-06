@@ -6,6 +6,7 @@ using Godot;
 using Sim.Campaign;
 using Sim.Hardware;
 using Sim.Movement;
+using Sim.Time;
 using Sim.World;
 
 /// <summary>Actions the shell asks <see cref="Main"/> to perform.</summary>
@@ -56,6 +57,7 @@ public partial class ShellOverlay : Node2D
     {
         Closed,
         Main,
+        Scenarios,
         Slots,
         Settings,
         Pause,
@@ -1045,7 +1047,14 @@ public partial class ShellOverlay : Node2D
                 return;
 
             case ShellCommand.NewCampaign:
-                Command?.Invoke(ShellCommand.NewCampaign, null);
+                if (_screen == Screen.Main)
+                {
+                    _screen = Screen.Scenarios;
+                    _selected = 0;
+                    QueueRedraw();
+                    return;
+                }
+                Command?.Invoke(ShellCommand.NewCampaign, row.Payload);
                 return;
 
             case ShellCommand.Search:
@@ -1204,6 +1213,10 @@ public partial class ShellOverlay : Node2D
                 _screen = _returnScreen;
                 break;
 
+            case Screen.Scenarios:
+                _screen = Screen.Main;
+                break;
+
             case Screen.Search:
                 _search = string.Empty;
                 _screen = _returnScreen;
@@ -1299,13 +1312,26 @@ public partial class ShellOverlay : Node2D
                     last?.Id,
                     false,
                     last?.Problem ?? "Start a new campaign first"));
-                specs.Add(new RowSpec("New campaign", "Creates a slot and starts immediately", null,
+                specs.Add(new RowSpec("New campaign", "Choose a starting scenario", null,
                     true, ShellCommand.NewCampaign, null));
                 specs.Add(new RowSpec("Load campaign", _slots.Count == 0 ? "No slots yet" : $"{_slots.Count} slot(s)",
                     null, true, ShellCommand.None, "screen:slots"));
                 specs.Add(new RowSpec("Settings", "Save root and keybinds", null,
                     true, ShellCommand.None, "screen:settings"));
                 specs.Add(new RowSpec("Quit", null, null, true, ShellCommand.Quit, null));
+                break;
+
+            case Screen.Scenarios:
+                title = "STARTING SCENARIO";
+                subtitle = "The scenario sets the campaign calendar and initial conditions";
+                hint = "Choose 1946 · Esc back";
+                foreach (var scenario in StartingScenarios.All)
+                    specs.Add(new RowSpec(scenario.Name,
+                        scenario.Available ? "1 January 1946 · founding campaign" : "Coming later",
+                        scenario.Available ? "ready" : "locked", scenario.Available,
+                        ShellCommand.NewCampaign, scenario.Id, false,
+                        "This starting scenario is not available yet"));
+                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
                 break;
 
             case Screen.Slots:

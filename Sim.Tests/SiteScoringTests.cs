@@ -173,4 +173,21 @@ public class SiteScoringTests
         Assert.Equal(0.25, config.ViabilityThreshold);
         Assert.Equal(SiteWeights.Default.Sunlight, config.Weights.Sunlight);
     }
+
+    [Fact]
+    public void AnnualExposure_AccountsForNightAndPolarWinter()
+    {
+        Assert.Equal(0.5, SolarExposure.AnnualDaylightFraction(0, 0), 10);
+        Assert.InRange(SolarExposure.AnnualDaylightFraction(90, 1.54), 0.45, 0.55);
+        Assert.True(SolarExposure.AnnualDaylightFraction(90, 1.54, 5) < 0.05);
+        Assert.True(SolarExposure.AnnualDaylightFraction(0, 23.44, 5) < 0.5);
+    }
+
+    [Fact]
+    public void BodySiteConfigurationsUseTheirOwnAxialTilt()
+    {
+        Assert.Equal(23.44, SiteScorerConfig.ForBody(KnownBodies.Earth, 6371).AxialTiltDeg);
+        Assert.Equal(25.19, SiteScorerConfig.ForBody(KnownBodies.Mars, 3389.5).AxialTiltDeg);
+        Assert.Equal(1.54, SiteScorerConfig.ForBody(KnownBodies.Moon, 1737.4).AxialTiltDeg);
+    }
 }

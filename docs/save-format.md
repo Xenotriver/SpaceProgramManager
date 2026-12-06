@@ -7,6 +7,12 @@ implementation is `Sim/Campaign/CampaignStore.cs` and
 schema is **v6**; v1 through v5 saves are read and migrated in memory, never
 overwritten on load.
 
+An isolated `AgencyCampaignStore` prototype reads and writes v7 agency metadata
+for multiple baked bodies, with one shared treasury and per-body inventories.
+It is not connected to the game or the slot browser yet. Existing v6 slots
+remain the runtime format. The v7 store refuses unsupported versions and bake
+fingerprint changes before writing; no in-place v6 migration is planned.
+
 ## Layout
 
 ```

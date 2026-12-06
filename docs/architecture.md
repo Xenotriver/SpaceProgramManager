@@ -97,6 +97,21 @@ The XLR11 research order uses a typed `engine:<presetId>` contract counter:
 and updates the saved progress, never the resource stockpile. Missions also
 shows completed but unclaimed contracts so the player can collect the payout.
 
+The next architecture is being built alongside this v6 runtime. `Sim/Time`
+defines scenario epochs and deterministic UTC conversion;
+`AgencyCampaign` and `AgencyCampaignStore` prototype v7 metadata with shared
+agency funds and physical per-body inventories. They are not yet wired to
+`CampaignService`, body switching or the slot browser. `MissionPlanner`
+supplies only a patched-conic preflight budget for staged
+vehicles. It does not generate windows or execute flights. The current runtime
+still has one body per slot and the vertical rocket test remains its only
+flight. See [`m6-m65-plan.md`](m6-m65-plan.md) for the completion contract.
+
+For M6.5, regional rover routes now pass actual fine-hex elevations into the
+movement model, and site sunlight uses a seasonal/daylight average with the
+selected body's axial tilt. Terrain shadows, runtime solar power and relay
+visibility are not yet connected.
+
 ### World loading
 
 `BodyWorld.Open(bodyKey, dataRoot)` resolves `bodyKey` through `KnownBodies`,

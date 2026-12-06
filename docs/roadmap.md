@@ -462,6 +462,20 @@ follow-up.
 
 ### M6 — Hardware designer
 
+The detailed remaining acceptance checklist is in
+[`m6-m65-plan.md`](m6-m65-plan.md).
+
+**Implementation update (2026-12-06):** the 1946 starting scenario is selectable
+in the menu and the HUD shows its derived UTC date. The new `Sim/Time` calendar
+and a separate v7 `AgencyCampaignStore` establish the shared-agency and
+per-body-inventory shape, but the game still uses v6 body-specific slots. A
+`Sim/Mission/MissionPlanner` calculates staged ideal delta-v, lift-off TWR,
+parking-orbit, plane-change and approximate Earth-to-Moon transfer/capture/
+landing budgets. This is a preflight feasibility estimate, not a launch-window
+solver or guided flight. The M6 goal remains open: integrate multi-body state,
+vehicle/payload production, contracts/programs, real ephemeris, guided mission
+execution, constellation planning and manager delegation.
+
 **Status: C0–C3 and C4b shipped (D56–D60).** `Sim/Hardware` holds
 the engine-free parameter → outcome and transient test-run model:
 pressure-fed and turbopump open-exhaust
@@ -540,6 +554,13 @@ fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.
 
 ### M6.5 — Earth biomes and body-aware site/movement scoring (planned)
+
+**Implementation update (2026-12-06):** rover route cost now uses sampled
+fine-hex elevation difference divided by leg distance, including region
+crossings. Site scoring averages daylight across the day and seasonal cycle,
+using the selected body's tilt; the old polar 100%-light shortcut is removed.
+Terrain horizon, current solar output, batteries, satellite-aware comms and
+WorldCover/Köppen Earth rebake are still pending.
 
 After M6, replace Earth latitude-only taiga/tundra classification with
 verified global land-cover/climate data and test representative regions on

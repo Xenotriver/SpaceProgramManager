@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. Spontaneous equipment failures now use a lower gameplay hazard; event-choice failures and saved damage remain. The test stand shows graded anomaly penalties and uncertainty for feed/separation warnings. Verification includes **281 C# tests and 22 pipeline tests**; see the development guide for headless checks.
+Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine presets, persistent factory tooling/production, a Missions order for two XLR11 engines, four sourced performance benchmarks and a first one-stage vertical rocket test. The next campaign and mission systems are under construction: a 1946 starting-scenario selector and calendar display, an isolated agency save model, and a patched-conic preflight estimator. M6.5 now uses elevation grades for rover routing and an annual day/night solar baseline with body-specific axial tilt. Verification includes **297 C# tests and 22 pipeline tests**; see the development guide for headless checks.
 
 | Area | State |
 |---|---|
@@ -37,6 +37,7 @@ Snapshot: **2026-12-06**. Moon, Mars and Earth are playable. M6 includes engine 
 | Hardware designer | **Done (M6 C0–C3)** — deterministic liquid/SRM test stand with an Earth-standard atmosphere, clipped live cutaway, exact `#` entry, seeded TEST runs and a transient curve editor |
 | Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
 | Rocket tests | **First M6 vertical slice** — commit one finished engine to a one-stage rocket and launch from a finished pad; not yet staging or orbital guidance |
+| Mission planning | **Core estimator only** — staged-vehicle delta-v and Earth-to-Moon patched-conic budget; no launch window, guided flight or UI integration yet |
 | CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 47 headless Godot checks (including rocket assembly), 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
@@ -484,7 +485,7 @@ only Earth's offshore pad and barge port require water.
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Layers, data flow, coordinate systems, rendering, extension points |
 | [`docs/save-format.md`](docs/save-format.md) | Save schema, invariants, atomicity, compatibility policy |
-| [`docs/roadmap.md`](docs/roadmap.md) | Milestones (M2 first, then M1, M3–M6), acceptance criteria, open questions |
+| [`docs/roadmap.md`](docs/roadmap.md) | Milestone status and open questions; [`docs/m6-m65-plan.md`](docs/m6-m65-plan.md) has the current M6/M6.5 acceptance checklist |
 | [`docs/development.md`](docs/development.md) | Build/test, automation, pipeline, conventions, troubleshooting |
 | [`docs/decisions.md`](docs/decisions.md) | Decision log (ADR-style) with rationale and commit references |
 | [`AGENTS.md`](AGENTS.md) | Repository rules for AI coding sessions |

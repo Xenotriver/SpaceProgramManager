@@ -41,7 +41,8 @@ public static class RoutePlanner
         Func<int, CraterKind> craterOf,
         Func<int, int, double> distanceKm,
         double baseSpeedKmh,
-        TerrainMode mode = TerrainMode.Land)
+        TerrainMode mode = TerrainMode.Land,
+        Func<int, double>? elevationM = null)
     {
         ArgumentNullException.ThrowIfNull(neighbours);
         ArgumentNullException.ThrowIfNull(biomeOf);
@@ -83,7 +84,7 @@ public static class RoutePlanner
                 continue;
 
             if (current == goal)
-                return Reconstruct(cameFrom, start, goal, biomeOf, craterOf, distanceKm, baseSpeedKmh, mode);
+                return Reconstruct(cameFrom, start, goal, biomeOf, craterOf, distanceKm, baseSpeedKmh, mode, elevationM);
 
             closed[current] = true;
             var currentBiome = biomeOf(current);
@@ -97,11 +98,15 @@ public static class RoutePlanner
                 if (!MovementModel.CanEnter(nextBiome, mode))
                     continue;
 
-                var multiplier = MovementModel.SpeedMultiplier(currentBiome, nextBiome, craterOf(next), mode);
+                var km = distanceKm(current, next);
+                var multiplier = elevationM is null
+                    ? MovementModel.SpeedMultiplier(currentBiome, nextBiome, craterOf(next), mode)
+                    : MovementModel.SpeedMultiplierFromGrade(currentBiome, nextBiome,
+                        elevationM(current), elevationM(next), km, craterOf(next), mode);
                 if (multiplier <= 0.0)
                     continue;
 
-                var hours = MovementModel.TravelTimeHours(distanceKm(current, next), baseSpeedKmh, multiplier);
+                var hours = MovementModel.TravelTimeHours(km, baseSpeedKmh, multiplier);
                 var tentative = best[current] + hours;
 
                 if (tentative >= best[next])
@@ -127,7 +132,8 @@ public static class RoutePlanner
         Func<int, CraterKind> craterOf,
         Func<int, int, double> distanceKm,
         double baseSpeedKmh,
-        TerrainMode mode)
+        TerrainMode mode,
+        Func<int, double>? elevationM)
     {
         var path = new List<int>();
         for (var cell = goal; cell >= 0; cell = cameFrom[cell])
@@ -147,8 +153,11 @@ public static class RoutePlanner
         {
             var from = path[i];
             var to = path[i + 1];
-            var multiplier = MovementModel.SpeedMultiplier(biomeOf(from), biomeOf(to), craterOf(to), mode);
             var km = distanceKm(from, to);
+            var multiplier = elevationM is null
+                ? MovementModel.SpeedMultiplier(biomeOf(from), biomeOf(to), craterOf(to), mode)
+                : MovementModel.SpeedMultiplierFromGrade(biomeOf(from), biomeOf(to),
+                    elevationM(from), elevationM(to), km, craterOf(to), mode);
             var hours = MovementModel.TravelTimeHours(km, baseSpeedKmh, multiplier);
 
             legs[i] = new RouteLeg(from, to, km, multiplier, hours);

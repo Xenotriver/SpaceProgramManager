@@ -870,7 +870,8 @@ public partial class RegionView : Node2D
         _routeFrom = from;
         _selected = to;
 
-        var plan = RoutePlanner.Plan(from, to, _neighbours, BiomeAt, CraterAt, DistanceKm, BaseSpeedKmh);
+        var plan = RoutePlanner.Plan(from, to, _neighbours, BiomeAt, CraterAt, DistanceKm,
+            BaseSpeedKmh, elevationM: ordinal => _tile.ElevationM(ordinal));
         if (plan is null)
         {
             ClearRoute();

@@ -3167,7 +3167,9 @@ public partial class Main : Node2D
     /// <summary>Clock, money and (when in a region) the power situation.</summary>
     private string SimulationLine()
     {
-        var line = $"day {GameDay:0} · {GameClockText} · {_clock.Label} · {_campaign.Meta.Credits:N0} cr";
+        var date = ScenarioCalendar.AtGameHour(
+            StartingScenarios.Founding.EpochUtc!.Value, _campaign.Meta.GameTimeHours);
+        var line = $"{date:dd MMM yyyy} · {GameClockText} · {_clock.Label} · {_campaign.Meta.Credits:N0} cr";
         var regionIndex = _mode switch
         {
             Mode.Region when _regionView.IsLoaded => (ulong?)_regionView.RegionIndex,
