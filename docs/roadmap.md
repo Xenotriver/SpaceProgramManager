@@ -28,7 +28,7 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Multi-body | **Done (M4, extended for Earth)** | Moon + Mars + Earth, `--body`, system-map travel, body-keyed saves, cross-body refusal, fresh-slot creation; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** | Real Moon/Mars/Earth colour sidecars in globe/region/colony; Earth uses Blue Marble, CI uses a synthetic fixture; `Tab` or `--overlay=biome` falls back; no manifest/save change |
 | Water presentation | **Done (Earth)** | Presentation-only `fluid.bin` sidecar, flat water fills, river strokes and water hover text; biome byte stays authoritative |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 50 headless Godot smokes (including Mission Control and lunar preview), `--frame-budget=20` p95 gate |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 53 headless Godot smokes (including three orbital maps and lunar preview), `--frame-budget=20` p95 gate |
 | M5 verification | **Done (M5 C5)** | Clean build, 190/190 C# tests, 5/5 pipeline tests, 25/25 smokes PASS (worst p95 7.14 ms), `git diff --check` clean; D43. Earth verification after D48: 212/212 C#, 22/22 pipeline, 32/32 smokes (worst p95 7.14 ms) |
 | Navigation verification | **Done (D54/D55)** | 19-tile flat window measured at p95 6.67 ms, isometric at p95 6.94 ms; shared-yaw, LMB/RMB, site-entry and Move-screen smokes added to CI; 212/212 C#, 22/22 pipeline, 39/39 smokes (worst p95 7.14 ms) |
 | Hardware verification | **Done (M6 C0–C4b, plus D61–D62 audit)** | Presets and clusters, bounded TEST odds and graded warnings, curve and flow checks, production/save migration, and a two-launch factory resume smoke |
@@ -505,7 +505,9 @@ periapsis, apoapsis and inclination edits for local targets. A launcher can inte
 one, two, three, four, six or eight satellites; successful insertion saves them at the selected
 orbital phase separation. The player can mark a target region on Earth's globe
 separately from the launch pad; this sets the deployed orbit's ascending-node
-longitude. M6 remains open for landing, an editable lunar destination orbit or landing
+longitude. A new read-only orbital map for Earth, Moon and Mars draws baked
+surface colours, satellite ground tracks and the selected horizon footprint.
+M6 remains open for landing, an editable lunar destination orbit or landing
 site, several-launch
 constellation planning, broader mission contracts/programs, development units, manager
 delegation, modular launch complexes and operational satellite communications.

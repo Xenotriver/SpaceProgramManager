@@ -126,6 +126,11 @@ resulting Moon orbit is stored and satellite payloads are deployed there.
 The guided ascent is integrated, but the transfer uses the window preview from
 an ideal parking orbit rather than the ascent's terminal state. The capture
 motor is a delta-v capacity check, not an integrated burn. Landing remains open.
+Flight Control's orbital map projects the active body's baked region imagery
+(or biome colours) to an equirectangular texture on demand. It draws satellite
+ground tracks from persisted orbital slots and the selected satellite's
+geometric horizon footprint using the shared orbit clock. The view is read-only
+and supports Earth, Moon and Mars without additional bake or save fields.
 The interactive window search runs on a worker task and returns to the Godot
 main loop when ready. The CLI smoke path computes synchronously before frame
 sampling so its output is deterministic.

@@ -71,6 +71,7 @@ public partial class ShellOverlay : Node2D
         ConfirmDelete,
         Search,
         SystemMap,
+        OrbitalMap,
         TechTree,
         Fleet,
         Move,
@@ -159,6 +160,7 @@ public partial class ShellOverlay : Node2D
     private int _missionTankCount = 1;
     private int _missionOrbitProfile;
     private int _missionContractIndex;
+    private int _orbitalMapSelected;
     private readonly Dictionary<string, OrbitTarget> _missionOrbitOverrides = new(StringComparer.Ordinal);
     private string _missionOrbitEditBody = string.Empty;
     private string _missionOrbitEditField = string.Empty;
@@ -205,9 +207,13 @@ public partial class ShellOverlay : Node2D
         TranslunarResult? MoonApproach, OrbitTarget? WindowParking,
         ulong? WindowLaunchRegion,
         IReadOnlyList<MissionContractOption> Contracts);
+    public sealed record OrbitalMapView(string BodyKey, DateTimeOffset Utc, double GameHour,
+        double RadiusKm, IReadOnlyList<SatelliteAsset> Satellites, string SourceCredit);
     public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
     public Func<FactoryView>? FactoryViewProvider { get; set; }
     public Func<MissionControlView>? MissionControlProvider { get; set; }
+    public Func<OrbitalMapView>? OrbitalMapProvider { get; set; }
+    public Func<Texture2D?>? OrbitalMapTextureProvider { get; set; }
 
     /// <summary>Save root shown in settings.</summary>
     public string SaveRootLabel { get; set; } = "user://saves";
@@ -408,6 +414,17 @@ public partial class ShellOverlay : Node2D
         _screen = Screen.SystemMap;
         var current = Array.FindIndex(MapBodies, body => body.Key == BodyKey);
         _selected = current >= 0 ? current : 0;
+        QueueRedraw();
+    }
+
+    /// <summary>Shows the active body's equirectangular ground-track map.</summary>
+    public void OpenOrbitalMap()
+    {
+        if (_screen == Screen.OrbitalMap) { Back(); return; }
+        _returnScreen = _screen == Screen.MissionControl ? Screen.MissionControl : Screen.Closed;
+        _screen = Screen.OrbitalMap;
+        _orbitalMapSelected = 0;
+        _selected = 0;
         QueueRedraw();
     }
 
@@ -696,6 +713,10 @@ public partial class ShellOverlay : Node2D
         {
             DrawSystemMap(layout.Panel, layout.Rows);
         }
+        else if (_screen == Screen.OrbitalMap)
+        {
+            DrawOrbitalMap(layout.Panel);
+        }
         else
         {
             for (var i = 0; i < layout.Rows.Count; i++)
@@ -845,6 +866,127 @@ public partial class ShellOverlay : Node2D
         }
     }
 
+    private static Rect2 OrbitalMapArea(Rect2 panel)
+    {
+        var width = Mathf.Min(panel.Size.X - 48f, (panel.Size.Y - 206f) * 2f);
+        return new Rect2(panel.Position.X + (panel.Size.X - width) * 0.5f,
+            panel.Position.Y + 92f, width, width * 0.5f);
+    }
+
+    private static Vector2 GroundPoint(Rect2 area, double latitudeDeg, double longitudeDeg)
+        => new(area.Position.X + (float)((longitudeDeg + 180) / 360) * area.Size.X,
+            area.Position.Y + (float)((90 - latitudeDeg) / 180) * area.Size.Y);
+
+    private void DrawGroundSegment(Rect2 area, (double LatitudeDeg, double LongitudeDeg) first,
+        (double LatitudeDeg, double LongitudeDeg) second, Color color, float width)
+    {
+        var a = GroundPoint(area, first.LatitudeDeg, first.LongitudeDeg);
+        var b = GroundPoint(area, second.LatitudeDeg, second.LongitudeDeg);
+        if (Mathf.Abs(a.X - b.X) < area.Size.X * 0.5f)
+            DrawLine(a, b, color, width, true);
+    }
+
+    private void DrawOrbitalMap(Rect2 panel)
+    {
+        var area = OrbitalMapArea(panel);
+        DrawRect(area, new Color(0.06f, 0.10f, 0.15f));
+        if (OrbitalMapTextureProvider?.Invoke() is { } texture)
+            DrawTextureRect(texture, area, false, new Color(0.68f, 0.72f, 0.76f));
+        DrawRect(area, new Color(0.02f, 0.04f, 0.07f, 0.25f));
+        var grid = new Color(0.75f, 0.86f, 0.98f, 0.24f);
+        for (var longitude = -150; longitude <= 150; longitude += 30)
+        {
+            var x = GroundPoint(area, 0, longitude).X;
+            DrawLine(new Vector2(x, area.Position.Y), new Vector2(x, area.End.Y), grid, 1f);
+        }
+        for (var latitude = -60; latitude <= 60; latitude += 30)
+        {
+            var y = GroundPoint(area, latitude, 0).Y;
+            DrawLine(new Vector2(area.Position.X, y), new Vector2(area.End.X, y), grid, 1f);
+            if (latitude != 0)
+                DrawString(_font, new Vector2(area.Position.X + 5f, y - 3f),
+                    $"{latitude:+#;-#}°", HorizontalAlignment.Left, -1, 10, AccentText);
+        }
+        DrawRect(area, new Color(0.7f, 0.8f, 0.9f, 0.65f), filled: false, width: 1f);
+
+        var view = OrbitalMapProvider?.Invoke();
+        if (view is null) return;
+        var satellites = view.Satellites;
+        var colors = new[] { InfoColor, ReadyColor, WarmColor,
+            new Color(0.98f, 0.48f, 0.58f), new Color(0.80f, 0.70f, 1f) };
+        var selected = satellites.Count == 0 ? -1 : _orbitalMapSelected % satellites.Count;
+        // Keep the overview legible when a large constellation is deployed.
+        var visible = Enumerable.Range(0, Math.Min(satellites.Count, 24)).ToList();
+        if (selected >= 24) visible.Add(selected);
+        foreach (var index in visible)
+        {
+            var satellite = satellites[index];
+            var elapsed = view.GameHour - satellite.DeploymentGameHour;
+            if (elapsed < 0) continue;
+            var period = OrbitGeometry.PeriodHours(view.BodyKey, satellite.Slot.AltitudeKm);
+            var tint = colors[index % colors.Length];
+            var active = satellite.IsOperational(view.GameHour);
+            var lineColor = new Color(tint.R, tint.G, tint.B,
+                active ? index == selected ? 0.96f : 0.54f : 0.22f);
+            var start = Math.Max(0, elapsed - period * 0.5);
+            (double LatitudeDeg, double LongitudeDeg)? previous = null;
+            for (var sample = 0; sample <= 180; sample++)
+            {
+                var at = start + sample * period * 2 / 180;
+                var point = OrbitGeometry.SubSatellitePoint(satellite.Slot, at);
+                if (previous is { } prior)
+                    DrawGroundSegment(area, prior, point, lineColor,
+                        index == selected ? 2.5f : 1.5f);
+                previous = point;
+            }
+            var current = OrbitGeometry.SubSatellitePoint(satellite.Slot, elapsed);
+            var marker = GroundPoint(area, current.LatitudeDeg, current.LongitudeDeg);
+            DrawCircle(marker, index == selected ? 7f : 4f, new Color(0f, 0f, 0f, 0.85f));
+            DrawCircle(marker, index == selected ? 5f : 3f, tint);
+        }
+        if (selected >= 0)
+        {
+            var satellite = satellites[selected];
+            var elapsed = Math.Max(0, view.GameHour - satellite.DeploymentGameHour);
+            var centre = OrbitGeometry.SubSatellitePoint(satellite.Slot, elapsed);
+            var angularRadius = Math.Acos(Math.Clamp(view.RadiusKm /
+                (view.RadiusKm + satellite.Slot.AltitudeKm), -1, 1));
+            (double LatitudeDeg, double LongitudeDeg)? previous = null;
+            for (var sample = 0; sample <= 96; sample++)
+            {
+                var bearing = sample * Math.Tau / 96;
+                var latitude = centre.LatitudeDeg * Math.PI / 180;
+                var longitude = centre.LongitudeDeg * Math.PI / 180;
+                var targetLatitude = Math.Asin(Math.Sin(latitude) * Math.Cos(angularRadius)
+                    + Math.Cos(latitude) * Math.Sin(angularRadius) * Math.Cos(bearing));
+                var targetLongitude = longitude + Math.Atan2(
+                    Math.Sin(bearing) * Math.Sin(angularRadius) * Math.Cos(latitude),
+                    Math.Cos(angularRadius) - Math.Sin(latitude) * Math.Sin(targetLatitude));
+                var point = (LatitudeDeg: targetLatitude * 180 / Math.PI,
+                    LongitudeDeg: ((targetLongitude * 180 / Math.PI + 540) % 360) - 180);
+                if (previous is { } prior)
+                    DrawGroundSegment(area, prior, point, new Color(1f, 0.84f, 0.35f, 0.85f), 1.5f);
+                previous = point;
+            }
+            var status = satellite.IsOperational(view.GameHour) ? "operational" : "inactive";
+            DrawString(_font, new Vector2(area.Position.X, area.End.Y + 25f),
+                $"{satellite.Name} · {status} · {satellite.Slot.AltitudeKm:0} km · " +
+                $"inc {satellite.Slot.InclinationDeg:0.#}° · lat {centre.LatitudeDeg:0.#}° lon {centre.LongitudeDeg:0.#}°",
+                HorizontalAlignment.Left, -1, 14, AccentText);
+            DrawString(_font, new Vector2(area.Position.X, area.End.Y + 45f),
+                $"{selected + 1}/{satellites.Count} · arrows select · coloured line: ground track · yellow: horizon footprint",
+                HorizontalAlignment.Left, -1, 12, MutedText);
+        }
+        else
+        {
+            DrawString(_font, new Vector2(area.Position.X, area.End.Y + 25f),
+                "No satellites deployed around this body yet.",
+                HorizontalAlignment.Left, -1, 14, AccentText);
+        }
+        DrawRight($"{view.SourceCredit} · {view.Utc:yyyy-MM-dd HH:mm} UTC",
+            area.End.X, area.End.Y + 65f, 11, MutedText);
+    }
+
     public override void _Input(InputEvent @event)
     {
         if (!IsOpen)
@@ -962,6 +1104,18 @@ public partial class ShellOverlay : Node2D
                 Back();
                 return;
 
+            case Key.Left or Key.Up when _screen == Screen.OrbitalMap:
+                _orbitalMapSelected = Math.Max(0, _orbitalMapSelected - 1);
+                QueueRedraw();
+                return;
+
+            case Key.Right or Key.Down when _screen == Screen.OrbitalMap:
+                _orbitalMapSelected = Math.Min(
+                    Math.Max(0, (OrbitalMapProvider?.Invoke().Satellites.Count ?? 1) - 1),
+                    _orbitalMapSelected + 1);
+                QueueRedraw();
+                return;
+
             case Key.Up or Key.W or Key.Left:
                 MoveSelection(-1);
                 return;
@@ -1019,6 +1173,28 @@ public partial class ShellOverlay : Node2D
     private void HandleClick(Vector2 position)
     {
         var layout = BuildLayout();
+
+        if (_screen == Screen.OrbitalMap && OrbitalMapProvider?.Invoke() is { } orbital)
+        {
+            var area = OrbitalMapArea(layout.Panel);
+            var nearest = -1;
+            var distance = 14f;
+            for (var index = 0; index < orbital.Satellites.Count; index++)
+            {
+                var satellite = orbital.Satellites[index];
+                var elapsed = orbital.GameHour - satellite.DeploymentGameHour;
+                if (elapsed < 0) continue;
+                var point = OrbitGeometry.SubSatellitePoint(satellite.Slot, elapsed);
+                var marker = GroundPoint(area, point.LatitudeDeg, point.LongitudeDeg);
+                var current = marker.DistanceTo(position);
+                if (current >= distance) continue;
+                distance = current;
+                nearest = index;
+            }
+            if (nearest >= 0) _orbitalMapSelected = nearest;
+            QueueRedraw();
+            return;
+        }
 
         if (_screen == Screen.Hardware && _designer.HandleClick(position, layout.Panel))
             return;
@@ -1230,6 +1406,10 @@ public partial class ShellOverlay : Node2D
 
             case "screen:mission-control":
                 OpenMissionControl();
+                break;
+
+            case "screen:orbit-map":
+                OpenOrbitalMap();
                 break;
 
             case "screen:mission-manufacturing":
@@ -1503,6 +1683,7 @@ public partial class ShellOverlay : Node2D
             case Screen.Move:
             case Screen.Missions:
             case Screen.MissionControl:
+            case Screen.OrbitalMap:
             case Screen.Maintenance:
             case Screen.Hardware:
             case Screen.TestResources:
@@ -1581,7 +1762,7 @@ public partial class ShellOverlay : Node2D
     private Layout BuildLayout()
     {
         var size = GetViewportRect().Size;
-        var width = _screen == Screen.Hardware
+        var width = _screen is Screen.Hardware or Screen.OrbitalMap
             ? Mathf.Min(1180f, size.X - 32f)
             : Mathf.Min(780f, size.X - 80f);
 
@@ -1741,6 +1922,13 @@ public partial class ShellOverlay : Node2D
                         false,
                         $"{body.Name} has no baked terrain yet"));
                 }
+                break;
+
+            case Screen.OrbitalMap:
+                title = $"{BodyLabel.ToUpperInvariant()} · ORBIT MAP";
+                subtitle = "Surface map · live satellite ground tracks and horizon footprint";
+                hint = "←→ select satellite · click marker · Esc back";
+                fixedHeight = 760f;
                 break;
 
             case Screen.TechTree:
@@ -2053,6 +2241,8 @@ public partial class ShellOverlay : Node2D
                 specs.Add(new RowSpec("Plan orbital flight", "Select a target orbit and operational launch region",
                     mission?.HasPad == true ? "pad ready  ›" : "pad required  ›",
                     true, ShellCommand.None, "screen:mission-flight"));
+                specs.Add(new RowSpec("Orbital map", "Ground tracks and coverage over this body's surface",
+                    "view map  ›", true, ShellCommand.None, "screen:orbit-map"));
                 specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
                 break;
 

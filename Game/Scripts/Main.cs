@@ -68,6 +68,8 @@ public partial class Main : Node2D
 
     private BodyWorld _world = null!;
     private SurfaceImagery? _imagery;
+    private Texture2D? _orbitalMapTexture;
+    private string? _orbitalMapBodyKey;
     private FluidOverlay? _fluid;
     private BuildingRegistry _registry = null!;
     private IReadOnlyDictionary<string, string> _buildingNames =
@@ -263,6 +265,8 @@ public partial class Main : Node2D
         _shell.MaintenanceViewProvider = CurrentMaintenanceView;
         _shell.FactoryViewProvider = CurrentFactoryView;
         _shell.MissionControlProvider = CurrentMissionControlView;
+        _shell.OrbitalMapProvider = CurrentOrbitalMapView;
+        _shell.OrbitalMapTextureProvider = OrbitalMapTexture;
         _shell.TestResourcesProvider = () =>
             new[] { new ShellOverlay.TestResourceRow("credits", _campaign.Meta.Credits),
                     new ShellOverlay.TestResourceRow("science", _campaign.Meta.SciencePoints) }
@@ -368,6 +372,11 @@ public partial class Main : Node2D
         {
             _shell.OpenMissionControlPage(ArgumentValue("--flight-control"));
             GD.Print($"flight control: body={_world.BodyKey} launchers={_agency?.Body(_world.BodyKey).Launchers.Count ?? 0}");
+        }
+        if (HasArgument("--orbit-map"))
+        {
+            _shell.OpenOrbitalMap();
+            GD.Print($"orbit map: body={_world.BodyKey} satellites={_agency?.Satellites.Count(satellite => satellite.Slot.BodyKey == _world.BodyKey) ?? 0}");
         }
         if (HasArgument("--moon-window") && _world.BodyKey == KnownBodies.Earth)
         {
@@ -673,6 +682,49 @@ public partial class Main : Node2D
             && _campaign.Buildings(active).Any(building => building.DefId is "landing_pad" or "offshore_pad"
                 && building.Status == BuildingStatus.Operational);
         return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory, _campaign.Rockets, hasPad);
+    }
+
+    private ShellOverlay.OrbitalMapView CurrentOrbitalMapView()
+        => new(_world.BodyKey, _agency?.CurrentDateUtc ?? DateTimeOffset.UtcNow,
+            _agency?.GameTimeHours ?? 0, _world.Manifest.Body.RadiusKm,
+            _agency?.Satellites.Where(satellite => satellite.Slot.BodyKey == _world.BodyKey)
+                .OrderBy(satellite => satellite.Name, StringComparer.Ordinal)
+                .ToArray() ?? Array.Empty<SatelliteAsset>(),
+            _imagery?.SourceCredit ?? "Baked biome colours");
+
+    private Texture2D? OrbitalMapTexture()
+    {
+        if (_orbitalMapTexture is not null && _orbitalMapBodyKey == _world.BodyKey)
+            return _orbitalMapTexture;
+        const int width = 512;
+        const int height = 256;
+        var colors = new Dictionary<ulong, Color>(_world.Regions.Count);
+        for (var index = 0; index < _world.Regions.Count; index++)
+        {
+            var region = _world.Regions[index];
+            colors[region.Index] = _imagery?.RegionMeans[index]
+                ?? BiomePalette.For(_world.Biomes[region.DominantBiomeCode].Id);
+        }
+        var pixels = new byte[width * height * 3];
+        for (var y = 0; y < height; y++)
+        {
+            var latitude = 90.0 - (y + 0.5) * 180.0 / height;
+            for (var x = 0; x < width; x++)
+            {
+                var longitude = -180.0 + (x + 0.5) * 360.0 / width;
+                var cell = (ulong)HexGrid.FromLatLon(latitude, longitude, _world.RegionResolution);
+                var color = colors.GetValueOrDefault(cell, new Color(0.13f, 0.18f, 0.22f));
+                var offset = (y * width + x) * 3;
+                pixels[offset] = (byte)Math.Clamp((int)(color.R * 255), 0, 255);
+                pixels[offset + 1] = (byte)Math.Clamp((int)(color.G * 255), 0, 255);
+                pixels[offset + 2] = (byte)Math.Clamp((int)(color.B * 255), 0, 255);
+            }
+        }
+        _orbitalMapTexture = ImageTexture.CreateFromImage(
+            Image.CreateFromData(width, height, false, Image.Format.Rgb8, pixels));
+        _orbitalMapBodyKey = _world.BodyKey;
+        GD.Print($"orbit map texture: body={_world.BodyKey} pixels={width}x{height} source={(_imagery is null ? "biome" : "imagery")}");
+        return _orbitalMapTexture;
     }
 
     private ShellOverlay.MissionControlView CurrentMissionControlView()
@@ -1001,6 +1053,7 @@ public partial class Main : Node2D
             case ShellCommand.AssembleMissionLauncher:
             case ShellCommand.IntegrateMissionPayload:
             case ShellCommand.LaunchOrbitalMission:
+            case ShellCommand.LaunchLunarMission:
             case ShellCommand.FindMoonWindow:
                 HandleMissionCommand(command, payload);
                 return;
@@ -2132,6 +2185,10 @@ public partial class Main : Node2D
 
             case Key.M:
                 _shell.ToggleSystemMap();
+                break;
+
+            case Key.O when !_shell.IsOpen:
+                _shell.OpenOrbitalMap();
                 break;
 
             case Key.T when !_shell.IsOpen:

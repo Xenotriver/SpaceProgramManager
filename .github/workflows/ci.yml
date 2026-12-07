@@ -231,3 +231,10 @@ jobs:
           run_smoke earth earth-moon-window --flight-control=flight --moon-window
           grep -q 'moon window: launch=' "$RUNNER_TEMP/spm-ci-earth-moon-window.log"
           grep -q 'moon approach: close=' "$RUNNER_TEMP/spm-ci-earth-moon-window.log"
+
+          # Orbital ground-track map uses the active body's baked surface.
+          for body in earth moon mars; do
+            run_smoke "$body" "$body-orbit-map" --orbit-map
+            grep -q "orbit map texture: body=$body pixels=512x256 source=imagery" \
+              "$RUNNER_TEMP/spm-ci-$body-orbit-map.log"
+          done

@@ -145,6 +145,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--missions` | Open the contracts and events screen after startup. |
 | `--flight-control[=manufacturing\|assembly\|flight]` | Open Mission Control or one of its production, assembly or flight pages. |
 | `--moon-window` | On Earth, compute a DE440 lunar window and numerical close-approach preview; does not launch. |
+| `--orbit-map` | Open the active body's orbital map with baked surface colours, satellite tracks and coverage. `O` opens it in gameplay. |
 
 For the current M6 integration gate, run `dotnet build SpaceProgramManager.slnx`,
 `dotnet test Sim.Tests/Sim.Tests.csproj`, the pipeline unittest discovery command
@@ -265,7 +266,7 @@ Notes:
 `--frame-budget=<ms>` forces redraws, measures p95 frame time and exits 0 on PASS
 or 1 on FAIL. The current **20.00 ms** limit came from three Moon globe runs with
 p95 `16.82 / 16.67 / 16.67 ms` (about 19% headroom). CI uses `--frames=30` across
-50 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
+53 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
 on Moon and Mars, the unchanged Moon site view, the tech tree, the missions and
 maintenance screens on both legacy bodies, the area view on Moon and Mars, the
 fleet screen, the area terrain-slope toggle, five isometric area-overlay runs,
@@ -293,7 +294,7 @@ Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 
 Expected: clean build (0 warnings, 0 errors), 325/325 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
-is not a diff error). Then run all 50 headless smokes with `--frame-budget=20
+is not a diff error). Then run all 53 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same
 argument sets as the CI step. Each must exit 0 and print `PASS`; any `FAIL`
 means the milestone is not done. The CI step also greps each new log for its
