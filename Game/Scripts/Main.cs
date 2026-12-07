@@ -1400,14 +1400,17 @@ public partial class Main : Node2D
                 {
                     var parking = MissionProfiles.Target(KnownBodies.Earth, 0,
                         view.LaunchLatitudeDeg);
+                    var approachAltitudeKm = 10_000.0;
                     var elements = payload?.Split('|');
-                    if (elements is { Length: 3 }
+                    if (elements is { Length: 4 }
                         && double.TryParse(elements[0], NumberStyles.Float,
                             CultureInfo.InvariantCulture, out var perigee)
                         && double.TryParse(elements[1], NumberStyles.Float,
                             CultureInfo.InvariantCulture, out var apogee)
                         && double.TryParse(elements[2], NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out var inclination))
+                            CultureInfo.InvariantCulture, out var inclination)
+                        && double.TryParse(elements[3], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out approachAltitudeKm))
                         parking = new OrbitTarget(KnownBodies.Earth, perigee,
                             apogee, inclination);
                     var latitude = view.LaunchLatitudeDeg;
@@ -1428,7 +1431,7 @@ public partial class Main : Node2D
                             var window = MoonWindowFinder.Recommend(parking,
                                 latitude, longitude, startDate);
                             return (window, TranslunarTrajectory.Solve(window, parking,
-                                latitude, longitude));
+                                latitude, longitude, approachAltitudeKm));
                         });
                         _shell.PushToast("Computing lunar window and trajectory...");
                         return;
@@ -1436,7 +1439,7 @@ public partial class Main : Node2D
                     _moonWindow = MoonWindowFinder.Recommend(parking,
                         latitude, longitude, startDate);
                     _moonApproach = TranslunarTrajectory.Solve(_moonWindow, parking,
-                        latitude, longitude);
+                        latitude, longitude, approachAltitudeKm);
                     _moonParking = parking;
                     _moonLaunchRegion = view.LaunchRegion;
                     _shell.PushToast($"Window: {_moonWindow.LaunchUtc:dd MMM yyyy HH:mm} UTC; "

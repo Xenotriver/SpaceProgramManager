@@ -18,6 +18,9 @@ public class TranslunarTrajectoryTests
         Assert.InRange(result.InjectionDeltaVMps, 2_000, 6_000);
         Assert.True(result.CaptureDeltaVMps > 0);
         Assert.True(result.CaptureOrbitAltitudeKm > 0);
+        Assert.Equal(10_000, result.TargetApproachAltitudeKm);
+        Assert.Equal(Math.Abs(result.CaptureOrbitAltitudeKm - 10_000),
+            result.ApproachMissKm, 6);
         Assert.All(result.Samples.Where(sample => sample.MoonDistanceKm < 50_000),
             sample => Assert.True(double.IsFinite(sample.MoonRelativeSpeedMps)));
         Assert.NotEmpty(result.Samples);
@@ -46,6 +49,7 @@ public class TranslunarTrajectoryTests
         var result = TranslunarTrajectory.Solve(window, parking, 28.5, -80.6, 100);
         Assert.True(result.CloseApproach,
             $"closest={result.CaptureOrbitAltitudeKm:F0} km miss={result.ApproachMissKm:F0} km impact={result.LunarImpact}");
-        Assert.InRange(result.CaptureOrbitAltitudeKm, 10, 1_000);
+        Assert.Equal(100, result.TargetApproachAltitudeKm);
+        Assert.InRange(result.CaptureOrbitAltitudeKm, 75, 125);
     }
 }

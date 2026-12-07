@@ -162,6 +162,7 @@ public partial class ShellOverlay : Node2D
     private string _missionOrbitEditBody = string.Empty;
     private string _missionOrbitEditField = string.Empty;
     private string _missionOrbitEditInput = string.Empty;
+    private double _missionLunarApproachAltitudeKm = 10_000;
     private ulong? _missionTargetAreaRegion;
     private string? _missionTargetAreaBodyKey;
     private bool _missionOverride;
@@ -1332,6 +1333,7 @@ public partial class ShellOverlay : Node2D
             case "mission:periapsis":
             case "mission:apoapsis":
             case "mission:inclination":
+            case "mission:lunar-approach":
                 if (MissionControlProvider?.Invoke() is { } editView)
                 {
                     var editTarget = CurrentMissionOrbit(editView);
@@ -1341,6 +1343,7 @@ public partial class ShellOverlay : Node2D
                     {
                         "periapsis" => editTarget.PeriapsisKm,
                         "apoapsis" => editTarget.ApoapsisKm,
+                        "lunar-approach" => _missionLunarApproachAltitudeKm,
                         _ => editTarget.InclinationDeg,
                     }).ToString("0.###", CultureInfo.InvariantCulture);
                     _screen = Screen.MissionOrbitElement;
@@ -1355,6 +1358,16 @@ public partial class ShellOverlay : Node2D
                     && MissionControlProvider?.Invoke() is { } currentView
                     && currentView.BodyKey == _missionOrbitEditBody)
                 {
+                    if (_missionOrbitEditField == "lunar-approach")
+                    {
+                        if (currentView.BodyKey == KnownBodies.Earth && element is >= 10 and <= 60_000)
+                        {
+                            _missionLunarApproachAltitudeKm = element;
+                            _screen = Screen.MissionFlight;
+                            QueueRedraw();
+                        }
+                        break;
+                    }
                     var current = CurrentMissionOrbit(currentView);
                     var updated = _missionOrbitEditField switch
                     {
@@ -1508,7 +1521,8 @@ public partial class ShellOverlay : Node2D
                 break;
 
             case Screen.MissionOrbitElement:
-                _screen = Screen.MissionOrbit;
+                _screen = _missionOrbitEditField == "lunar-approach"
+                    ? Screen.MissionFlight : Screen.MissionOrbit;
                 _missionOrbitEditInput = string.Empty;
                 break;
 
@@ -2069,12 +2083,15 @@ public partial class ShellOverlay : Node2D
 
             case Screen.MissionOrbitElement:
                 title = $"SET {_missionOrbitEditField.ToUpperInvariant()}";
-                subtitle = $"{BodyLabel} target orbit";
+                subtitle = _missionOrbitEditField == "lunar-approach"
+                    ? "Closest lunar approach · kilometres above surface"
+                    : $"{BodyLabel} target orbit";
                 hint = "Type a number · Backspace erase · Enter save · Esc cancel";
                 var elementValid = double.TryParse(_missionOrbitEditInput,
                     NumberStyles.Float, CultureInfo.InvariantCulture, out var elementValue)
                     && double.IsFinite(elementValue) && elementValue >= 0
-                    && elementValue <= (_missionOrbitEditField == "inclination" ? 180 : 100_000);
+                    && elementValue <= (_missionOrbitEditField == "inclination" ? 180 : 100_000)
+                    && (_missionOrbitEditField != "lunar-approach" || elementValue is >= 10 and <= 60_000);
                 if (elementValid && MissionControlProvider?.Invoke() is { } elementView)
                 {
                     var elementTarget = CurrentMissionOrbit(elementView);
@@ -2088,7 +2105,8 @@ public partial class ShellOverlay : Node2D
                 specs.Add(new RowSpec("New value", _missionOrbitEditField == "inclination" ? "degrees" : "kilometres",
                     _missionOrbitEditInput.Length == 0 ? "_" : _missionOrbitEditInput,
                     false, ShellCommand.None, null));
-                specs.Add(new RowSpec("Apply element", "Periapsis must not exceed apoapsis",
+                specs.Add(new RowSpec("Apply element", _missionOrbitEditField == "lunar-approach"
+                    ? "Approach altitude must be 10–60,000 km" : "Periapsis must not exceed apoapsis",
                     null, elementValid, ShellCommand.None, "mission:apply-element",
                     false, "Enter a valid value; periapsis must not exceed apoapsis"));
                 specs.Add(new RowSpec("Cancel", null, null, true, ShellCommand.None, "back"));
@@ -2408,22 +2426,26 @@ public partial class ShellOverlay : Node2D
             $"{launcher?.Id:D}|{target?.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionOverride}|{(_missionTargetAreaBodyKey == view?.BodyKey ? _missionTargetAreaRegion?.ToString() : null) ?? "none"}|{contract?.Id ?? "none"}"));
         if (view?.BodyKey == KnownBodies.Earth)
         {
+            rows.Add(new RowSpec("Lunar approach target",
+                $"{_missionLunarApproachAltitudeKm:0} km above the Moon",
+                "Edit  ›", true, ShellCommand.None, "mission:lunar-approach"));
             var matchesWindow = target == view.WindowParking
-                && view.LaunchRegion == view.WindowLaunchRegion;
+                && view.LaunchRegion == view.WindowLaunchRegion
+                && view.MoonApproach?.TargetApproachAltitudeKm == _missionLunarApproachAltitudeKm;
             var currentWindow = matchesWindow ? view.Window : null;
             var currentApproach = matchesWindow ? view.MoonApproach : null;
             rows.Add(new RowSpec("Find lunar transfer window", "Search the next 30 days using JPL DE440",
                 null, target?.PeriapsisKm >= 100, ShellCommand.FindMoonWindow,
                 target is null ? null :
-                    $"{target.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}"));
+                    $"{target.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionLunarApproachAltitudeKm.ToString("R", CultureInfo.InvariantCulture)}"));
             rows.Add(new RowSpec("Moon approach", currentWindow is null ? "No window for this parking orbit" :
                 $"Launch {currentWindow.LaunchUtc:dd MMM HH:mm} UTC · burn {currentWindow.BurnUtc:dd MMM HH:mm} · arrival {currentWindow.ArrivalUtc:dd MMM HH:mm}",
                 currentApproach is null ? null :
-                    $"miss {currentApproach.ApproachMissKm:0} km",
+                    $"altitude error {currentApproach.ApproachMissKm:0} km",
                 false, ShellCommand.None, null));
             if (currentApproach is { } approach)
                 rows.Add(new RowSpec("Transfer estimate",
-                    $"TLI {approach.InjectionDeltaVMps:0} m/s · circularize {approach.CaptureDeltaVMps:0} m/s at {approach.CaptureOrbitAltitudeKm:0} km",
+                    $"TLI {approach.InjectionDeltaVMps:0} m/s · circularize {approach.CaptureDeltaVMps:0} m/s at {approach.CaptureOrbitAltitudeKm:0} km (target {approach.TargetApproachAltitudeKm:0} km)",
                     approach.CloseApproach ? "encounter" : "miss", false,
                     ShellCommand.None, null));
         }

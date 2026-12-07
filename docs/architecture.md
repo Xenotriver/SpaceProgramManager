@@ -113,7 +113,10 @@ first-orbit burn times. Mission Control connects part production, assembly,
 payload integration, counted satellite clusters, target-area choice, an optional
 measured Earth-orbit contract, orbital launch and replay to the agency. The numerical
 `TranslunarTrajectory` currently computes an Earth–Moon close approach and
-the circularization impulse at its closest sampled approach; powered lunar capture,
+corrects its transfer impulse against the measured perilune altitude. Its miss
+value is the absolute error from the requested closest-approach altitude. The
+circularization impulse is measured at that approach. Flight Control sends the
+player's approach-altitude target to the background search; powered lunar capture,
 descent and mission execution are
 unfinished. The older vertical test rocket remains a separate hardware path.
 The interactive window search runs on a worker task and returns to the Godot

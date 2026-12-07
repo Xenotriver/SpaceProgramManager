@@ -6,7 +6,8 @@ public sealed record TranslunarSample(double HoursAfterBurn, double EarthDistanc
 
 public sealed record TranslunarResult(bool CloseApproach, double InjectionDeltaVMps,
     double ApproachMissKm, double MoonRelativeSpeedMps, double CaptureDeltaVMps,
-    double FlightHours, IReadOnlyList<TranslunarSample> Samples)
+    double FlightHours, double TargetApproachAltitudeKm,
+    IReadOnlyList<TranslunarSample> Samples)
 {
     public double MinimumMoonDistanceKm => Samples.Count == 0 ? double.PositiveInfinity
         : Samples.Min(sample => sample.MoonDistanceKm);
@@ -110,10 +111,15 @@ public static class TranslunarTrajectory
             }
         }
 
+        // The arrival-point residual is not the perilune altitude. Correct the
+        // initial impulse against the closest approach actually integrated,
+        // while refusing candidate paths that intersect either body.
+        velocity = RefinePerilune(position, velocity, moon, moonMid, step,
+            MoonRadiusKm + approachAltitudeKm);
         var samples = new List<TranslunarSample>();
-        var end = Integrate(position, velocity, moon, moonMid, step, 1, samples);
-        var miss = (end.Position - target).Length;
+        Integrate(position, velocity, moon, moonMid, step, 1, samples);
         var closest = samples.MinBy(sample => sample.MoonDistanceKm)!;
+        var miss = Math.Abs(closest.MoonDistanceKm - (MoonRadiusKm + approachAltitudeKm));
         var approachRadius = closest.MoonDistanceKm;
         var moonRadial = closest.MoonRelativePositionKm.Normalized;
         var transverse = closest.MoonRelativeVelocityKmPerSecond
@@ -129,7 +135,7 @@ public static class TranslunarTrajectory
                                         && sample.MoonDistanceKm > MoonRadiusKm),
             (velocity - tangent * parkingSpeed).Length * 1000, miss,
             closest.MoonRelativeSpeedMps, captureImpulse,
-            totalSeconds / 3600, samples);
+            totalSeconds / 3600, approachAltitudeKm, samples);
     }
 
     private static State Integrate(Vector3d position, Vector3d velocity,
@@ -161,6 +167,52 @@ public static class TranslunarTrajectory
         return state;
     }
 
+    private static Vector3d RefinePerilune(Vector3d position, Vector3d velocity,
+        IReadOnlyList<Vector3d> moon, IReadOnlyList<Vector3d> moonMid,
+        double step, double targetRadiusKm)
+    {
+        double Closest(Vector3d candidate, out bool earthImpact)
+        {
+            var path = new List<TranslunarSample>();
+            Integrate(position, candidate, moon, moonMid, step, 1, path);
+            earthImpact = path.Any(sample => sample.EarthDistanceKm <= EarthRadiusKm);
+            return path.Min(sample => sample.MoonDistanceKm);
+        }
+
+        var distance = Closest(velocity, out var initialEarthImpact);
+        if (initialEarthImpact) return velocity;
+        const double perturb = 0.0001; // 0.1 m/s
+        for (var iteration = 0; iteration < 8; iteration++)
+        {
+            var error = targetRadiusKm - distance;
+            if (Math.Abs(error) <= 5) break;
+            var gradient = new Vector3d(
+                (Closest(velocity + new Vector3d(perturb, 0, 0), out _) - distance) / perturb,
+                (Closest(velocity + new Vector3d(0, perturb, 0), out _) - distance) / perturb,
+                (Closest(velocity + new Vector3d(0, 0, perturb), out _) - distance) / perturb);
+            var gradientSquared = Vector3d.Dot(gradient, gradient);
+            if (!double.IsFinite(gradientSquared) || gradientSquared < 1e-12) break;
+            var correction = gradient * (error / gradientSquared);
+            if (correction.Length > 0.05)
+                correction *= 0.05 / correction.Length;
+            var improved = false;
+            for (var fraction = 1.0; fraction >= 1.0 / 64; fraction *= 0.5)
+            {
+                var candidate = velocity + correction * fraction;
+                var candidateDistance = Closest(candidate, out var earthImpact);
+                if (earthImpact || candidateDistance <= MoonRadiusKm
+                    || Math.Abs(targetRadiusKm - candidateDistance) >= Math.Abs(error))
+                    continue;
+                velocity = candidate;
+                distance = candidateDistance;
+                improved = true;
+                break;
+            }
+            if (!improved) break;
+        }
+        return velocity;
+    }
+
     private static State Add(State state, Derivative derivative, double scale)
         => new(state.Position + derivative.Position * scale,
             state.Velocity + derivative.Velocity * scale);
@@ -168,11 +220,15 @@ public static class TranslunarTrajectory
     private static Derivative Rate(State state, Vector3d moon, double gravityScale)
     {
         var earthDistance = Math.Max(1, state.Position.Length);
-        var moonOffset = moon - state.Position;
-        var moonDistance = Math.Max(1, moonOffset.Length);
-        var acceleration = state.Position * (-EarthMu / Math.Pow(earthDistance, 3))
-            + moonOffset * (gravityScale * MoonMu / Math.Pow(moonDistance, 3))
-            - moon * (gravityScale * MoonMu / Math.Pow(moon.Length, 3));
+        var acceleration = state.Position * (-EarthMu / (earthDistance * earthDistance * earthDistance));
+        if (gravityScale > 0)
+        {
+            var moonOffset = moon - state.Position;
+            var moonDistance = Math.Max(1, moonOffset.Length);
+            var moonLength = moon.Length;
+            acceleration += moonOffset * (gravityScale * MoonMu / (moonDistance * moonDistance * moonDistance))
+                - moon * (gravityScale * MoonMu / (moonLength * moonLength * moonLength));
+        }
         return new Derivative(state.Velocity, acceleration);
     }
 
