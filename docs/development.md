@@ -26,7 +26,7 @@ dotnet build SpaceProgramManager.slnx
 dotnet test Sim.Tests/Sim.Tests.csproj
 ```
 
-Expected: `powodzenie: 310` — 310 passed, 0 failed, 0 skipped on a machine with
+Expected: `powodzenie: 325` — 325 passed, 0 failed, 0 skipped on a machine with
 `data/moon`, `data/mars` and `data/earth` present. Tests that need a real bake **skip** when it
 is absent — do not make them fail. Set `SPM_REQUIRE_DATA=1` to turn those skips
 into failures (intended for CI).
@@ -63,7 +63,7 @@ installs.
 
 The inventory above predates the latest rocket, calendar, agency save, orbital
 budget, route grade, solar exposure, orbital assets, staged assembly, guided
-ascent and the DE440 lunar window tests. **Total: 310 test cases.** Real-bake tests skip gracefully when `data/` is
+ascent, the DE440 lunar window tests, lunar outcomes and v7→v8 agency migration. **Total: 325 test cases.** Real-bake tests skip gracefully when `data/` is
 absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
 
 ## 3. Run the game
@@ -165,7 +165,7 @@ the screen on the main thread; `--moon-window` stays synchronous for automation.
 The persistent factory/reload/rocket CI smoke now starts on Earth region
 `590500691156402175`, fine hex ordinal `61`, because the v7 founding campaign
 starts with physical materials on Earth only. This hex is buildable in the
-synthetic Earth fixture. The assertion checks v7 root metadata and the v6
+synthetic Earth fixture. The assertion checks v8 root metadata and the v6
 Earth body shard.
 | `--maintenance` | Open the failures and repairs screen after startup. |
 | `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay); no resources change until a value is applied. |
@@ -291,7 +291,7 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 318/318 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 325/325 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
 is not a diff error). Then run all 50 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same

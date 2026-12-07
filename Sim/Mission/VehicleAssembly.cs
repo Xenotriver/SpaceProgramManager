@@ -8,7 +8,8 @@ public sealed record TankPart(string Id, string Name, double DryMassKg,
     double PropellantCapacityKg, double DiameterM, int MetalsCost, int CreditsCost);
 
 public sealed record PayloadPart(string Id, string Name, PayloadKind Kind,
-    double MassKg, int MetalsCost, int ElectronicsCost, int CreditsCost);
+    double MassKg, int MetalsCost, int ElectronicsCost, int CreditsCost,
+    double LunarCaptureDeltaVCapacityMps = 0);
 
 public static class MissionParts
 {
@@ -25,6 +26,8 @@ public static class MissionParts
         new("survey_probe", "Survey probe", PayloadKind.Probe, 300, 10, 12, 300_000),
         new("lunar_lander", "Lunar lander", PayloadKind.Lander, 1_500, 40, 25, 1_000_000),
         new("lunar_rover", "Lunar rover", PayloadKind.Rover, 400, 16, 20, 400_000),
+        new("lunar_orbiter", "Lunar orbiter", PayloadKind.Satellite, 385.6,
+            18, 30, 850_000, LunarCaptureDeltaVCapacityMps: 1_200),
     ];
 
     public static TankPart? Tank(string? id)
@@ -35,15 +38,62 @@ public static class MissionParts
 }
 
 public sealed record VehicleStageAssembly(string EnginePresetId, int EngineCount,
-    string? TankPartId, int TankCount, double StructureMassKg);
+    string? TankPartId, int TankCount, double StructureMassKg,
+    bool ParallelWithNext = false);
 
 public sealed record LauncherAsset(Guid Id, string Name, string BodyKey,
     IReadOnlyList<VehicleStageAssembly> Stages, string? PayloadPartId = null,
     bool Launched = false, int PayloadCount = 1,
     double PhaseSeparationDeg = 60);
 
+public static class LunarLauncherTemplates
+{
+    // R-7/8K72 layout adapted to the game's discrete tank modules: four
+    // parallel RD-107 boosters, one longer-burning RD-108 core and Block E.
+    public static IReadOnlyList<VehicleStageAssembly> EarlyLuna { get; } =
+    [
+        new("rd107_1958", 4, "large_tank", 6, 11_000, ParallelWithNext: true),
+        new("rd108_1958", 1, "large_tank", 3, 8_000),
+        new("rd0105_1958", 2, "medium_tank", 2, 350),
+    ];
+
+    // Later four-stage development carries a motorized mapping orbiter.
+    public static IReadOnlyList<VehicleStageAssembly> OrbiterLuna { get; } =
+    [
+        new("rd107_1958", 4, "large_tank", 6, 11_000, ParallelWithNext: true),
+        new("rd108_1958", 1, "large_tank", 2, 8_000),
+        new("rd0105_1958", 3, "medium_tank", 3, 350),
+        new("rd0105_1958", 1, "medium_tank", 1, 150),
+    ];
+}
+
 public static class VehicleAssembly
 {
+    public static double RemainingIdealDeltaV(VehicleManifest vehicle, GuidedFlightResult ascent)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+        ArgumentNullException.ThrowIfNull(ascent);
+        if (ascent.FinalStageIndex < 0 || ascent.FinalStageIndex >= vehicle.Stages.Count)
+            return 0;
+        var mass = ascent.FinalMassKg;
+        var remaining = ascent.FinalRemainingPropellantKg;
+        if (!double.IsFinite(mass) || mass <= 0 || !double.IsFinite(remaining)
+            || remaining < 0 || remaining > vehicle.Stages[ascent.FinalStageIndex].PropellantKg)
+            return 0;
+        var deltaV = 0.0;
+        for (var index = ascent.FinalStageIndex; index < vehicle.Stages.Count; index++)
+        {
+            var stage = vehicle.Stages[index];
+            var propellant = index == ascent.FinalStageIndex ? remaining : stage.PropellantKg;
+            if (mass <= propellant) return 0;
+            deltaV += stage.VacuumSpecificImpulseS * MissionPlanner.StandardGravity
+                * Math.Log(mass / (mass - propellant));
+            mass -= propellant;
+            if (index < vehicle.Stages.Count - 1) mass -= stage.DryMassKg;
+        }
+        return deltaV;
+    }
+
     public static VehicleManifest Manifest(LauncherAsset launcher)
     {
         ArgumentNullException.ThrowIfNull(launcher);
@@ -76,7 +126,21 @@ public static class VehicleAssembly
                 + (tank?.DryMassKg ?? 0) * assembly.TankCount;
             stages.Add(new VehicleStage(dryMass, propellant,
                 performance.VacuumSpecificImpulseS,
-                performance.VacuumThrustN * assembly.EngineCount));
+                performance.VacuumThrustN * assembly.EngineCount,
+                assembly.ParallelWithNext));
+        }
+        if (stages.Any(stage => stage.ParallelWithNext)
+            && (stages.Count < 2 || !stages[0].ParallelWithNext
+                || stages.Skip(1).Any(stage => stage.ParallelWithNext)))
+            throw new ArgumentException("Only the first booster stage may burn beside the core.", nameof(launcher));
+        if (stages[0].ParallelWithNext)
+        {
+            var boosterBurnSeconds = stages[0].PropellantKg * stages[0].VacuumSpecificImpulseS
+                * MissionPlanner.StandardGravity / stages[0].VacuumThrustN;
+            var coreBurnSeconds = stages[1].PropellantKg * stages[1].VacuumSpecificImpulseS
+                * MissionPlanner.StandardGravity / stages[1].VacuumThrustN;
+            if (boosterBurnSeconds >= coreBurnSeconds)
+                throw new ArgumentException("The core must outlast the parallel boosters.", nameof(launcher));
         }
         if (launcher.PayloadCount is < 1 or > 8
             || !double.IsFinite(launcher.PhaseSeparationDeg)

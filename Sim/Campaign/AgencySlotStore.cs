@@ -1,6 +1,6 @@
 namespace Sim.Campaign;
 
-/// <summary>Mixed slot browser: v7 agency slots are playable; v1–v6 are archived.</summary>
+/// <summary>Mixed slot browser: v7–v8 agency slots are playable; v1–v6 are archived.</summary>
 public sealed class AgencySlotStore
 {
     public AgencySlotStore(string rootDirectory)

@@ -25,7 +25,8 @@ public sealed record StageSeparation(int StageIndex, double TimeSeconds,
 public sealed record GuidedFlightResult(bool LiftedOff, bool OrbitAchieved,
     double DurationSeconds, double MaximumAltitudeKm, double FinalPeriapsisKm,
     double FinalApoapsisKm, IReadOnlyList<StageSeparation> Separations,
-    IReadOnlyList<GuidedFlightSample> Samples);
+    IReadOnlyList<GuidedFlightSample> Samples, int FinalStageIndex = 0,
+    double FinalRemainingPropellantKg = 0, double FinalMassKg = 0);
 
 /// <summary>
 /// Deterministic three-dimensional point-mass ascent with staged thrust,
@@ -79,6 +80,8 @@ public static class GuidedFlight
         var stages = vehicle.Stages;
         var stageIndex = 0;
         var remainingPropellant = stages[0].PropellantKg;
+        var parallelCorePropellant = stages[0].ParallelWithNext
+            ? stages[1].PropellantKg : 0;
         var mass = vehicle.PayloadKg + stages.Sum(stage => stage.DryMassKg + stage.PropellantKg);
         var separations = new List<StageSeparation>();
         var samples = new List<GuidedFlightSample>();
@@ -117,12 +120,24 @@ public static class GuidedFlight
                 var thrust = stage.VacuumThrustN * (1 - (1 - body.AtmosphereThrustFraction) * atmosphere);
                 var flow = stage.VacuumThrustN / (stage.VacuumSpecificImpulseS * MissionPlanner.StandardGravity);
                 var burned = Math.Min(remainingPropellant, flow * stepSeconds);
+                var coreBurned = 0.0;
+                if (stage.ParallelWithNext && stageIndex == 0)
+                {
+                    var core = stages[1];
+                    var coreThrust = core.VacuumThrustN
+                        * (1 - (1 - body.AtmosphereThrustFraction) * atmosphere);
+                    var coreFlow = core.VacuumThrustN
+                        / (core.VacuumSpecificImpulseS * MissionPlanner.StandardGravity);
+                    coreBurned = Math.Min(parallelCorePropellant, coreFlow * stepSeconds);
+                    thrust += coreThrust;
+                    parallelCorePropellant -= coreBurned;
+                }
                 // Pitch from vertical to near horizontal as the atmosphere thins.
                 var turn = Math.Clamp((altitude - 1_000) / 110_000, 0, 1);
                 var radialFraction = 1 - 0.9 * turn;
                 var direction = (up * radialFraction + horizontal * Math.Sqrt(1 - radialFraction * radialFraction)).Normalized;
-                thrustAcceleration = direction * (thrust / Math.Max(1, mass - burned * 0.5));
-                mass -= burned;
+                thrustAcceleration = direction * (thrust / Math.Max(1, mass - (burned + coreBurned) * 0.5));
+                mass -= burned + coreBurned;
                 remainingPropellant -= burned;
                 if (remainingPropellant <= 1e-6)
                 {
@@ -134,7 +149,8 @@ public static class GuidedFlight
                     }
                     stageIndex++;
                     if (stageIndex < stages.Count)
-                        remainingPropellant = stages[stageIndex].PropellantKg;
+                        remainingPropellant = stage.ParallelWithNext
+                            ? parallelCorePropellant : stages[stageIndex].PropellantKg;
                 }
             }
 
@@ -166,7 +182,8 @@ public static class GuidedFlight
         var (finalPeriapsis, finalApoapsis) = OrbitApsides(position, velocity, body);
         return new GuidedFlightResult(lifted, orbitAchieved,
             Math.Min(time + stepSeconds, maximumSeconds), highest / 1000,
-            finalPeriapsis, finalApoapsis, separations, samples);
+            finalPeriapsis, finalApoapsis, separations, samples,
+            stageIndex, remainingPropellant, mass);
     }
 
     private static (double PeriapsisKm, double ApoapsisKm) OrbitApsides(

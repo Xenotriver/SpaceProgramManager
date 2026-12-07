@@ -16,7 +16,7 @@ public sealed class AgencyBodyState
 }
 
 /// <summary>
-/// Authoritative v7 agency metadata. Credits and research are shared; physical
+/// Authoritative v8 agency metadata. Credits and research are shared; physical
 /// inventory belongs to a body and must be moved by a mission.
 /// </summary>
 public sealed partial class AgencyCampaign
@@ -42,6 +42,7 @@ public sealed partial class AgencyCampaign
     public Dictionary<string, AgencyBodyState> Bodies { get; init; } = new(StringComparer.Ordinal);
     public List<SatelliteAsset> Satellites { get; init; } = new();
     public List<MissionFlightRecord> Flights { get; init; } = new();
+    public List<LunarFlightRecord> LunarFlights { get; init; } = new();
 
     public void DeploySatellite(SatelliteAsset satellite)
     {

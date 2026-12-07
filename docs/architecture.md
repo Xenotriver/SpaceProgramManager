@@ -99,7 +99,7 @@ shows completed but unclaimed contracts so the player can collect the payout.
 
 `Sim/Time` defines scenario epochs and deterministic UTC conversion. The v7
 `AgencyCampaign` root owns shared funds, research, contracts, events, clock and
-per-body physical inventories. `AgencySlotStore` lists playable v7 slots and
+per-body physical inventories. `AgencySlotStore` lists playable v7/v8 slots and
 archived v1–v6 roots. `Main` loads a body-specific v6 shard through
 `CampaignService`; `AgencyMetaBridge` copies shared and local fields at the
 boundary. Body switching keeps the agency slot and its generation ID, while
@@ -116,9 +116,16 @@ measured Earth-orbit contract, orbital launch and replay to the agency. The nume
 corrects its transfer impulse against the measured perilune altitude. Its miss
 value is the absolute error from the requested closest-approach altitude. The
 circularization impulse is measured at that approach. Flight Control sends the
-player's approach-altitude target to the background search; powered lunar capture,
-descent and mission execution are
-unfinished. The older vertical test rocket remains a separate hardware path.
+player's approach-altitude target to the background search; the preview itself
+does not launch a mission. The older vertical test rocket remains a separate
+hardware path.
+The v8 agency flight path now records a lunar flyby or capture attempt after
+the guided Earth ascent. It uses remaining stage propellant to gate transfer.
+A separate onboard payload motor gates an impulsive circularization; the
+resulting Moon orbit is stored and satellite payloads are deployed there.
+The guided ascent is integrated, but the transfer uses the window preview from
+an ideal parking orbit rather than the ascent's terminal state. The capture
+motor is a delta-v capacity check, not an integrated burn. Landing remains open.
 The interactive window search runs on a worker task and returns to the Godot
 main loop when ready. The CLI smoke path computes synchronously before frame
 sampling so its output is deterministic.

@@ -81,9 +81,9 @@ where it agrees with the current res-6 fine hex / res-3 region bake.
    bake; integrate the runtime, slot browser and service. Existing v1–v6 slots
    remain archived and incompatible. Never overwrite them automatically.
    Reject changed bake fingerprints before loading or writing.
-2. Add mission assets, planned missions, launch results and satellites to v7.
-   Add migration within v7 only when necessary and documented.
-3. If battery state changes the layout, introduce v8 with a v7 migration that
+2. Add mission assets, planned missions, launch results and satellites to the
+   agency root. Lunar flight outcomes use v8 with a tested v7 in-memory migration.
+3. If battery state changes the layout, introduce v9 with a v8 migration that
    checks all fingerprints. A new Earth bake invalidates old Earth fingerprints;
    incompatible saves stay untouched.
 4. Complete M6 guided flights and mission-control UI before claiming M6 done.

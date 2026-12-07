@@ -1,6 +1,7 @@
 using H3;
 using Sim.Hex;
 using Sim.Mission;
+using Sim.World;
 
 namespace Sim.Campaign;
 
@@ -8,8 +9,136 @@ public sealed record MissionFlightRecord(Guid Id, Guid LauncherId, string BodyKe
     OrbitTarget Target, double LaunchGameHour, GuidedFlightResult Result,
     string? ContractId = null, ulong? TargetAreaRegion = null);
 
+public enum LunarMissionGoal { Flyby, Orbit }
+public enum LunarFlightOutcome { LaunchFailed, NoTransfer, Miss, Impact, Flyby, Orbit }
+
+public sealed record LunarFlightRecord(Guid Id, Guid LauncherId, LunarMissionGoal Goal,
+    LunarFlightOutcome Outcome, double LaunchGameHour, OrbitTarget ParkingOrbit,
+    LunarWindow Window, double TargetApproachAltitudeKm, double? ActualApproachAltitudeKm,
+    double InjectionDeltaVMps, double CaptureDeltaVMps,
+    double RemainingDeltaVMps, GuidedFlightResult Ascent, OrbitalSlot? CapturedOrbit = null,
+    bool CaptureByPayload = false);
+
 public sealed partial class AgencyCampaign
 {
+    public bool TryLaunchLunar(Guid launcherId, LunarMissionGoal goal, OrbitTarget parking,
+        LunarWindow window, TranslunarResult approach, double launchLatitudeDeg,
+        double launchLongitudeDeg, double diameterM, bool operationalPad,
+        bool overridePrediction, out LunarFlightRecord? flight, out string reason)
+    {
+        flight = null;
+        if (!Bodies.TryGetValue(KnownBodies.Earth, out var earth)
+            || earth.Launchers.FirstOrDefault(item => item.Id == launcherId) is not { } launcher
+            || launcher.Launched || launcher.PayloadPartId is null || launcher.PayloadCount != 1)
+        {
+            reason = "Select a complete, unlaunched Earth vehicle.";
+            return false;
+        }
+        if (!operationalPad || parking.BodyKey != KnownBodies.Earth
+            || window.LaunchUtc < CurrentDateUtc || window.BurnUtc < window.LaunchUtc
+            || window.ArrivalUtc <= window.BurnUtc
+            || !Enum.IsDefined(goal)
+            || !double.IsFinite(approach.InjectionDeltaVMps)
+            || !double.IsFinite(approach.CaptureDeltaVMps)
+            || !double.IsFinite(approach.CaptureOrbitAltitudeKm))
+        {
+            reason = "An operational Earth pad and a current lunar window are required.";
+            return false;
+        }
+        VehicleManifest manifest;
+        MissionBudget budget;
+        var payloadCapture = MissionParts.Payload(launcher.PayloadPartId)!.LunarCaptureDeltaVCapacityMps;
+        if (goal == LunarMissionGoal.Orbit && payloadCapture < approach.CaptureDeltaVMps)
+        {
+            reason = "A payload with enough onboard lunar capture propulsion is required.";
+            return false;
+        }
+        try
+        {
+            manifest = VehicleAssembly.Manifest(launcher);
+            budget = MissionPlanner.Evaluate(manifest, parking, launchLatitudeDeg);
+        }
+        catch (ArgumentException ex)
+        {
+            reason = ex.Message;
+            return false;
+        }
+        var required = budget.LaunchToParkingMps + budget.PlaneChangeMps
+            + approach.InjectionDeltaVMps;
+        if (!overridePrediction && (!budget.Feasible || !approach.CloseApproach
+            || budget.VehicleIdealMps < required))
+        {
+            reason = "Lunar preflight lacks a safe encounter or enough delta-v; revise the plan or override the prediction.";
+            return false;
+        }
+        GuidedFlightResult ascent;
+        try
+        {
+            ascent = GuidedFlight.Simulate(manifest, parking, launchLatitudeDeg,
+                launchLongitudeDeg, diameterM);
+        }
+        catch (ArgumentException ex)
+        {
+            reason = ex.Message;
+            return false;
+        }
+        var available = ascent.OrbitAchieved
+            ? VehicleAssembly.RemainingIdealDeltaV(manifest, ascent) : 0;
+        var outcome = ResolveLunarOutcome(goal, ascent.OrbitAchieved, available,
+            approach, payloadCapture);
+        var captureByPayload = outcome == LunarFlightOutcome.Orbit;
+        var launchDelayHours = (window.LaunchUtc - CurrentDateUtc).TotalHours;
+        AdvanceProduction(launchDelayHours, key => Bodies[key].PartFactoryOperational);
+        var arrivalHours = outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
+            ? Math.Ceiling(ascent.DurationSeconds / 3600)
+            : Math.Ceiling((window.ArrivalUtc - CurrentDateUtc).TotalHours);
+        var capturedOrbit = outcome == LunarFlightOutcome.Orbit
+            ? new OrbitalSlot(KnownBodies.Moon, approach.CaptureOrbitAltitudeKm,
+                approach.CaptureInclinationDeg, approach.CaptureAscendingNodeDeg, 0)
+            : null;
+        flight = new LunarFlightRecord(Guid.NewGuid(), launcherId, goal, outcome,
+            GameTimeHours, parking, window, approach.TargetApproachAltitudeKm,
+            outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
+                ? null : approach.CaptureOrbitAltitudeKm,
+            approach.InjectionDeltaVMps,
+            approach.CaptureDeltaVMps,
+            Math.Max(0, available - (outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
+                ? 0 : approach.InjectionDeltaVMps)),
+            ascent, capturedOrbit, captureByPayload);
+        earth.Launchers[earth.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
+        LunarFlights.Add(flight);
+        AdvanceProduction(arrivalHours, key => Bodies[key].PartFactoryOperational);
+        if (capturedOrbit is not null && Bodies.ContainsKey(KnownBodies.Moon)
+            && MissionParts.Payload(launcher.PayloadPartId) is { Kind: PayloadKind.Satellite } payload)
+            DeploySatellite(new SatelliteAsset(Guid.NewGuid(), payload.Name, capturedOrbit,
+                GameTimeHours, 24 * 365, 0.9));
+        reason = outcome switch
+        {
+            LunarFlightOutcome.Orbit => "Lunar orbit achieved.",
+            LunarFlightOutcome.Flyby => "Lunar flyby recorded.",
+            LunarFlightOutcome.Impact => "Vehicle impacted the Moon.",
+            LunarFlightOutcome.Miss => "Vehicle missed the Moon.",
+            LunarFlightOutcome.NoTransfer => "Earth orbit reached, but transfer propellant was insufficient.",
+            _ => "Launcher did not reach Earth parking orbit.",
+        };
+        return true;
+    }
+
+    public static LunarFlightOutcome ResolveLunarOutcome(LunarMissionGoal goal,
+        bool earthOrbitAchieved, double availableDeltaVMps, TranslunarResult approach,
+        double payloadCaptureDeltaVMps = 0)
+    {
+        ArgumentNullException.ThrowIfNull(approach);
+        if (!earthOrbitAchieved) return LunarFlightOutcome.LaunchFailed;
+        if (availableDeltaVMps < approach.InjectionDeltaVMps)
+            return LunarFlightOutcome.NoTransfer;
+        if (approach.LunarImpact) return LunarFlightOutcome.Impact;
+        if (!approach.CloseApproach) return LunarFlightOutcome.Miss;
+        return goal == LunarMissionGoal.Orbit
+               && payloadCaptureDeltaVMps >= approach.CaptureDeltaVMps
+            ? LunarFlightOutcome.Orbit : LunarFlightOutcome.Flyby;
+    }
+
     public bool TryLaunchOrbital(string bodyKey, Guid launcherId, OrbitTarget target,
         double launchLatitudeDeg, double launchLongitudeDeg, double diameterM,
         bool operationalPad, bool overridePrediction, out MissionFlightRecord? flight,

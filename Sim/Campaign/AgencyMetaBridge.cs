@@ -1,7 +1,7 @@
 namespace Sim.Campaign;
 
 /// <summary>
-/// Bridges the v7 agency state to one body's existing CampaignState while the
+/// Bridges the v8 agency state to one body's existing CampaignState while the
 /// region-shard format and building simulation remain body-local.
 /// </summary>
 public sealed partial class AgencyCampaign

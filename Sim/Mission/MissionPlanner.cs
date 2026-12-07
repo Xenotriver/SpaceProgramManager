@@ -6,7 +6,8 @@ public sealed record OrbitTarget(string BodyKey, double PeriapsisKm, double Apoa
     double InclinationDeg);
 
 public sealed record VehicleStage(double DryMassKg, double PropellantKg,
-    double VacuumSpecificImpulseS, double VacuumThrustN);
+    double VacuumSpecificImpulseS, double VacuumThrustN,
+    bool ParallelWithNext = false);
 
 public sealed record VehicleManifest(double PayloadKg, IReadOnlyList<VehicleStage> Stages);
 
@@ -64,6 +65,10 @@ public static class MissionPlanner
                 || !double.IsFinite(stage.VacuumSpecificImpulseS) || stage.VacuumSpecificImpulseS <= 0
                 || !double.IsFinite(stage.VacuumThrustN) || stage.VacuumThrustN <= 0))
             throw new ArgumentException("The vehicle needs a payload and valid powered stages.", nameof(vehicle));
+        if (vehicle.Stages.Any(stage => stage.ParallelWithNext)
+            && (vehicle.Stages.Count < 2 || !vehicle.Stages[0].ParallelWithNext
+                || vehicle.Stages.Skip(1).Any(stage => stage.ParallelWithNext)))
+            throw new ArgumentException("Only the first booster stage may burn beside the core.", nameof(vehicle));
 
         var latitude = Math.Abs(launchLatitudeDeg) * Math.PI / 180;
         var inclination = parking.InclinationDeg * Math.PI / 180;
@@ -105,8 +110,38 @@ public static class MissionPlanner
                 * Math.Log((dry + stage.PropellantKg) / dry);
             carried = dry + stage.PropellantKg;
         }
+        if (vehicle.Stages[0].ParallelWithNext)
+        {
+            // Replace the serial booster/core contribution with their actual
+            // simultaneous burn followed by the remaining core propellant.
+            var booster = vehicle.Stages[0];
+            var core = vehicle.Stages[1];
+            var boosterFlow = booster.VacuumThrustN / (booster.VacuumSpecificImpulseS * StandardGravity);
+            var coreFlow = core.VacuumThrustN / (core.VacuumSpecificImpulseS * StandardGravity);
+            var concurrentSeconds = booster.PropellantKg / boosterFlow;
+            var coreBurn = Math.Min(core.PropellantKg, coreFlow * concurrentSeconds);
+            var initialMass = carried;
+            var afterParallel = initialMass - booster.PropellantKg - coreBurn;
+            var effectiveExhaustVelocity = (booster.VacuumThrustN + core.VacuumThrustN)
+                / (boosterFlow + coreFlow);
+            var serialCoreMass = vehicle.PayloadKg
+                + vehicle.Stages.Skip(2).Sum(stage => stage.DryMassKg + stage.PropellantKg)
+                + core.DryMassKg;
+            var serialBooster = booster.VacuumSpecificImpulseS * StandardGravity
+                * Math.Log(initialMass / (initialMass - booster.PropellantKg));
+            var serialCore = core.VacuumSpecificImpulseS * StandardGravity
+                * Math.Log((serialCoreMass + core.PropellantKg) / serialCoreMass);
+            ideal -= serialBooster + serialCore;
+            ideal += effectiveExhaustVelocity * Math.Log(initialMass / afterParallel);
+            var coreRemaining = core.PropellantKg - coreBurn;
+            var afterSeparation = afterParallel - booster.DryMassKg;
+            ideal += core.VacuumSpecificImpulseS * StandardGravity
+                * Math.Log(afterSeparation / (afterSeparation - coreRemaining));
+        }
         var first = vehicle.Stages[0];
-        var twr = first.VacuumThrustN / (carried * body.Mu / (body.Radius * body.Radius));
+        var liftOffThrust = first.VacuumThrustN
+            + (first.ParallelWithNext ? vehicle.Stages[1].VacuumThrustN : 0);
+        var twr = liftOffThrust / (carried * body.Mu / (body.Radius * body.Radius));
         var blockers = new List<string>();
         if (twr <= 1)
             blockers.Add("Lift-off thrust-to-weight ratio does not exceed 1.");

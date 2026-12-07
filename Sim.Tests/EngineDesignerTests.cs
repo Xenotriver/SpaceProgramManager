@@ -7,7 +7,8 @@ public class EngineDesignerTests
     [Fact]
     public void ReadyMadePresets_AreDistinctCatalogueItemsAndUseAccurateConicalDesigns()
     {
-        Assert.Equal(7, EnginePresetCatalogue.All.Select(preset => preset.Id).Distinct().Count());
+        Assert.Equal(EnginePresetCatalogue.All.Count,
+            EnginePresetCatalogue.All.Select(preset => preset.Id).Distinct().Count());
         foreach (var preset in EnginePresetCatalogue.All)
         {
             Assert.Same(preset, EnginePresetCatalogue.Find(preset.Id.ToUpperInvariant()));

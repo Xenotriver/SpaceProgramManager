@@ -4,13 +4,14 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Sim.Time;
 using Sim.Mission;
+using Sim.World;
 
 namespace Sim.Campaign;
 
-/// <summary>Version 7 agency metadata; legacy body-keyed slots remain read-only.</summary>
+/// <summary>Version 8 agency metadata; v7 loads in memory and legacy body-keyed slots remain read-only.</summary>
 public sealed class AgencyCampaignStore
 {
-    public const int Version = 7;
+    public const int Version = 8;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -40,7 +41,8 @@ public sealed class AgencyCampaignStore
         {
             throw new InvalidDataException($"{MetaPath}: invalid JSON.", ex);
         }
-        if (file is null || file.Format != CampaignStore.FormatId || file.Version != Version || file.State is null)
+        if (file is null || file.Format != CampaignStore.FormatId
+            || file.Version is not (7 or Version) || file.State is null)
             throw new InvalidDataException($"{MetaPath}: unsupported or archived campaign; it was not changed.");
         Validate(file.State, expected);
         return file.State;
@@ -124,7 +126,7 @@ public sealed class AgencyCampaignStore
                     : order.Kind != ProducedPartKind.Payload || MissionParts.Payload(order.PartId) is null)))
                 throw new InvalidDataException($"Invalid production queue on {key}.");
         }
-        if (state.Satellites is null || state.Flights is null)
+        if (state.Satellites is null || state.Flights is null || state.LunarFlights is null)
             throw new InvalidDataException("Missing agency flight assets.");
         var ids = new HashSet<Guid>();
         foreach (var satellite in state.Satellites)
@@ -155,6 +157,36 @@ public sealed class AgencyCampaignStore
                 || flight.Result.DurationSeconds < 0
                 || !ValidTargetRegion(flight.TargetAreaRegion, flight.BodyKey, state))
                 throw new InvalidDataException("Invalid mission flight record.");
+        }
+        foreach (var flight in state.LunarFlights)
+        {
+            if (flight is null || flight.Id == Guid.Empty || !flightIds.Add(flight.Id)
+                || flight.ParkingOrbit?.BodyKey != KnownBodies.Earth
+                || flight.Window is null || flight.Ascent is null
+                || !state.Bodies.TryGetValue(KnownBodies.Earth, out var earth)
+                || earth.Launchers.All(launcher => launcher.Id != flight.LauncherId || !launcher.Launched)
+                || !double.IsFinite(flight.LaunchGameHour)
+                || flight.LaunchGameHour < 0 || flight.LaunchGameHour > state.GameTimeHours
+                || !double.IsFinite(flight.TargetApproachAltitudeKm)
+                || flight.TargetApproachAltitudeKm is < 10 or > 60_000
+                || flight.ActualApproachAltitudeKm is { } altitude && !double.IsFinite(altitude)
+                || (flight.Outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer)
+                    != (flight.ActualApproachAltitudeKm is null)
+                || !double.IsFinite(flight.InjectionDeltaVMps) || flight.InjectionDeltaVMps < 0
+                || !double.IsFinite(flight.CaptureDeltaVMps) || flight.CaptureDeltaVMps < 0
+                || !double.IsFinite(flight.RemainingDeltaVMps) || flight.RemainingDeltaVMps < 0
+                || flight.Window.LaunchUtc.Offset != TimeSpan.Zero
+                || flight.Window.ArrivalUtc <= flight.Window.BurnUtc
+                || !Enum.IsDefined(flight.Goal) || !Enum.IsDefined(flight.Outcome)
+                || (flight.Outcome == LunarFlightOutcome.Orbit) != (flight.CapturedOrbit is not null)
+                || flight.CaptureByPayload && flight.Outcome != LunarFlightOutcome.Orbit
+                || flight.CapturedOrbit is { } orbit
+                    && (orbit.BodyKey != KnownBodies.Moon || orbit.AltitudeKm <= 0
+                        || !double.IsFinite(orbit.AltitudeKm)
+                        || !double.IsFinite(orbit.InclinationDeg)
+                        || orbit.InclinationDeg is < 0 or > 180
+                        || !double.IsFinite(orbit.AscendingNodeDeg)))
+                throw new InvalidDataException("Invalid lunar flight record.");
         }
     }
 

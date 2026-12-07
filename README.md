@@ -12,7 +12,7 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-06**. Moon, Mars and Earth are playable in one v7 agency campaign, with a shared 1946 UTC clock and economy and local inventory per body. Mission Control produces tanks and payloads, assembles staged launchers, integrates payloads, accepts exact local orbit elements, checks orbital preflight and launches automatic 3D flights with replay. A JPL DE440 lunar window finder and numerical transfer prototype exist; playable lunar capture/landing and the remaining M6 systems are still in progress. M6.5 has a first elevation-grade rover model and annual day/night solar baseline. See the development guide for verification commands.
+Snapshot: **2026-12-07**. Moon, Mars and Earth are playable in one v8 agency campaign, with a shared 1946 UTC clock and economy and local inventory per body. Mission Control produces tanks and payloads, assembles staged launchers, integrates payloads, accepts exact local orbit elements, checks orbital preflight and launches automatic 3D flights with replay. JPL DE440 lunar windows now feed recorded flyby and orbit outcomes. Two later-1950s launcher templates can reach the Moon in the current model; landing and the remaining M6 systems are still in progress. M6.5 has a first elevation-grade rover model and annual day/night solar baseline. See the development guide for verification commands.
 
 | Area | State |
 |---|---|
@@ -22,7 +22,7 @@ Snapshot: **2026-12-06**. Moon, Mars and Earth are playable in one v7 agency cam
 | Sim core (engine-free) | **Done** — H3, biomes, water placement, movement, routing, tiles, site scoring, per-body building catalogues, sites, campaign, save store, slot catalogue |
 | Godot runtime | **Done** — main menu, slots, body selection, system map, seam-free H3-boundary globe, region/colony inspectors, site placement, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** — new/continue/load, manual save, toasts, pause, region search, settings, per-body last slots |
-| Campaign saves | **v7 agency** — shared root and local v6 body shards; v1–v6 root slots archived and untouched |
+| Campaign saves | **v8 agency** — shared root and local v6 body shards; v7 loads in memory, v1–v6 root slots archived and untouched |
 | Tech tree | **Done (M5 C1)** — science-point purchases, prerequisites, `T` screen and `--tech` automation |
 | Rover logistics | **Done (M5 C2, extended for Earth)** — garage/rover and port/barge purchases, terrain-aware cross-region routing, fleet and Move screens, `A`/`R`/`V` keys, area view; D39/D55 |
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |

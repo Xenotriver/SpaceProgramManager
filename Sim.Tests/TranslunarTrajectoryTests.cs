@@ -17,6 +17,8 @@ public class TranslunarTrajectoryTests
         Assert.InRange(result.ApproachMissKm, 0, 20_000);
         Assert.InRange(result.InjectionDeltaVMps, 2_000, 6_000);
         Assert.True(result.CaptureDeltaVMps > 0);
+        Assert.InRange(result.CaptureInclinationDeg, 0, 180);
+        Assert.InRange(result.CaptureAscendingNodeDeg, 0, 360);
         Assert.True(result.CaptureOrbitAltitudeKm > 0);
         Assert.Equal(10_000, result.TargetApproachAltitudeKm);
         Assert.Equal(Math.Abs(result.CaptureOrbitAltitudeKm - 10_000),

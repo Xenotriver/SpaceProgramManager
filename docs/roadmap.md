@@ -475,6 +475,24 @@ stage separation and a saved result. A numerical DE440-based Earth–Moon transf
 prototype computes an encounter and capture estimate, but is not yet a playable
 lunar flight.
 
+**2026-12-07 flight update:** Mission Control can authorize a lunar flyby or
+an orbit attempt from a current DE440 window. The agency records the ascent,
+closest passage and outcome in v8 metadata; v7 roots migrate in memory while
+v1–v6 stay archived. Transfer requires ideal delta-v remaining after the
+simulated Earth ascent; lunar capture requires a payload motor with enough
+capacity. Satellite payloads enter lunar orbit after successful capture.
+Two later-1950s launcher templates demonstrate a reachable flyby and orbiter
+path in tests. Landing and the rest of the mission loop remain open.
+The templates follow the R-7/8K72 booster, core and upper-stage layout
+documented in [NASA's Soviet launch vehicle history](https://www.nasa.gov/wp-content/uploads/static/history/SP-4408pt2.pdf#page=422).
+The modeled RD-0105 upper engine is checked against a published
+[49.4 kN / 316 s reference](https://www.aerovia.org/propulsion-systems/rd-0105);
+the 385.6 kg orbiter mass follows [NASA's Lunar Orbiter 2 record](https://www.nasa.gov/mission/lunar-orbiter-2/).
+These are gameplay-calibrated parts, not a reconstruction of a specific flown
+8K72 vehicle. In particular, capture remains an impulsive payload-motor check,
+and the transfer starts from the planned parking orbit rather than the ascent's
+integrated terminal position and velocity.
+
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
 catalogued tanks and uncrewed payloads; local FIFO part production; staged
@@ -487,12 +505,12 @@ periapsis, apoapsis and inclination edits for local targets. A launcher can inte
 one, two, three, four, six or eight satellites; successful insertion saves them at the selected
 orbital phase separation. The player can mark a target region on Earth's globe
 separately from the launch pad; this sets the deployed orbit's ascending-node
-longitude. M6 remains open for lunar orbit insertion and
-landing, an editable Earth parking orbit and lunar destination orbit or landing
+longitude. M6 remains open for landing, an editable lunar destination orbit or landing
 site, several-launch
 constellation planning, broader mission contracts/programs, development units, manager
 delegation, modular launch complexes and operational satellite communications.
-The current transfer prototype does not simulate powered capture or descent.
+The transfer preview does not execute capture or descent; the subsequent v8
+mission action can apply an impulsive capture if the payload has an onboard motor.
 Its capture number is now the three-dimensional circularization impulse at the
 closest sampled lunar approach, with minute-scale sampling inside 50,000 km;
 the displayed orbit altitude follows that approach rather than an assumed

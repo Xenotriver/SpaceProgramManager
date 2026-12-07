@@ -694,6 +694,7 @@ public partial class Main : Node2D
             body?.PayloadInventory ?? new Dictionary<string, long>(),
             (IReadOnlyList<LauncherAsset>?)body?.Launchers ?? Array.Empty<LauncherAsset>(),
             _agency?.Flights.LastOrDefault(flight => flight.BodyKey == _world.BodyKey),
+            _agency?.LunarFlights.LastOrDefault(),
             _moonWindow, _moonApproach, _moonParking, _moonLaunchRegion,
             _world.BodyKey == KnownBodies.Earth
                 ? _agency?.Contracts.Where(contract => contract.Status == ContractStatus.Active
@@ -1311,16 +1312,24 @@ public partial class Main : Node2D
             }
             case ShellCommand.AssembleMissionLauncher:
             {
-                var parts = payload?.Split('|');
-                if (parts is not { Length: 5 }
-                    || !int.TryParse(parts[2], out var stageCount)
-                    || !int.TryParse(parts[3], out var engines)
-                    || !int.TryParse(parts[4], out var tanks)) return;
-                var tank = MissionParts.Tank(parts[1]);
-                var structure = 100 + (tank?.PropellantCapacityKg ?? 0) * tanks * 0.1;
-                var stages = Enumerable.Range(0, stageCount)
-                    .Select(_ => new VehicleStageAssembly(parts[0], engines,
-                        parts[1] == "none" ? null : parts[1], tanks, structure)).ToArray();
+                IReadOnlyList<VehicleStageAssembly> stages;
+                if (payload == "template:luna")
+                    stages = LunarLauncherTemplates.EarlyLuna;
+                else if (payload == "template:orbiter")
+                    stages = LunarLauncherTemplates.OrbiterLuna;
+                else
+                {
+                    var parts = payload?.Split('|');
+                    if (parts is not { Length: 5 }
+                        || !int.TryParse(parts[2], out var stageCount)
+                        || !int.TryParse(parts[3], out var engines)
+                        || !int.TryParse(parts[4], out var tanks)) return;
+                    var tank = MissionParts.Tank(parts[1]);
+                    var structure = 100 + (tank?.PropellantCapacityKg ?? 0) * tanks * 0.1;
+                    stages = Enumerable.Range(0, stageCount)
+                        .Select(_ => new VehicleStageAssembly(parts[0], engines,
+                            parts[1] == "none" ? null : parts[1], tanks, structure)).ToArray();
+                }
                 var assembled = _agency.TryAssembleLauncher(_world.BodyKey,
                     $"Launcher {_agency.Body(_world.BodyKey).Launchers.Count + 1}",
                     stages, out _, out var reason);
@@ -1387,6 +1396,45 @@ public partial class Main : Node2D
                     _shell.OpenMissionReplay(flight);
                 }
                 _shell.PushToast(reason, error: !launched || flight?.Result.OrbitAchieved != true);
+                return;
+            }
+            case ShellCommand.LaunchLunarMission:
+            {
+                var parts = payload?.Split('|');
+                if (parts is not { Length: 3 } || !Guid.TryParse(parts[0], out var launcherId)
+                    || !Enum.TryParse<LunarMissionGoal>(parts[1], out var goal)
+                    || !bool.TryParse(parts[2], out var overridePrediction)
+                    || _world.BodyKey != KnownBodies.Earth
+                    || _moonWindow is null || _moonApproach is null || _moonParking is null
+                    || _moonLaunchRegion != view.LaunchRegion)
+                {
+                    _shell.PushToast("Refresh the lunar window before launch.", error: true);
+                    return;
+                }
+                var launcher = _agency.Body(KnownBodies.Earth).Launchers
+                    .FirstOrDefault(item => item.Id == launcherId);
+                if (launcher is null) return;
+                var tank = MissionParts.Tank(launcher.Stages[0].TankPartId);
+                var diameter = tank?.DiameterM ??
+                    CampaignState.DefaultRocketDiameterM(EnginePresetCatalogue.Find(launcher.Stages[0].EnginePresetId)!);
+                var startHour = _agency.GameTimeHours;
+                var launched = _agency.TryLaunchLunar(launcherId, goal, _moonParking,
+                    _moonWindow, _moonApproach, view.LaunchLatitudeDeg,
+                    view.LaunchLongitudeDeg, diameter, view.HasPad, overridePrediction,
+                    out var lunarFlight, out var reason);
+                if (launched && lunarFlight is not null)
+                {
+                    _campaign.Tick(_agency.GameTimeHours - startHour);
+                    _clock.Reset(_campaign.Meta.GameTimeHours);
+                    _moonWindow = null;
+                    _moonApproach = null;
+                    _moonParking = null;
+                    _moonLaunchRegion = null;
+                    _campaignService.SaveSimulation();
+                    QueueRedraw();
+                }
+                _shell.PushToast(reason, error: !launched
+                    || lunarFlight?.Outcome is not (LunarFlightOutcome.Flyby or LunarFlightOutcome.Orbit));
                 return;
             }
             case ShellCommand.FindMoonWindow:

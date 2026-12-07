@@ -49,6 +49,7 @@ public enum ShellCommand
     AssembleMissionLauncher,
     IntegrateMissionPayload,
     LaunchOrbitalMission,
+    LaunchLunarMission,
     FindMoonWindow,
 }
 
@@ -199,7 +200,8 @@ public partial class ShellOverlay : Node2D
         IReadOnlyDictionary<string, long> Tanks,
         IReadOnlyDictionary<string, long> Payloads,
         IReadOnlyList<LauncherAsset> Launchers,
-        MissionFlightRecord? LastFlight, LunarWindow? Window,
+        MissionFlightRecord? LastFlight, LunarFlightRecord? LastLunarFlight,
+        LunarWindow? Window,
         TranslunarResult? MoonApproach, OrbitTarget? WindowParking,
         ulong? WindowLaunchRegion,
         IReadOnlyList<MissionContractOption> Contracts);
@@ -1109,6 +1111,7 @@ public partial class ShellOverlay : Node2D
             case ShellCommand.AssembleMissionLauncher:
             case ShellCommand.IntegrateMissionPayload:
             case ShellCommand.LaunchOrbitalMission:
+            case ShellCommand.LaunchLunarMission:
             case ShellCommand.FindMoonWindow:
                 Command?.Invoke(row.Command, row.Payload);
                 QueueRedraw();
@@ -2331,6 +2334,35 @@ public partial class ShellOverlay : Node2D
             ShellCommand.AssembleMissionLauncher,
             $"{engine.Id}|{(solid ? "none" : tank.Id)}|{_missionStageCount}|{_missionEngineCount}|{(solid ? 0 : _missionTankCount)}",
             false, "Produce the required engines and tanks first"));
+        if (view?.BodyKey == KnownBodies.Earth)
+        {
+            var lunaEngines = LunarLauncherTemplates.EarlyLuna
+                .GroupBy(stage => stage.EnginePresetId)
+                .All(group => view.Engines.GetValueOrDefault(group.Key)
+                    >= group.Sum(stage => stage.EngineCount));
+            var lunaTanks = LunarLauncherTemplates.EarlyLuna
+                .GroupBy(stage => stage.TankPartId!)
+                .All(group => view.Tanks.GetValueOrDefault(group.Key)
+                    >= group.Sum(stage => stage.TankCount));
+            rows.Add(new RowSpec("Assemble early Luna launcher",
+                "Parallel RD-107 boosters, RD-108 core and RD-0105 transfer stage",
+                "R-7 lineage", lunaEngines && lunaTanks,
+                ShellCommand.AssembleMissionLauncher, "template:luna",
+                false, "Produce 4 RD-107, 1 RD-108, 2 RD-0105, 9 large and 2 medium tanks"));
+            var orbiterEngines = LunarLauncherTemplates.OrbiterLuna
+                .GroupBy(stage => stage.EnginePresetId)
+                .All(group => view.Engines.GetValueOrDefault(group.Key)
+                    >= group.Sum(stage => stage.EngineCount));
+            var orbiterTanks = LunarLauncherTemplates.OrbiterLuna
+                .GroupBy(stage => stage.TankPartId!)
+                .All(group => view.Tanks.GetValueOrDefault(group.Key)
+                    >= group.Sum(stage => stage.TankCount));
+            rows.Add(new RowSpec("Assemble lunar orbiter launcher",
+                "Extended R-7 lineage with a dedicated transfer stage",
+                "4 stages", orbiterEngines && orbiterTanks,
+                ShellCommand.AssembleMissionLauncher, "template:orbiter",
+                false, "Produce 4 RD-107, 1 RD-108, 4 RD-0105, 8 large and 4 medium tanks"));
+        }
         rows.Add(new RowSpec(launcher is null ? "No launcher in hangar" : $"Launcher: {launcher.Name}",
             launcher is null ? "Assemble one above" : launcher.Launched ? "Already flown" :
                 launcher.PayloadPartId is null ? "Awaiting payload" : $"Payload: {launcher.PayloadPartId}",
@@ -2444,10 +2476,42 @@ public partial class ShellOverlay : Node2D
                     $"altitude error {currentApproach.ApproachMissKm:0} km",
                 false, ShellCommand.None, null));
             if (currentApproach is { } approach)
+            {
                 rows.Add(new RowSpec("Transfer estimate",
                     $"TLI {approach.InjectionDeltaVMps:0} m/s · circularize {approach.CaptureDeltaVMps:0} m/s at {approach.CaptureOrbitAltitudeKm:0} km (target {approach.TargetApproachAltitudeKm:0} km)",
                     approach.CloseApproach ? "encounter" : "miss", false,
                     ShellCommand.None, null));
+                if (budget is { } lunarBudget)
+                {
+                    var flybyNeed = lunarBudget.LaunchToParkingMps
+                        + lunarBudget.PlaneChangeMps + approach.InjectionDeltaVMps;
+                    rows.Add(new RowSpec("Lunar vehicle budget",
+                        $"flyby {flybyNeed:0} m/s · orbit {flybyNeed + approach.CaptureDeltaVMps:0} m/s · ideal {lunarBudget.VehicleIdealMps:0} m/s",
+                        null, false, ShellCommand.None, null));
+                }
+                var ready = launcher is { Launched: false, PayloadPartId: not null }
+                    && view.HasPad && currentWindow is not null
+                    && (approach.CloseApproach || _missionOverride)
+                    && (budget?.Feasible == true || _missionOverride);
+                rows.Add(new RowSpec("Authorize lunar flyby",
+                    "Launch, transfer and record the closest lunar passage",
+                    null, ready, ShellCommand.LaunchLunarMission,
+                    $"{launcher?.Id:D}|Flyby|{_missionOverride}"));
+                rows.Add(new RowSpec("Authorize lunar orbit",
+                    "Launch, transfer and fire the orbiter's capture motor",
+                    null, ready && MissionParts.Payload(launcher?.PayloadPartId)
+                        is { } orbitalPayload
+                        && orbitalPayload.LunarCaptureDeltaVCapacityMps >= approach.CaptureDeltaVMps,
+                    ShellCommand.LaunchLunarMission,
+                    $"{launcher?.Id:D}|Orbit|{_missionOverride}", false,
+                    "Integrate a lunar orbiter with enough capture propulsion"));
+            }
+            if (view.LastLunarFlight is { } lunarFlight)
+                rows.Add(new RowSpec("Last lunar mission",
+                    lunarFlight.ActualApproachAltitudeKm is { } altitude
+                        ? $"{lunarFlight.Outcome} · closest {altitude:0} km · TLI {lunarFlight.InjectionDeltaVMps:0} m/s"
+                        : $"{lunarFlight.Outcome} · no lunar passage",
+                    null, false, ShellCommand.None, null));
         }
         rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
     }

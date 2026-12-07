@@ -9,6 +9,8 @@ public sealed record TranslunarResult(bool CloseApproach, double InjectionDeltaV
     double FlightHours, double TargetApproachAltitudeKm,
     IReadOnlyList<TranslunarSample> Samples)
 {
+    public double CaptureInclinationDeg { get; init; }
+    public double CaptureAscendingNodeDeg { get; init; }
     public double MinimumMoonDistanceKm => Samples.Count == 0 ? double.PositiveInfinity
         : Samples.Min(sample => sample.MoonDistanceKm);
     public bool LunarImpact => MinimumMoonDistanceKm <= 1737.4;
@@ -130,12 +132,19 @@ public static class TranslunarTrajectory
                 ? new Vector3d(0, 0, 1) : new Vector3d(1, 0, 0)).Normalized;
         var captureImpulse = (closest.MoonRelativeVelocityKmPerSecond
             - circularDirection * circularSpeed).Length * 1000;
+        var orbitalNormal = Vector3d.Cross(moonRadial, circularDirection).Normalized;
+        var ascendingNode = Vector3d.Cross(new Vector3d(0, 0, 1), orbitalNormal);
         return new TranslunarResult(closest.MoonDistanceKm < 20_000
                                     && samples.All(sample => sample.EarthDistanceKm > EarthRadiusKm
                                         && sample.MoonDistanceKm > MoonRadiusKm),
             (velocity - tangent * parkingSpeed).Length * 1000, miss,
             closest.MoonRelativeSpeedMps, captureImpulse,
-            totalSeconds / 3600, approachAltitudeKm, samples);
+            totalSeconds / 3600, approachAltitudeKm, samples)
+        {
+            CaptureInclinationDeg = Math.Acos(Math.Clamp(orbitalNormal.Z, -1, 1)) * 180 / Math.PI,
+            CaptureAscendingNodeDeg = ascendingNode.Length < 1e-10 ? 0
+                : OrbitGeometry.WrapDegrees(Math.Atan2(ascendingNode.Y, ascendingNode.X) * 180 / Math.PI),
+        };
     }
 
     private static State Integrate(Vector3d position, Vector3d velocity,

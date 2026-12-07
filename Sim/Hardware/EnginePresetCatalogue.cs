@@ -1,7 +1,8 @@
 namespace Sim.Hardware;
 
 public sealed record EnginePreset(
-    string Id, string Name, EngineDesign Design, int Credits, int Metals, int Hours, bool Stylized = false);
+    string Id, string Name, EngineDesign Design, int Credits, int Metals, int Hours,
+    bool Stylized = false, string? RequiredTech = null);
 
 /// <summary>Ready-made test-stand designs and separate gameplay production costs.</summary>
 public static class EnginePresetCatalogue
@@ -82,6 +83,44 @@ public static class EnginePresetCatalogue
             ChamberPressureBar = 60,
             InjectorPressureDropBar = 10,
         }, 100_000, 10, 12),
+        new EnginePreset("rd107_1958", "RD-107 (1958)", EngineDesign.TurbopumpDefault with
+        {
+            PropellantId = "lox-kerosene",
+            ChamberCount = 4,
+            ChamberDiameterMm = 360,
+            ChamberLengthMm = 700,
+            ThroatDiameterMm = 180,
+            ExitDiameterMm = 560,
+            NozzleLengthMm = 1_100,
+            ChamberPressureBar = 58.4,
+            InjectorPressureDropBar = 12,
+            TestPropellantMassKg = 35_000,
+        }, 1_500_000, 110, 72, RequiredTech: "lunar_launchers"),
+        new EnginePreset("rd108_1958", "RD-108 (1958)", EngineDesign.TurbopumpDefault with
+        {
+            PropellantId = "lox-kerosene",
+            ChamberCount = 4,
+            ChamberDiameterMm = 340,
+            ChamberLengthMm = 690,
+            ThroatDiameterMm = 190,
+            ExitDiameterMm = 560,
+            NozzleLengthMm = 1_050,
+            ChamberPressureBar = 51,
+            InjectorPressureDropBar = 10,
+            TestPropellantMassKg = 75_000,
+        }, 1_600_000, 120, 80, RequiredTech: "lunar_launchers"),
+        new EnginePreset("rd0105_1958", "RD-0105 (1958)", EngineDesign.TurbopumpDefault with
+        {
+            PropellantId = "lox-kerosene",
+            ChamberDiameterMm = 190,
+            ChamberLengthMm = 360,
+            ThroatDiameterMm = 89,
+            ExitDiameterMm = 380,
+            NozzleLengthMm = 900,
+            ChamberPressureBar = 45,
+            InjectorPressureDropBar = 9,
+            TestPropellantMassKg = 2_500,
+        }, 550_000, 40, 40, RequiredTech: "lunar_launchers"),
     });
 
     public static EnginePreset? Find(string? id) =>

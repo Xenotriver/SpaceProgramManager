@@ -1,10 +1,12 @@
-# Save format (v7 agency, v6 body shards)
+# Save format (v8 agency, v6 body shards)
 
-The playable campaign is a v7 agency slot. Its root `campaign.json` is
+The playable campaign is a v8 agency slot. Its root `campaign.json` is
 authoritative for the shared UTC clock, treasury, research, contracts, events,
-per-body physical inventory, produced parts, launchers, satellites and guided
-flight records. `AgencyCampaignStore` and `AgencySlotStore` own this layer.
-Within v7, `LauncherAsset` optionally stores `payloadCount` (default 1) and
+per-body physical inventory, produced parts, launchers, satellites, guided
+orbital flights and lunar flight outcomes. `AgencyCampaignStore` and
+`AgencySlotStore` own this layer. v7 agency roots load in memory with an empty
+`lunarFlights` list and are written as v8 only on save; v1–v6 roots stay archived.
+Within the agency root, `LauncherAsset` optionally stores `payloadCount` (default 1) and
 `phaseSeparationDeg` (default 60). These additive fields let one successful
 orbital flight deploy several separately persisted satellite assets. Existing
 v7 files lacking the fields retain the single-payload behaviour.
@@ -16,19 +18,19 @@ shared and local fields at load/save boundaries. `slot.json` is a rebuildable
 summary and view cache, not campaign authority.
 
 Older v1–v6 root slots are listed as archived/incompatible and never
-overwritten or migrated in place. The v7 store checks every baked body's
+overwritten or migrated in place. The v8 store checks every baked body's
 fingerprint and the agency generation ID before replacing an existing root.
 The detailed v6 contract below still governs each body shard; it does not
-describe the v7 root's JSON shape.
+describe the v8 root's JSON shape.
 The optional Earth-orbit contract uses the existing shared contract progress
 map with counter `orbit:earth:200`; its definition and payout remain static
 catalogue data, so it adds no save field.
 
-## v7 root layout
+## v8 root layout
 
 ```
 user://saves/<agency-slot>/
-├─ campaign.json                   # authoritative v7 agency metadata
+├─ campaign.json                   # authoritative v8 agency metadata
 ├─ campaign.json.bak               # preceding agency metadata
 ├─ slot.json                       # derived slot summary and UI state
 └─ bodies/<generationId>/
@@ -43,6 +45,13 @@ same agency slot and preserves its global clock and economy. The body's v6
 metadata is a local implementation detail; its duplicated global fields are
 refreshed from the agency root when that body is loaded. A changed bake or an
 unknown root version disables the slot rather than replacing it.
+
+Lunar flight records store the requested goal, achieved outcome, window,
+closest-approach altitude, required transfer/capture impulse budget, remaining
+ideal delta-v and ascent result. A recorded lunar orbit also stores its circular
+orbital slot. A satellite payload deployed by a successful capture becomes a
+Moon satellite asset. v7 flights remain readable; their absent terminal fuel
+fields default to zero and never retroactively create lunar outcomes.
 
 ## Legacy v6 body shard format
 
