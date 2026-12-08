@@ -45,6 +45,7 @@ public enum ShellCommand
     DisassembleRocket,
     LaunchRocket,
     SetTestResource,
+    GrantTestLauncher,
     QueueMissionPart,
     AssembleMissionLauncher,
     IntegrateMissionPayload,
@@ -89,6 +90,7 @@ public partial class ShellOverlay : Node2D
         MissionOrbitElement,
         MissionReplay,
         TestResources,
+        TestLaunchers,
         ResourceAmount,
     }
 
@@ -586,6 +588,16 @@ public partial class ShellOverlay : Node2D
             "flight" => Screen.MissionFlight,
             _ => Screen.MissionControl,
         };
+        QueueRedraw();
+    }
+
+    public void OpenMissionFlightForLauncher(Guid launcherId)
+    {
+        OpenMissionControlPage("flight");
+        var launchers = MissionControlProvider?.Invoke().Launchers;
+        var index = launchers is null ? -1 : launchers.ToList()
+            .FindIndex(item => item.Id == launcherId);
+        if (index >= 0) _missionLauncherIndex = index;
         QueueRedraw();
     }
 
@@ -1294,8 +1306,9 @@ public partial class ShellOverlay : Node2D
                 return;
 
             case ShellCommand.SetTestResource:
+            case ShellCommand.GrantTestLauncher:
                 Command?.Invoke(row.Command, row.Payload);
-                Back();
+                if (row.Command == ShellCommand.SetTestResource) Back();
                 return;
 
             case ShellCommand.InstallEngineTooling:
@@ -1376,6 +1389,12 @@ public partial class ShellOverlay : Node2D
                 _returnScreen = _screen == Screen.Pause ? Screen.Pause : Screen.Closed;
                 _screen = Screen.TestResources;
                 _resourcePage = 0;
+                _selected = 0;
+                QueueRedraw();
+                break;
+
+            case "screen:test-launchers":
+                _screen = Screen.TestLaunchers;
                 _selected = 0;
                 QueueRedraw();
                 break;
@@ -1713,6 +1732,10 @@ public partial class ShellOverlay : Node2D
             case Screen.ResourceAmount:
                 _screen = Screen.TestResources;
                 _resourceInput = string.Empty;
+                break;
+
+            case Screen.TestLaunchers:
+                _screen = Screen.TestResources;
                 break;
 
             case Screen.EnginePresets:
@@ -2328,6 +2351,19 @@ public partial class ShellOverlay : Node2D
                 if (_resourcePage + 1 < pages)
                     specs.Add(new RowSpec("Next page", null, $"{_resourcePage + 1}/{pages}  ›",
                         true, ShellCommand.None, "next-resource-page"));
+                specs.Add(new RowSpec("Ready test launchers", "Add a complete rocket and payload to this body",
+                    "Open  ›", true, ShellCommand.None, "screen:test-launchers"));
+                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
+                break;
+
+            case Screen.TestLaunchers:
+                title = "TEST LAUNCHERS";
+                subtitle = "Sandbox vehicles · no parts or credits consumed · saved immediately";
+                hint = "Choose a launcher · Flight Control opens with it selected";
+                foreach (var testPreset in TestLauncherCatalogue.ForBody(BodyKey))
+                    specs.Add(new RowSpec(testPreset.Name, testPreset.Description,
+                        $"{testPreset.Stages.Count} stages  ›", true,
+                        ShellCommand.GrantTestLauncher, testPreset.Id));
                 specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
                 break;
 

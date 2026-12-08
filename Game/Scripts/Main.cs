@@ -395,6 +395,12 @@ public partial class Main : Node2D
             _shell.OpenTestResources();
             GD.Print($"test resources: {string.Join(",", _campaign.TestResourceIds())}");
         }
+        if (ArgumentValue("--grant-test-launcher") is { } testLauncherId)
+        {
+            OnShellCommand(ShellCommand.GrantTestLauncher, testLauncherId);
+            GD.Print($"test launcher: body={_world.BodyKey} preset={testLauncherId} "
+                + $"launchers={_agency?.Body(_world.BodyKey).Launchers.Count ?? 0}");
+        }
 
         if (HasArgument("--hardware"))
         {
@@ -1071,6 +1077,24 @@ public partial class Main : Node2D
                 if (!saved)
                     message = "Amount changed in memory, but saving failed; check the save status.";
                 _shell.PushToast(message, error: !changed || !saved);
+                QueueRedraw();
+                return;
+            }
+            case ShellCommand.GrantTestLauncher:
+            {
+                if (_campaignService.Store is null || _agency is null)
+                {
+                    _shell.PushToast("A writable campaign is required for test launchers.", error: true);
+                    return;
+                }
+                var granted = _agency.TryGrantTestLauncher(_world.BodyKey,
+                    payload ?? string.Empty, out var launcher, out var reason);
+                var saved = !granted || _campaignService.SaveSimulation();
+                if (granted && saved && launcher is not null)
+                    _shell.OpenMissionFlightForLauncher(launcher.Id);
+                if (!saved)
+                    reason = "Test launcher was added in memory, but saving failed; check the save status.";
+                _shell.PushToast(reason, error: !granted || !saved);
                 QueueRedraw();
                 return;
             }

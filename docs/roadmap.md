@@ -499,6 +499,12 @@ window leaves ascent time before the burn. The UI command route for lunar
 authorization is present; an automated click-to-save regression and the rest
 of the flight sequence remain open.
 
+**2026-12-08 test shortcut:** The `I` sandbox menu can grant complete orbital,
+lunar flyby and lunar orbiter vehicles with integrated payloads. These are
+saved as ordinary launchers without consuming inventory or credits, then open
+Flight Control with the new vehicle selected. Launch authorization still checks
+for an operational pad. This is a testing aid, not production progression.
+
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
 catalogued tanks and uncrewed payloads; local FIFO part production; staged

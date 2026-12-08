@@ -190,7 +190,7 @@ in game time, so switching screens or saving mid-repair is safe. An operational
 installation can also fail spontaneously at a low per-hour hazard rate; paused
 ones are skipped.
 
-**Test resource editor (`I`)**
+**Test resources and launchers (`I`)**
 
 While playing, press `I` (or choose **Test resources** from Pause) to open the
 sandbox stockpile editor. Select a resource, type an exact non-negative amount,
@@ -200,6 +200,11 @@ resources already present in the save, plus credits and science points. It
 includes metals even when your stockpile is empty; it does not treat electricity
 as stored cargo. This overrides normal economy rules for testing and changes
 the current save immediately; it is not a reward or a cheat-free gameplay action.
+The **Ready test launchers** row adds a complete vehicle with its payload and
+opens Flight Control with that vehicle selected. The choices are a local orbital
+satellite launcher on any body, plus lunar flyby and orbiter vehicles on Earth.
+They consume no parts or credits and are saved as ordinary launchers; an
+operational local pad is still required to authorize a flight.
 
 **Region view**
 

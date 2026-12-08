@@ -169,7 +169,8 @@ starts with physical materials on Earth only. This hex is buildable in the
 synthetic Earth fixture. The assertion checks v8 root metadata and the v6
 Earth body shard.
 | `--maintenance` | Open the failures and repairs screen after startup. |
-| `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay); no resources change until a value is applied. |
+| `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay). Its Ready test launchers page grants complete orbital or lunar vehicles with payloads and opens Flight Control; an operational pad remains required. |
+| `--grant-test-launcher=quick-orbit|lunar-flyby|lunar-orbiter` | Dev hook: grant the selected complete sandbox vehicle on the active body, save it and open Flight Control. Lunar presets require Earth. |
 
 Power is regional, not campaign-wide. A damaged solar array supplies no power
 until repaired, including after a save/reload; a factory with a queued order

@@ -1,4 +1,5 @@
 using Sim.Hardware;
+using Sim.World;
 
 namespace Sim.Mission;
 
@@ -65,6 +66,33 @@ public static class LunarLauncherTemplates
         new("rd0105_1958", 3, "medium_tank", 3, 350),
         new("rd0105_1958", 1, "medium_tank", 1, 150),
     ];
+}
+
+public sealed record TestLauncherPreset(string Id, string Name, string Description,
+    IReadOnlyList<VehicleStageAssembly> Stages, string PayloadPartId,
+    string? BodyKey = null);
+
+/// <summary>Explicit sandbox vehicles; these bypass part production and are never rewards.</summary>
+public static class TestLauncherCatalogue
+{
+    public static IReadOnlyList<TestLauncherPreset> All { get; } =
+    [
+        new("quick-orbit", "TEST orbital launcher",
+            "Ready relay satellite for local orbit tests", LunarLauncherTemplates.EarlyLuna,
+            "relay_satellite"),
+        new("lunar-flyby", "TEST lunar flyby",
+            "Early Luna launcher with survey probe", LunarLauncherTemplates.EarlyLuna,
+            "survey_probe", KnownBodies.Earth),
+        new("lunar-orbiter", "TEST lunar orbiter",
+            "Four-stage launcher with capture-capable orbiter", LunarLauncherTemplates.OrbiterLuna,
+            "lunar_orbiter", KnownBodies.Earth),
+    ];
+
+    public static IReadOnlyList<TestLauncherPreset> ForBody(string bodyKey)
+        => All.Where(preset => preset.BodyKey is null || preset.BodyKey == bodyKey).ToArray();
+
+    public static TestLauncherPreset? Find(string? id)
+        => All.FirstOrDefault(preset => string.Equals(preset.Id, id, StringComparison.Ordinal));
 }
 
 public static class VehicleAssembly
