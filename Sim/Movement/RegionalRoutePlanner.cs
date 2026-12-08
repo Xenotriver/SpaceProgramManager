@@ -179,7 +179,8 @@ public sealed class RegionalRoutePlanner
             ordinal => tile.Crater(ordinal),
             (a, b) => HexGrid.DistanceKm(tile.Cells[a], tile.Cells[b], _world.Manifest.Body.RadiusKm),
             _speedKmh,
-            _mode);
+            _mode,
+            ordinal => tile.ElevationM(ordinal));
     }
 
     private Biome BiomeAt(ulong region, int ordinal)
@@ -263,9 +264,12 @@ public sealed class RegionalRoutePlanner
                     continue;
 
                 var km = HexGrid.DistanceKm(from.Cells[i], neighbour.Index, radiusKm);
-                var multiplier = MovementModel.SpeedMultiplier(
+                var multiplier = MovementModel.SpeedMultiplierFromGrade(
                     BiomeAt(fromRegion, i),
                     BiomeAt(toRegion, destination),
+                    from.ElevationM(i),
+                    to.ElevationM(destination),
+                    km,
                     to.Crater(destination),
                     _mode);
                 if (multiplier <= 0.0)

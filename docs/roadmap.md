@@ -28,7 +28,7 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Multi-body | **Done (M4, extended for Earth)** | Moon + Mars + Earth, `--body`, system-map travel, body-keyed saves, cross-body refusal, fresh-slot creation; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** | Real Moon/Mars/Earth colour sidecars in globe/region/colony; Earth uses Blue Marble, CI uses a synthetic fixture; `Tab` or `--overlay=biome` falls back; no manifest/save change |
 | Water presentation | **Done (Earth)** | Presentation-only `fluid.bin` sidecar, flat water fills, river strokes and water hover text; biome byte stays authoritative |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 47 headless Godot smokes (including rocket assembly), `--frame-budget=20` p95 gate |
+| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** | `.github/workflows/ci.yml`; synthetic tile + imagery + fluid bakes, 53 headless Godot smokes (including three orbital maps and lunar preview), `--frame-budget=20` p95 gate |
 | M5 verification | **Done (M5 C5)** | Clean build, 190/190 C# tests, 5/5 pipeline tests, 25/25 smokes PASS (worst p95 7.14 ms), `git diff --check` clean; D43. Earth verification after D48: 212/212 C#, 22/22 pipeline, 32/32 smokes (worst p95 7.14 ms) |
 | Navigation verification | **Done (D54/D55)** | 19-tile flat window measured at p95 6.67 ms, isometric at p95 6.94 ms; shared-yaw, LMB/RMB, site-entry and Move-screen smokes added to CI; 212/212 C#, 22/22 pipeline, 39/39 smokes (worst p95 7.14 ms) |
 | Hardware verification | **Done (M6 C0–C4b, plus D61–D62 audit)** | Presets and clusters, bounded TEST odds and graded warnings, curve and flow checks, production/save migration, and a two-launch factory resume smoke |
@@ -462,6 +462,69 @@ follow-up.
 
 ### M6 — Hardware designer
 
+The detailed remaining acceptance checklist is in
+[`m6-m65-plan.md`](m6-m65-plan.md).
+
+**Implementation update (2026-12-06):** the 1946 founding scenario is selectable
+and the HUD shows UTC game time. Godot now loads one v7 agency slot with a shared
+clock, economy and contracts, with separate physical inventory and v6 region
+shards per baked body. Old root slots remain archived. Mission Control exposes
+local tank/payload production, staged launcher assembly, payload integration,
+orbital preflight, automatic launch and replay. A deterministic 3D ascent owns
+stage separation and a saved result. A numerical DE440-based Earth–Moon transfer
+prototype computes an encounter and capture estimate, but is not yet a playable
+lunar flight.
+
+**2026-12-07 flight update:** Mission Control can authorize a lunar flyby or
+an orbit attempt from a current DE440 window. The agency records the ascent,
+closest passage and outcome in v8 metadata; v7 roots migrate in memory while
+v1–v6 stay archived. Transfer requires ideal delta-v remaining after the
+simulated Earth ascent; lunar capture requires a payload motor with enough
+capacity. Satellite payloads enter lunar orbit after successful capture.
+Two later-1950s launcher templates demonstrate a reachable flyby and orbiter
+path in tests. Landing and the rest of the mission loop remain open.
+The templates follow the R-7/8K72 booster, core and upper-stage layout
+documented in [NASA's Soviet launch vehicle history](https://www.nasa.gov/wp-content/uploads/static/history/SP-4408pt2.pdf#page=422).
+The modeled RD-0105 upper engine is checked against a published
+[49.4 kN / 316 s reference](https://www.aerovia.org/propulsion-systems/rd-0105);
+the 385.6 kg orbiter mass follows [NASA's Lunar Orbiter 2 record](https://www.nasa.gov/mission/lunar-orbiter-2/).
+These are gameplay-calibrated parts, not a reconstruction of a specific flown
+8K72 vehicle. In particular, capture remains an impulsive payload-motor check,
+and the transfer starts from the planned parking orbit rather than the ascent's
+integrated terminal position and velocity.
+
+**M6 core progress:** `Sim/Mission` now has persistent satellite slots,
+constellation phasing, finite service life and geometric surface visibility;
+catalogued tanks and uncrewed payloads; local FIFO part production; staged
+launcher assembly with later payload integration; and a deterministic 3D
+point-mass orbital ascent with stage separation and saved flight records.
+An embedded [DE440 Moon series](ephemeris.md) covers 1946–2200, and a window
+search ranks launch and transfer-burn times using real lunar positions.
+The orbital loop is wired into the runtime. Its flight screen accepts exact
+periapsis, apoapsis and inclination edits for local targets. A launcher can integrate
+one, two, three, four, six or eight satellites; successful insertion saves them at the selected
+orbital phase separation. The player can mark a target region on Earth's globe
+separately from the launch pad; this sets the deployed orbit's ascending-node
+longitude. A new read-only orbital map for Earth, Moon and Mars draws baked
+surface colours, satellite ground tracks and the selected horizon footprint.
+M6 remains open for landing, an editable lunar destination orbit or landing
+site, several-launch
+constellation planning, broader mission contracts/programs, development units, manager
+delegation, modular launch complexes and operational satellite communications.
+The transfer preview does not execute capture or descent; the subsequent v8
+mission action can apply an impulsive capture if the payload has an onboard motor.
+Its capture number is now the three-dimensional circularization impulse at the
+closest sampled lunar approach, with minute-scale sampling inside 50,000 km;
+the displayed orbit altitude follows that approach rather than an assumed
+100 km orbit.
+The player-triggered search runs off the Godot frame thread. A measured-perilune
+correction now targets the requested approach altitude; a 100 km request is
+covered by a 75–125 km regression test. The displayed miss is the error in
+closest-approach altitude. Flight Control lets the player edit that approach
+altitude from 10 to 60,000 km. This remains a preview, not orbit insertion.
+The first optional orbital contract is accepted in Missions, selected in Flight
+Control, and completes only when the recorded Earth periapsis reaches 200 km.
+
 **Status: C0–C3 and C4b shipped (D56–D60).** `Sim/Hardware` holds
 the engine-free parameter → outcome and transient test-run model:
 pressure-fed and turbopump open-exhaust
@@ -540,6 +603,13 @@ fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.
 
 ### M6.5 — Earth biomes and body-aware site/movement scoring (planned)
+
+**Implementation update (2026-12-06):** rover route cost now uses sampled
+fine-hex elevation difference divided by leg distance, including region
+crossings. Site scoring averages daylight across the day and seasonal cycle,
+using the selected body's tilt; the old polar 100%-light shortcut is removed.
+Terrain horizon, current solar output, batteries, satellite-aware comms and
+WorldCover/Köppen Earth rebake are still pending.
 
 After M6, replace Earth latitude-only taiga/tundra classification with
 verified global land-cover/climate data and test representative regions on

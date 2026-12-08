@@ -143,42 +143,19 @@ public static class RegionTileScoring
     }
 
     /// <summary>
-    /// Sunlight fraction: fraction of year with sun elevation > MinSunElevationDeg.
-    /// Simplified: uses latitude and axial tilt to estimate annual sunlight.
+    /// Annual fraction of local time with the Sun above the configured horizon.
+    /// This is a geometric baseline; terrain horizons need separate bake data.
     /// </summary>
     private static double ComputeSunlight(IReadOnlyList<H3Index> footprint, SiteScorerConfig config)
     {
         if (footprint.Count == 0) return 0.0;
 
-        var tiltRad = config.AxialTiltDeg * Math.PI / 180.0;
-        var minElevRad = config.MinSunElevationDeg * Math.PI / 180.0;
-
         double total = 0.0;
         foreach (var hex in footprint)
         {
             var (lat, _) = HexGrid.ToLatLon(hex);
-            var latRad = lat * Math.PI / 180.0;
-
-            // Simplified sunlight model: fraction of year where sun is above min elevation
-            var polarDay = Math.Abs(latRad) > (Math.PI / 2.0 - tiltRad);
-            if (polarDay)
-            {
-                total += 1.0;
-                continue;
-            }
-
-            var maxSunElev = Math.PI / 2.0 - Math.Abs(latRad) + tiltRad;
-            var minSunElev = Math.PI / 2.0 - Math.Abs(latRad) - tiltRad;
-
-            if (minSunElev >= minElevRad)
-                total += 1.0;
-            else if (maxSunElev <= minElevRad)
-                total += 0.0;
-            else
-            {
-                var frac = (maxSunElev - minElevRad) / (maxSunElev - minSunElev);
-                total += Math.Clamp(frac, 0.0, 1.0);
-            }
+            total += SolarExposure.AnnualDaylightFraction(lat, config.AxialTiltDeg,
+                config.MinSunElevationDeg);
         }
 
         return total / footprint.Count;

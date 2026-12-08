@@ -118,6 +118,15 @@ public static class TechCatalogue
             Prerequisites = new[] { "radio_astronomy" },
             UnlockedBuildingIds = new[] { "comms_relay" },
         },
+        new TechDefinition
+        {
+            Id = "lunar_launchers",
+            DisplayName = "Lunar Launchers",
+            Description = "1958 R-7 family boosters and a lunar upper stage.",
+            Tier = 3,
+            ScienceCost = 180.0,
+            Prerequisites = new[] { "radio_astronomy" },
+        },
     }.OrderBy(tech => tech.Tier).ThenBy(tech => tech.Id, StringComparer.Ordinal).ToArray();
 
     private static readonly Dictionary<string, TechDefinition> ById =

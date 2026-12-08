@@ -13,6 +13,7 @@ shapely
 # Data acquisition
 requests
 pooch
+jplephem==2.24  # JPL DE440 SPK export for the embedded Moon ephemeris
 
 # Image rasters (LROC / albedo)
 imageio

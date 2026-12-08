@@ -57,6 +57,27 @@ public class MissionTests : IDisposable
     }
 
     [Fact]
+    public void AssignedOrbitalFlightCompletesContractOnlyAfterMeasuredEarthOrbit()
+    {
+        var campaign = CreateCampaign();
+        Assert.True(campaign.TryAcceptContract(ContractCatalogue.EarthOrbitContractId).Success);
+        var contract = Assert.Single(campaign.ActiveContracts);
+        Assert.Equal(ContractActionStatus.NothingToDeliver,
+            campaign.TryDeliverContract(contract.Id).Status);
+        Assert.Equal(ContractActionStatus.NothingToDeliver,
+            campaign.TryRecordOrbitalFlight(contract.Id, "earth", 199, true).Status);
+        Assert.Equal(ContractStatus.Active, contract.Status);
+        Assert.Equal(ContractActionStatus.Delivered,
+            campaign.TryRecordOrbitalFlight(contract.Id, "earth", 205, true).Status);
+        Assert.Equal(ContractStatus.Completed, contract.Status);
+        Assert.Equal(1, contract.Progress[ContractCatalogue.EarthOrbitCounter]);
+        Assert.Equal(ContractActionStatus.Claimed,
+            campaign.TryClaimReward(contract.Id).Status);
+        Assert.Equal(ContractActionStatus.NotActive,
+            campaign.TryRecordOrbitalFlight(contract.Id, "earth", 205, true).Status);
+    }
+
+    [Fact]
     public void TryAcceptContract_RefusesDuplicatesAndUnknownDefinitions()
     {
         var campaign = CreateCampaign();

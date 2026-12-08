@@ -73,6 +73,10 @@ public sealed partial class CampaignState
             return new ContractActionResult(
                 ContractActionStatus.NothingToDeliver, $"{counter} is already fully delivered");
 
+        if (counter == ContractCatalogue.EarthOrbitCounter)
+            return new ContractActionResult(ContractActionStatus.NothingToDeliver,
+                "Complete this objective with an assigned orbital flight.");
+
         var enginePresetId = ContractCatalogue.EnginePresetId(counter);
         var stored = enginePresetId is null
             ? Meta.Stockpile.GetValueOrDefault(counter)
@@ -106,6 +110,28 @@ public sealed partial class CampaignState
         return new ContractActionResult(
             ContractActionStatus.Delivered,
             $"delivered {amount:0.#} {counter} to {def.DisplayName}");
+    }
+
+    /// <summary>Credits an assigned Earth-orbit contract after a measured flight.</summary>
+    public ContractActionResult TryRecordOrbitalFlight(string contractId,
+        string bodyKey, double finalPeriapsisKm, bool orbitAchieved)
+    {
+        var contract = FindContract(contractId);
+        if (contract is null || contract.DefId != ContractCatalogue.EarthOrbitContractId)
+            return new ContractActionResult(ContractActionStatus.UnknownContract,
+                "Select an active orbital flight contract.");
+        if (contract.Status != ContractStatus.Active)
+            return new ContractActionResult(ContractActionStatus.NotActive,
+                "This orbital contract is no longer active.");
+        if (bodyKey != "earth" || !orbitAchieved || !double.IsFinite(finalPeriapsisKm)
+            || finalPeriapsisKm < 200)
+            return new ContractActionResult(ContractActionStatus.NothingToDeliver,
+                "The flight did not reach a stable Earth orbit above 200 km.");
+        contract.Progress[ContractCatalogue.EarthOrbitCounter] = 1;
+        contract.Status = ContractStatus.Completed;
+        Meta.UpdatedUtc = DateTimeOffset.UtcNow;
+        return new ContractActionResult(ContractActionStatus.Delivered,
+            "Orbital objective met; claim the contract reward in Missions.");
     }
 
     /// <summary>

@@ -47,6 +47,24 @@ public class RoutePlannerTests
     }
 
     [Fact]
+    public void ElevationCallback_OverridesBiomeRankAndReconstructsTheSameCost()
+    {
+        var neighbours = new[] { new[] { 1 }, new[] { 0 } };
+        var biomes = new[] { Mare, Mare };
+        var heights = new[] { 0.0, 50.0 };
+        var up = RoutePlanner.Plan(0, 1, neighbours, id => biomes[id],
+            _ => CraterKind.None, (_, _) => 1.0, 8.0, elevationM: id => heights[id]);
+        var down = RoutePlanner.Plan(1, 0, neighbours, id => biomes[id],
+            _ => CraterKind.None, (_, _) => 1.0, 8.0, elevationM: id => heights[id]);
+        Assert.NotNull(up);
+        Assert.NotNull(down);
+        Assert.Equal(0.8, up.Legs[0].SpeedMultiplier, 10);
+        Assert.Equal(1.15, down.Legs[0].SpeedMultiplier, 10);
+        Assert.True(up.TotalHours > down.TotalHours);
+        Assert.Equal(up.Legs[0].Hours, up.TotalHours);
+    }
+
+    [Fact]
     public void CraterOnDestination_AppliesPenaltyAndDoesNotStackWithTerrain()
     {
         var neighbours = new[] { new[] { 1 }, new[] { 0 } };

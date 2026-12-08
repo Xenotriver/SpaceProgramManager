@@ -26,7 +26,7 @@ dotnet build SpaceProgramManager.slnx
 dotnet test Sim.Tests/Sim.Tests.csproj
 ```
 
-Expected: `powodzenie: 235` — 235 passed, 0 failed, 0 skipped on a machine with
+Expected: `powodzenie: 325` — 325 passed, 0 failed, 0 skipped on a machine with
 `data/moon`, `data/mars` and `data/earth` present. Tests that need a real bake **skip** when it
 is absent — do not make them fail. Set `SPM_REQUIRE_DATA=1` to turn those skips
 into failures (intended for CI).
@@ -61,7 +61,9 @@ installs.
 | `TechCatalogueTests.cs` | 3 | Tech ids/prerequisites/unlocks, coverage of every building tech requirement, deterministic display order |
 | `WorldLoaderTests.cs` | 20 | Data-root resolution, manifest + tile-header validation, synthetic bake (343 + 286), real Moon, Mars and Earth bakes, water biome parsing, sampled Mars empty-hex elevation |
 
-**Total: 270 test cases.** Real-bake tests skip gracefully when `data/` is
+The inventory above predates the latest rocket, calendar, agency save, orbital
+budget, route grade, solar exposure, orbital assets, staged assembly, guided
+ascent, the DE440 lunar window tests, lunar outcomes and v7→v8 agency migration. **Total: 325 test cases.** Real-bake tests skip gracefully when `data/` is
 absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
 
 ## 3. Run the game
@@ -141,6 +143,31 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--map` | Open the Solar System Map after startup. |
 | `--tech` | Open the tech tree after startup. |
 | `--missions` | Open the contracts and events screen after startup. |
+| `--flight-control[=manufacturing\|assembly\|flight]` | Open Mission Control or one of its production, assembly or flight pages. |
+| `--moon-window` | On Earth, compute a DE440 lunar window and numerical close-approach preview; does not launch. |
+| `--orbit-map` | Open the active body's orbital map with baked surface colours, satellite tracks and coverage. `O` opens it in gameplay. |
+
+For the current M6 integration gate, run `dotnet build SpaceProgramManager.slnx`,
+`dotnet test Sim.Tests/Sim.Tests.csproj`, the pipeline unittest discovery command
+above, and a headless flight-control smoke such as:
+
+```powershell
+& $godot --headless --path Game -- --body=earth --nosave --flight-control=flight --moon-window --frame-budget=20 --frames=30
+```
+
+The December 2026 checkpoint passed 318 C# tests, 22 pipeline tests and the
+30-frame Earth gate (p95 7.14 ms versus 20 ms). The window command performs a
+numerical trajectory search before the frame sample begins, so its wall time is
+not represented by p95. In a sandbox, Godot may warn that it cannot write
+`user://` settings or log files; use a writable explicit `--save` root to
+exercise persistence.
+The Mission Control button performs the same search on a worker task and updates
+the screen on the main thread; `--moon-window` stays synchronous for automation.
+The persistent factory/reload/rocket CI smoke now starts on Earth region
+`590500691156402175`, fine hex ordinal `61`, because the v7 founding campaign
+starts with physical materials on Earth only. This hex is buildable in the
+synthetic Earth fixture. The assertion checks v8 root metadata and the v6
+Earth body shard.
 | `--maintenance` | Open the failures and repairs screen after startup. |
 | `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay); no resources change until a value is applied. |
 
@@ -239,7 +266,7 @@ Notes:
 `--frame-budget=<ms>` forces redraws, measures p95 frame time and exits 0 on PASS
 or 1 on FAIL. The current **20.00 ms** limit came from three Moon globe runs with
 p95 `16.82 / 16.67 / 16.67 ms` (about 19% headroom). CI uses `--frames=30` across
-46 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
+53 smokes: colour and biome for globe/region on Moon and Mars, colour for colony
 on Moon and Mars, the unchanged Moon site view, the tech tree, the missions and
 maintenance screens on both legacy bodies, the area view on Moon and Mars, the
 fleet screen, the area terrain-slope toggle, five isometric area-overlay runs,
@@ -265,9 +292,9 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 270/270 C# tests, 22/22 pipeline
+Expected: clean build (0 warnings, 0 errors), 325/325 C# tests, 22/22 pipeline
 tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
-is not a diff error). Then run all 46 headless smokes with `--frame-budget=20
+is not a diff error). Then run all 53 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same
 argument sets as the CI step. Each must exit 0 and print `PASS`; any `FAIL`
 means the milestone is not done. The CI step also greps each new log for its

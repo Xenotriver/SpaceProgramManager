@@ -1,4 +1,5 @@
 using H3;
+using Sim.World;
 
 namespace Sim.Site;
 
@@ -107,6 +108,18 @@ public sealed record SiteWeights
 /// </summary>
 public sealed record SiteScorerConfig
 {
+    public static SiteScorerConfig ForBody(string bodyKey, double radiusKm) => new()
+    {
+        BodyRadiusKm = radiusKm,
+        AxialTiltDeg = bodyKey switch
+        {
+            KnownBodies.Earth => 23.44,
+            KnownBodies.Mars => 25.19,
+            KnownBodies.Moon => 1.54,
+            // Synthetic test bakes and mod bodies retain the legacy baseline.
+            _ => 1.54,
+        },
+    };
     /// <summary>Footprint radius in hex rings (0 = single hex, 1 = 7 hex, 2 = 19 hex).</summary>
     public int FootprintRadius { get; init; } = 1;
 

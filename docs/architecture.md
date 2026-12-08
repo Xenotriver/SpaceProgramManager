@@ -97,6 +97,49 @@ The XLR11 research order uses a typed `engine:<presetId>` contract counter:
 and updates the saved progress, never the resource stockpile. Missions also
 shows completed but unclaimed contracts so the player can collect the payout.
 
+`Sim/Time` defines scenario epochs and deterministic UTC conversion. The v7
+`AgencyCampaign` root owns shared funds, research, contracts, events, clock and
+per-body physical inventories. `AgencySlotStore` lists playable v7/v8 slots and
+archived v1–v6 roots. `Main` loads a body-specific v6 shard through
+`CampaignService`; `AgencyMetaBridge` copies shared and local fields at the
+boundary. Body switching keeps the agency slot and its generation ID, while
+the bake fingerprint gate applies to every body. See
+[`save-format.md`](save-format.md) for ownership and layout.
+
+`Sim/Mission` includes staged vehicle and payload catalogues, a preflight
+delta-v budget, 3D guided point-mass ascent, orbital satellites and the
+embedded DE440 Moon position series. `MoonWindowFinder` ranks launch and
+first-orbit burn times. Mission Control connects part production, assembly,
+payload integration, counted satellite clusters, target-area choice, an optional
+measured Earth-orbit contract, orbital launch and replay to the agency. The numerical
+`TranslunarTrajectory` currently computes an Earth–Moon close approach and
+corrects its transfer impulse against the measured perilune altitude. Its miss
+value is the absolute error from the requested closest-approach altitude. The
+circularization impulse is measured at that approach. Flight Control sends the
+player's approach-altitude target to the background search; the preview itself
+does not launch a mission. The older vertical test rocket remains a separate
+hardware path.
+The v8 agency flight path now records a lunar flyby or capture attempt after
+the guided Earth ascent. It uses remaining stage propellant to gate transfer.
+A separate onboard payload motor gates an impulsive circularization; the
+resulting Moon orbit is stored and satellite payloads are deployed there.
+The guided ascent is integrated, but the transfer uses the window preview from
+an ideal parking orbit rather than the ascent's terminal state. The capture
+motor is a delta-v capacity check, not an integrated burn. Landing remains open.
+Flight Control's orbital map projects the active body's baked region imagery
+(or biome colours) to an equirectangular texture on demand. It draws satellite
+ground tracks from persisted orbital slots and the selected satellite's
+geometric horizon footprint using the shared orbit clock. The view is read-only
+and supports Earth, Moon and Mars without additional bake or save fields.
+The interactive window search runs on a worker task and returns to the Godot
+main loop when ready. The CLI smoke path computes synchronously before frame
+sampling so its output is deterministic.
+
+For M6.5, regional rover routes now pass actual fine-hex elevations into the
+movement model, and site sunlight uses a seasonal/daylight average with the
+selected body's axial tilt. Terrain shadows, runtime solar power and relay
+visibility are not yet connected.
+
 ### World loading
 
 `BodyWorld.Open(bodyKey, dataRoot)` resolves `bodyKey` through `KnownBodies`,

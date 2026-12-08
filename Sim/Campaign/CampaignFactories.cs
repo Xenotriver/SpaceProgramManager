@@ -47,6 +47,11 @@ public sealed partial class CampaignState
             message = $"Unknown engine preset: {presetId}";
             return false;
         }
+        if (preset.RequiredTech is { } toolingTech && !IsTechUnlocked(toolingTech))
+        {
+            message = $"Requires tech: {toolingTech}.";
+            return false;
+        }
 
         var state = Factory(installationId);
         if (state?.ToolingPresetId == preset.Id)
@@ -87,6 +92,11 @@ public sealed partial class CampaignState
         if (preset is null)
         {
             message = $"Unknown engine preset: {presetId}";
+            return false;
+        }
+        if (preset.RequiredTech is { } productionTech && !IsTechUnlocked(productionTech))
+        {
+            message = $"Requires tech: {productionTech}.";
             return false;
         }
 
