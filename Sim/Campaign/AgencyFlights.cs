@@ -75,7 +75,7 @@ public sealed partial class AgencyCampaign
         try
         {
             ascent = GuidedFlight.Simulate(manifest, parking, launchLatitudeDeg,
-                launchLongitudeDeg, diameterM);
+                launchLongitudeDeg, diameterM, launchUtc: window.LaunchUtc);
         }
         catch (ArgumentException ex)
         {
@@ -84,8 +84,17 @@ public sealed partial class AgencyCampaign
         }
         var available = ascent.OrbitAchieved
             ? VehicleAssembly.RemainingIdealDeltaV(manifest, ascent) : 0;
-        var outcome = ResolveLunarOutcome(goal, ascent.OrbitAchieved, available,
-            approach, payloadCapture);
+        var burnAfterAscent = (window.BurnUtc - window.LaunchUtc).TotalSeconds
+            >= ascent.DurationSeconds;
+        var actualApproach = approach;
+        if (ascent.OrbitAchieved && burnAfterAscent)
+            actualApproach = TranslunarTrajectory.Solve(window, parking,
+                launchLatitudeDeg, launchLongitudeDeg,
+                approach.TargetApproachAltitudeKm, ascent: ascent);
+        var outcome = ascent.OrbitAchieved && !burnAfterAscent
+            ? LunarFlightOutcome.NoTransfer
+            : ResolveLunarOutcome(goal, ascent.OrbitAchieved, available,
+                actualApproach, payloadCapture);
         var captureByPayload = outcome == LunarFlightOutcome.Orbit;
         var launchDelayHours = (window.LaunchUtc - CurrentDateUtc).TotalHours;
         AdvanceProduction(launchDelayHours, key => Bodies[key].PartFactoryOperational);
@@ -93,17 +102,17 @@ public sealed partial class AgencyCampaign
             ? Math.Ceiling(ascent.DurationSeconds / 3600)
             : Math.Ceiling((window.ArrivalUtc - CurrentDateUtc).TotalHours);
         var capturedOrbit = outcome == LunarFlightOutcome.Orbit
-            ? new OrbitalSlot(KnownBodies.Moon, approach.CaptureOrbitAltitudeKm,
-                approach.CaptureInclinationDeg, approach.CaptureAscendingNodeDeg, 0)
+            ? new OrbitalSlot(KnownBodies.Moon, actualApproach.CaptureOrbitAltitudeKm,
+                actualApproach.CaptureInclinationDeg, actualApproach.CaptureAscendingNodeDeg, 0)
             : null;
         flight = new LunarFlightRecord(Guid.NewGuid(), launcherId, goal, outcome,
             GameTimeHours, parking, window, approach.TargetApproachAltitudeKm,
             outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
-                ? null : approach.CaptureOrbitAltitudeKm,
-            approach.InjectionDeltaVMps,
-            approach.CaptureDeltaVMps,
+                ? null : actualApproach.CaptureOrbitAltitudeKm,
+            actualApproach.InjectionDeltaVMps,
+            actualApproach.CaptureDeltaVMps,
             Math.Max(0, available - (outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
-                ? 0 : approach.InjectionDeltaVMps)),
+                ? 0 : actualApproach.InjectionDeltaVMps)),
             ascent, capturedOrbit, captureByPayload);
         earth.Launchers[earth.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
         LunarFlights.Add(flight);

@@ -123,8 +123,11 @@ The v8 agency flight path now records a lunar flyby or capture attempt after
 the guided Earth ascent. It uses remaining stage propellant to gate transfer.
 A separate onboard payload motor gates an impulsive circularization; the
 resulting Moon orbit is stored and satellite payloads are deployed there.
-The guided ascent is integrated, but the transfer uses the window preview from
-an ideal parking orbit rather than the ascent's terminal state. The capture
+The guided ascent stores its inertial terminal position and velocity. The
+transfer coasts that state to the scheduled burn, solves a new lunar trajectory,
+and checks its impulse against the propellant left after ascent. A close passage
+means entering the Moon's approximate sphere of influence; the actual perilune
+may differ from the requested altitude. The capture
 motor is a delta-v capacity check, not an integrated burn. Landing remains open.
 Flight Control's orbital map projects the active body's baked region imagery
 (or biome colours) to an equirectangular texture on demand. It draws satellite

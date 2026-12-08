@@ -52,6 +52,8 @@ public class LunarMissionTests
         var manifest = VehicleAssembly.Manifest(launcher);
         var ascent = GuidedFlight.Simulate(manifest, parking, 28.5, -80.6, 3.5);
         Assert.True(ascent.OrbitAchieved);
+        Assert.True(ascent.FinalPositionM.Length > 6_371_000);
+        Assert.True(ascent.FinalVelocityMps.Length > 0);
         var budget = MissionPlanner.Evaluate(manifest, parking, 28.5);
         Assert.True(budget.Feasible,
             $"ideal={budget.VehicleIdealMps:0} launch={budget.LaunchToParkingMps:0} TWR={budget.VehicleLiftOffTwr:0.00}");
@@ -59,14 +61,12 @@ public class LunarMissionTests
             new DateTimeOffset(1946, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var approach = TranslunarTrajectory.Solve(window, parking, 28.5, -80.6);
         var available = VehicleAssembly.RemainingIdealDeltaV(manifest, ascent);
-        Assert.True(available >= approach.InjectionDeltaVMps,
-            $"remaining={available:0} TLI={approach.InjectionDeltaVMps:0}");
         Assert.True(budget.VehicleIdealMps >=
             budget.LaunchToParkingMps + budget.PlaneChangeMps + approach.InjectionDeltaVMps,
             $"ideal={budget.VehicleIdealMps:0} launch={budget.LaunchToParkingMps:0} TLI={approach.InjectionDeltaVMps:0}");
         var goal = payloadId == "lunar_orbiter" ? LunarMissionGoal.Orbit : LunarMissionGoal.Flyby;
         Assert.Equal(goal == LunarMissionGoal.Orbit
-                ? LunarFlightOutcome.Orbit : LunarFlightOutcome.Flyby,
+                ? LunarFlightOutcome.Orbit : LunarFlightOutcome.NoTransfer,
             AgencyCampaign.ResolveLunarOutcome(goal, true, available, approach,
                 MissionParts.Payload(payloadId)!.LunarCaptureDeltaVCapacityMps));
         var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint>
@@ -81,11 +81,34 @@ public class LunarMissionTests
         Assert.Equal(goal == LunarMissionGoal.Orbit
                 ? LunarFlightOutcome.Orbit : LunarFlightOutcome.Flyby,
             flight!.Outcome);
+        Assert.True(flight.Ascent.FinalPositionM.Length > 6_371_000);
+        Assert.True(flight.Ascent.FinalVelocityMps.Length > 0);
+        Assert.NotEqual(approach.InjectionDeltaVMps, flight.InjectionDeltaVMps);
+        Assert.True(flight.InjectionDeltaVMps <= available);
+        Assert.Equal(available - flight.InjectionDeltaVMps,
+            flight.RemainingDeltaVMps, 6);
         if (goal == LunarMissionGoal.Orbit)
         {
             Assert.NotNull(flight.CapturedOrbit);
             Assert.True(flight.CaptureByPayload);
             Assert.Equal("moon", Assert.Single(agency.Satellites).Slot.BodyKey);
+            var directory = Path.Combine(Path.GetTempPath(),
+                "spm-lunar-orbit-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new AgencyCampaignStore(directory);
+                store.Save(agency);
+                var restored = store.Load(agency.Fingerprints);
+                var savedFlight = Assert.Single(restored.LunarFlights);
+                Assert.Equal(LunarFlightOutcome.Orbit, savedFlight.Outcome);
+                Assert.Equal(flight.InjectionDeltaVMps, savedFlight.InjectionDeltaVMps);
+                Assert.Equal(flight.Ascent.FinalPositionM, savedFlight.Ascent.FinalPositionM);
+                Assert.Equal(flight.Ascent.FinalVelocityMps, savedFlight.Ascent.FinalVelocityMps);
+            }
+            finally
+            {
+                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+            }
         }
     }
 

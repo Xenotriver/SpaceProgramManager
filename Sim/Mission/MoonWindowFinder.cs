@@ -100,7 +100,8 @@ public static class MoonWindowFinder
             var parkingApoapsis = EarthRadiusKm + parking.ApoapsisKm;
             var semiMajor = (parkingRadius + parkingApoapsis) / 2;
             var periodHours = 2 * Math.PI * Math.Sqrt(Math.Pow(semiMajor, 3) / EarthMuKm3S2) / 3600;
-            for (var index = 0; index < 12; index++)
+            // Leave time for the guided ascent before the first transfer burn.
+            for (var index = 3; index < 12; index++)
             {
                 LunarWindow candidate;
                 try
@@ -120,7 +121,7 @@ public static class MoonWindowFinder
         return best!;
     }
 
-    private static double GreenwichSiderealDegrees(DateTimeOffset utc)
+    internal static double GreenwichSiderealDegrees(DateTimeOffset utc)
     {
         var julianDay = 2440587.5 + (utc - DateTimeOffset.UnixEpoch).TotalDays;
         var centuries = (julianDay - 2451545.0) / 36525;

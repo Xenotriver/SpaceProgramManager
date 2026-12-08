@@ -5,6 +5,26 @@ loop. `roadmap.md` records milestone status; this document specifies the
 remaining behaviour. The older external design summary is background context
 where it agrees with the current res-6 fine hex / res-3 region bake.
 
+## M6 closure order (2026-12-08)
+
+1. Verify the existing `LaunchLunarMission` UI route with an automated click,
+   outcome and reload regression.
+2. Connect ascent to transfer: terminal inertial state and coast-to-burn
+   integration are implemented; validate the actual fuel debit and outcomes.
+3. Execute powered lunar orbit insertion and report achieved orbital elements
+   and failure reason.
+4. Add selected-hex lunar descent, fuel use, outcome and surface payload.
+5. Finish Flight Control targets, margins, risk and blocking reasons.
+6. Advance production and events while waiting, stop for decisions, and replay
+   all lunar phases without changing the saved outcome.
+7. Finish modular pads, engine-family development, quality control and
+   delegated production, while retaining player launch approval.
+8. Complete three-body orbital goals, Earth recovery, constellation campaigns,
+   programs, contracts and operational satellite communications.
+9. Run end-to-end save, migration, bake-fingerprint, Python, C#, Godot and frame
+   gates before marking M6 complete. Earth rebake, batteries and refined
+   sunlight remain in M6.5.
+
 ## Player loop
 
 1. Select the 1946 founding scenario (1969 and 2000 remain disabled until

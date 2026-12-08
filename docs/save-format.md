@@ -51,7 +51,12 @@ closest-approach altitude, required transfer/capture impulse budget, remaining
 ideal delta-v and ascent result. A recorded lunar orbit also stores its circular
 orbital slot. A satellite payload deployed by a successful capture becomes a
 Moon satellite asset. v7 flights remain readable; their absent terminal fuel
-fields default to zero and never retroactively create lunar outcomes.
+fields default to zero and never retroactively create lunar outcomes. The
+`ascent.finalPositionM` and `ascent.finalVelocityMps` vectors are additive v8
+fields in Earth-centred inertial coordinates; old records deserialize to zero
+vectors and remain historical records. New lunar flights use these vectors to
+coast from achieved Earth orbit to the transfer burn, and store the resulting
+actual TLI requirement in `injectionDeltaVMps`.
 
 ## Legacy v6 body shard format
 

@@ -489,9 +489,15 @@ The modeled RD-0105 upper engine is checked against a published
 [49.4 kN / 316 s reference](https://www.aerovia.org/propulsion-systems/rd-0105);
 the 385.6 kg orbiter mass follows [NASA's Lunar Orbiter 2 record](https://www.nasa.gov/mission/lunar-orbiter-2/).
 These are gameplay-calibrated parts, not a reconstruction of a specific flown
-8K72 vehicle. In particular, capture remains an impulsive payload-motor check,
-and the transfer starts from the planned parking orbit rather than the ascent's
-integrated terminal position and velocity.
+8K72 vehicle. Capture remains an impulsive payload-motor check.
+
+**2026-12-08 transfer update:** The ascent result now stores its terminal inertial
+position and velocity. After ascent, the transfer solver coasts that achieved
+state to the burn time, shoots the lunar trajectory from it, and compares the
+required TLI impulse with the rocket's remaining ideal delta-v. A recommended
+window leaves ascent time before the burn. The UI command route for lunar
+authorization is present; an automated click-to-save regression and the rest
+of the flight sequence remain open.
 
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;

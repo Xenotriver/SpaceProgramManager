@@ -155,6 +155,8 @@ public sealed class AgencyCampaignStore
                 || flight.LaunchGameHour < 0 || flight.LaunchGameHour > state.GameTimeHours
                 || !double.IsFinite(flight.Result.DurationSeconds)
                 || flight.Result.DurationSeconds < 0
+                || !ValidVector(flight.Result.FinalPositionM)
+                || !ValidVector(flight.Result.FinalVelocityMps)
                 || !ValidTargetRegion(flight.TargetAreaRegion, flight.BodyKey, state))
                 throw new InvalidDataException("Invalid mission flight record.");
         }
@@ -177,6 +179,8 @@ public sealed class AgencyCampaignStore
                 || !double.IsFinite(flight.RemainingDeltaVMps) || flight.RemainingDeltaVMps < 0
                 || flight.Window.LaunchUtc.Offset != TimeSpan.Zero
                 || flight.Window.ArrivalUtc <= flight.Window.BurnUtc
+                || !ValidVector(flight.Ascent.FinalPositionM)
+                || !ValidVector(flight.Ascent.FinalVelocityMps)
                 || !Enum.IsDefined(flight.Goal) || !Enum.IsDefined(flight.Outcome)
                 || (flight.Outcome == LunarFlightOutcome.Orbit) != (flight.CapturedOrbit is not null)
                 || flight.CaptureByPayload && flight.Outcome != LunarFlightOutcome.Orbit
@@ -189,6 +193,10 @@ public sealed class AgencyCampaignStore
                 throw new InvalidDataException("Invalid lunar flight record.");
         }
     }
+
+    private static bool ValidVector(Vector3d vector)
+        => double.IsFinite(vector.X) && double.IsFinite(vector.Y)
+            && double.IsFinite(vector.Z);
 
     private static bool ValidTargetRegion(ulong? regionValue, string bodyKey, AgencyCampaign state)
     {
