@@ -9,8 +9,9 @@ where it agrees with the current res-6 fine hex / res-3 region bake.
 
 1. Verify the existing `LaunchLunarMission` UI route with an automated click,
    outcome and reload regression.
-2. Connect ascent to transfer: terminal inertial state and coast-to-burn
-   integration are implemented; validate the actual fuel debit and outcomes.
+2. Connect ascent to transfer: terminal inertial state, coast-to-burn
+   integration and a saved staged TLI fuel debit are implemented. Validate
+   outcomes through the pending UI click-to-reload regression.
 3. Execute powered lunar orbit insertion and report achieved orbital elements
    and failure reason.
 4. Add selected-hex lunar descent, fuel use, outcome and surface payload.

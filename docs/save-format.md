@@ -57,6 +57,14 @@ fields in Earth-centred inertial coordinates; old records deserialize to zero
 vectors and remain historical records. New lunar flights use these vectors to
 coast from achieved Earth orbit to the transfer burn, and store the resulting
 actual TLI requirement in `injectionDeltaVMps`.
+New v8 lunar flights also carry optional `injectionBurn`: requested impulse,
+consumed rocket propellant, final stage index, propellant and mass after TLI,
+and ideal delta-v remaining. The field is absent from earlier v8 records and
+loads as `null`; loading never synthesizes a historical burn. A new successful
+transfer writes the field, while launch failures and refused transfers leave it
+absent. The store rejects non-finite, negative or inconsistent burn data before
+replacing a save. This additive change does not alter the v8 root version or
+the bake fingerprint gate.
 
 ## Legacy v6 body shard format
 

@@ -17,7 +17,11 @@ public sealed record LunarFlightRecord(Guid Id, Guid LauncherId, LunarMissionGoa
     LunarWindow Window, double TargetApproachAltitudeKm, double? ActualApproachAltitudeKm,
     double InjectionDeltaVMps, double CaptureDeltaVMps,
     double RemainingDeltaVMps, GuidedFlightResult Ascent, OrbitalSlot? CapturedOrbit = null,
-    bool CaptureByPayload = false);
+    bool CaptureByPayload = false)
+{
+    // Absent in older v8 records; those results remain historical.
+    public PropellantBurnResult? InjectionBurn { get; init; }
+}
 
 public sealed partial class AgencyCampaign
 {
@@ -91,9 +95,13 @@ public sealed partial class AgencyCampaign
             actualApproach = TranslunarTrajectory.Solve(window, parking,
                 launchLatitudeDeg, launchLongitudeDeg,
                 approach.TargetApproachAltitudeKm, ascent: ascent);
+        var injectionBurn = ascent.OrbitAchieved && burnAfterAscent
+            ? VehicleAssembly.Burn(manifest, ascent, actualApproach.InjectionDeltaVMps)
+            : null;
         var outcome = ascent.OrbitAchieved && !burnAfterAscent
             ? LunarFlightOutcome.NoTransfer
-            : ResolveLunarOutcome(goal, ascent.OrbitAchieved, available,
+            : ResolveLunarOutcome(goal, ascent.OrbitAchieved,
+                injectionBurn is { Completed: false } ? 0 : available,
                 actualApproach, payloadCapture);
         var captureByPayload = outcome == LunarFlightOutcome.Orbit;
         var launchDelayHours = (window.LaunchUtc - CurrentDateUtc).TotalHours;
@@ -111,9 +119,12 @@ public sealed partial class AgencyCampaign
                 ? null : actualApproach.CaptureOrbitAltitudeKm,
             actualApproach.InjectionDeltaVMps,
             actualApproach.CaptureDeltaVMps,
-            Math.Max(0, available - (outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
-                ? 0 : actualApproach.InjectionDeltaVMps)),
-            ascent, capturedOrbit, captureByPayload);
+            injectionBurn is { Completed: true } ? injectionBurn.RemainingIdealDeltaVMps
+                : available,
+            ascent, capturedOrbit, captureByPayload)
+        {
+            InjectionBurn = injectionBurn is { Completed: true } ? injectionBurn : null,
+        };
         earth.Launchers[earth.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
         LunarFlights.Add(flight);
         AdvanceProduction(arrivalHours, key => Bodies[key].PartFactoryOperational);

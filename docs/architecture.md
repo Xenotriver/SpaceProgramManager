@@ -125,7 +125,8 @@ A separate onboard payload motor gates an impulsive circularization; the
 resulting Moon orbit is stored and satellite payloads are deployed there.
 The guided ascent stores its inertial terminal position and velocity. The
 transfer coasts that state to the scheduled burn, solves a new lunar trajectory,
-and checks its impulse against the propellant left after ascent. A close passage
+and burns the required impulse from the remaining stages. The resulting fuel,
+mass and active stage are saved with the flight. A close passage
 means entering the Moon's approximate sphere of influence; the actual perilune
 may differ from the requested altitude. The capture
 motor is a delta-v capacity check, not an integrated burn. Landing remains open.

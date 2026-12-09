@@ -505,6 +505,13 @@ saved as ordinary launchers without consuming inventory or credits, then open
 Flight Control with the new vehicle selected. Launch authorization still checks
 for an operational pad. This is a testing aid, not production progression.
 
+**2026-12-09 TLI fuel update:** Successful translunar injection now burns staged
+rocket propellant with the vacuum rocket equation and saves the consumed mass,
+stage and mass remaining after the impulse. Insufficient fuel prevents TLI;
+prediction override cannot supply it. Earlier v8 flight records remain readable
+without an invented burn. Powered lunar capture, descent and click-to-save UI
+coverage remain open.
+
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
 catalogued tanks and uncrewed payloads; local FIFO part production; staged

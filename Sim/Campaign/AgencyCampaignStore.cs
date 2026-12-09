@@ -191,6 +191,24 @@ public sealed class AgencyCampaignStore
                         || orbit.InclinationDeg is < 0 or > 180
                         || !double.IsFinite(orbit.AscendingNodeDeg)))
                 throw new InvalidDataException("Invalid lunar flight record.");
+            if (flight.InjectionBurn is { } burn
+                && (!burn.Completed || burn.RequestedDeltaVMps != flight.InjectionDeltaVMps
+                    || burn.ConsumedPropellantKg <= 0 || !double.IsFinite(burn.ConsumedPropellantKg)
+                    || burn.FinalStageIndex < flight.Ascent.FinalStageIndex
+                    || burn.FinalStageIndex >= earth.Launchers.First(item => item.Id == flight.LauncherId).Stages.Count
+                    || !double.IsFinite(burn.FinalMassKg) || burn.FinalMassKg <= 0
+                    || burn.FinalMassKg >= flight.Ascent.FinalMassKg
+                    || burn.ConsumedPropellantKg > flight.Ascent.FinalMassKg - burn.FinalMassKg + 1e-6
+                    || !double.IsFinite(burn.FinalRemainingPropellantKg)
+                    || burn.FinalRemainingPropellantKg < 0
+                    || burn.FinalRemainingPropellantKg > VehicleAssembly.Manifest(
+                        earth.Launchers.First(item => item.Id == flight.LauncherId))
+                        .Stages[burn.FinalStageIndex].PropellantKg
+                    || !double.IsFinite(burn.RemainingIdealDeltaVMps)
+                    || burn.RemainingIdealDeltaVMps < 0
+                    || Math.Abs(burn.RemainingIdealDeltaVMps - flight.RemainingDeltaVMps) > 1e-5
+                    || flight.Outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer))
+                throw new InvalidDataException("Invalid lunar injection burn record.");
         }
     }
 

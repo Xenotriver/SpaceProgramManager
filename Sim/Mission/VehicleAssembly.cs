@@ -95,13 +95,79 @@ public static class TestLauncherCatalogue
         => All.FirstOrDefault(preset => string.Equals(preset.Id, id, StringComparison.Ordinal));
 }
 
+public sealed record PropellantBurnResult(bool Completed, double RequestedDeltaVMps,
+    double ConsumedPropellantKg, int FinalStageIndex,
+    double FinalRemainingPropellantKg, double FinalMassKg,
+    double RemainingIdealDeltaVMps);
+
 public static class VehicleAssembly
 {
+    /// <summary>Consumes real staged propellant for an impulsive vacuum burn.</summary>
+    public static PropellantBurnResult Burn(VehicleManifest vehicle,
+        GuidedFlightResult ascent, double requestedDeltaVMps)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+        ArgumentNullException.ThrowIfNull(ascent);
+        if (!double.IsFinite(requestedDeltaVMps) || requestedDeltaVMps < 0)
+            throw new ArgumentOutOfRangeException(nameof(requestedDeltaVMps));
+        var available = RemainingIdealDeltaV(vehicle, ascent);
+        if (requestedDeltaVMps > available + 1e-6)
+            return new PropellantBurnResult(false, requestedDeltaVMps, 0,
+                ascent.FinalStageIndex, ascent.FinalRemainingPropellantKg,
+                ascent.FinalMassKg, available);
+        if (requestedDeltaVMps == 0)
+            return new PropellantBurnResult(true, 0, 0,
+                ascent.FinalStageIndex, ascent.FinalRemainingPropellantKg,
+                ascent.FinalMassKg, available);
+
+        var stageIndex = ascent.FinalStageIndex;
+        var remaining = ascent.FinalRemainingPropellantKg;
+        var mass = ascent.FinalMassKg;
+        var consumed = 0.0;
+        var left = requestedDeltaVMps;
+        while (left > 1e-6 && stageIndex < vehicle.Stages.Count)
+        {
+            var stage = vehicle.Stages[stageIndex];
+            var exhaust = stage.VacuumSpecificImpulseS * MissionPlanner.StandardGravity;
+            var capacity = exhaust * Math.Log(mass / (mass - remaining));
+            if (left <= capacity + 1e-6)
+            {
+                var burned = Math.Min(remaining, mass * (1 - Math.Exp(-left / exhaust)));
+                mass -= burned;
+                remaining -= burned;
+                consumed += burned;
+                left = 0;
+                break;
+            }
+            mass -= remaining;
+            consumed += remaining;
+            left -= capacity;
+            remaining = 0;
+            if (stageIndex == vehicle.Stages.Count - 1) break;
+            mass -= stage.DryMassKg;
+            stageIndex++;
+            remaining = vehicle.Stages[stageIndex].PropellantKg;
+        }
+        var after = ascent with
+        {
+            FinalStageIndex = stageIndex,
+            FinalRemainingPropellantKg = remaining,
+            FinalMassKg = mass,
+        };
+        return new PropellantBurnResult(left <= 1e-6, requestedDeltaVMps,
+            consumed, stageIndex, remaining, mass,
+            RemainingIdealDeltaV(vehicle, after));
+    }
+
     public static double RemainingIdealDeltaV(VehicleManifest vehicle, GuidedFlightResult ascent)
     {
         ArgumentNullException.ThrowIfNull(vehicle);
         ArgumentNullException.ThrowIfNull(ascent);
         if (ascent.FinalStageIndex < 0 || ascent.FinalStageIndex >= vehicle.Stages.Count)
+            return 0;
+        // A still-attached parallel booster needs its core's actual remaining
+        // propellant, which older ascent records do not contain.
+        if (ascent.FinalStageIndex == 0 && vehicle.Stages[0].ParallelWithNext)
             return 0;
         var mass = ascent.FinalMassKg;
         var remaining = ascent.FinalRemainingPropellantKg;

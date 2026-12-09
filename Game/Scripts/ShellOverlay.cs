@@ -2736,6 +2736,8 @@ public partial class ShellOverlay : Node2D
                 rows.Add(new RowSpec("Last lunar mission",
                     lunarFlight.ActualApproachAltitudeKm is { } altitude
                         ? $"{lunarFlight.Outcome} · closest {altitude:0} km · TLI {lunarFlight.InjectionDeltaVMps:0} m/s"
+                          + (lunarFlight.InjectionBurn is { } burn
+                              ? $" · fuel {burn.ConsumedPropellantKg:0} kg" : string.Empty)
                         : $"{lunarFlight.Outcome} · no lunar passage",
                     null, false, ShellCommand.None, null));
         }

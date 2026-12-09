@@ -1,6 +1,7 @@
 using Sim.Campaign;
 using Sim.Mission;
 using Sim.Hardware;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Sim.Tests;
@@ -85,6 +86,10 @@ public class LunarMissionTests
         Assert.True(flight.Ascent.FinalVelocityMps.Length > 0);
         Assert.NotEqual(approach.InjectionDeltaVMps, flight.InjectionDeltaVMps);
         Assert.True(flight.InjectionDeltaVMps <= available);
+        Assert.NotNull(flight.InjectionBurn);
+        Assert.True(flight.InjectionBurn.Completed);
+        Assert.True(flight.InjectionBurn.ConsumedPropellantKg > 0);
+        Assert.True(flight.InjectionBurn.FinalMassKg < flight.Ascent.FinalMassKg);
         Assert.Equal(available - flight.InjectionDeltaVMps,
             flight.RemainingDeltaVMps, 6);
         if (goal == LunarMissionGoal.Orbit)
@@ -104,6 +109,17 @@ public class LunarMissionTests
                 Assert.Equal(flight.InjectionDeltaVMps, savedFlight.InjectionDeltaVMps);
                 Assert.Equal(flight.Ascent.FinalPositionM, savedFlight.Ascent.FinalPositionM);
                 Assert.Equal(flight.Ascent.FinalVelocityMps, savedFlight.Ascent.FinalVelocityMps);
+                Assert.Equal(flight.InjectionBurn, savedFlight.InjectionBurn);
+                var original = File.ReadAllText(store.MetaPath);
+                var corrupted = JsonNode.Parse(original)!;
+                corrupted["state"]!["lunarFlights"]![0]!["injectionBurn"]!["consumedPropellantKg"] = -1;
+                File.WriteAllText(store.MetaPath, corrupted.ToJsonString());
+                Assert.Throws<InvalidDataException>(() => store.Load(agency.Fingerprints));
+                var legacy = JsonNode.Parse(original)!;
+                legacy["state"]!["lunarFlights"]![0]!.AsObject().Remove("injectionBurn");
+                File.WriteAllText(store.MetaPath, legacy.ToJsonString());
+                var oldFlight = Assert.Single(store.Load(agency.Fingerprints).LunarFlights);
+                Assert.Null(oldFlight.InjectionBurn);
             }
             finally
             {
@@ -122,6 +138,24 @@ public class LunarMissionTests
             [], [], 1, 500, 650);
         var available = VehicleAssembly.RemainingIdealDeltaV(vehicle, ascent);
         Assert.InRange(available, 4_300, 4_400);
+        var burn = VehicleAssembly.Burn(vehicle, ascent, 3_000);
+        Assert.True(burn.Completed);
+        Assert.Equal(1, burn.FinalStageIndex);
+        Assert.InRange(burn.ConsumedPropellantKg, 400, 450);
+        Assert.Equal(available - 3_000, burn.RemainingIdealDeltaVMps, 6);
+        var impossible = VehicleAssembly.Burn(vehicle, ascent, available + 1);
+        Assert.False(impossible.Completed);
+        Assert.Equal(0, impossible.ConsumedPropellantKg);
+        var lowerStage = ascent with
+        {
+            FinalStageIndex = 0,
+            FinalRemainingPropellantKg = 100,
+            FinalMassKg = 850,
+        };
+        var stagedBurn = VehicleAssembly.Burn(vehicle, lowerStage, 1_000);
+        Assert.True(stagedBurn.Completed);
+        Assert.Equal(1, stagedBurn.FinalStageIndex);
+        Assert.True(stagedBurn.ConsumedPropellantKg > 100);
         var sample = new TranslunarSample(72, 380_000, 1_837.4, 1_000,
             new Vector3d(1_837.4, 0, 0), new Vector3d(0, 1, 0));
         var approach = new TranslunarResult(true, 3_000, 0, 1_000, 800,
@@ -173,6 +207,7 @@ public class LunarMissionTests
             true, true, out var flight, out var reason), reason);
         Assert.NotNull(flight);
         Assert.Equal(LunarFlightOutcome.LaunchFailed, flight.Outcome);
+        Assert.Null(flight.InjectionBurn);
         Assert.Equal(launchGameHour + 1, flight.LaunchGameHour, 8);
         Assert.True(agency.Body("earth").Launchers[0].Launched);
         Assert.False(agency.TryLaunchLunar(launcher.Id, LunarMissionGoal.Flyby,
