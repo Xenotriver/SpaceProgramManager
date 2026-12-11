@@ -11,6 +11,12 @@ public sealed record LunarInsertionResult(double PeriapsisKm, double ApoapsisKm,
     double InclinationDeg, double AscendingNodeDeg, double PhaseDeg,
     double ConsumedPropellantKg, double RemainingPropellantKg);
 
+public sealed record LunarOrbitAim(double? ApoapsisKm, double? InclinationDeg)
+{
+    public bool IsValid => (ApoapsisKm is null or >= 10 and <= 60_000)
+        && (InclinationDeg is null or >= 0 and <= 180);
+}
+
 /// <summary>Impulsive insertion at the closest sampled point of the lunar approach.</summary>
 public static class LunarInsertion
 {
@@ -28,7 +34,35 @@ public static class LunarInsertion
         return tangent * Math.Sqrt(Mu / sample.MoonRelativePositionKm.Length);
     }
 
-    public static LunarInsertionResult? Execute(TranslunarSample sample, PayloadPart payload)
+    public static Vector3d? TargetVelocity(TranslunarSample sample, LunarOrbitAim? aim)
+    {
+        var circular = CircularVelocity(sample);
+        if (aim is null) return circular;
+        var radius = sample.MoonRelativePositionKm.Length;
+        var apoapsis = aim.ApoapsisKm is { } altitude ? RadiusKm + altitude : radius;
+        if (!aim.IsValid || apoapsis + 1e-8 < radius) return null;
+        var radial = sample.MoonRelativePositionKm / radius;
+        var tangent = circular.Normalized;
+        if (aim.InclinationDeg is { } inclination)
+        {
+            var east = Vector3d.Cross(North, radial);
+            var share = Math.Cos(inclination * Math.PI / 180);
+            if (Math.Abs(share) > east.Length + 1e-9) return null;
+            if (east.Length > 1e-10)
+            {
+                share = Math.Clamp(share / east.Length, -1, 1);
+                east = east.Normalized;
+                var northbound = Vector3d.Cross(radial, east);
+                var northShare = Math.Sqrt(1 - share * share);
+                if (Vector3d.Dot(tangent, northbound) < 0) northShare = -northShare;
+                tangent = east * share + northbound * northShare;
+            }
+        }
+        return tangent * Math.Sqrt(Mu * (2 / radius - 2 / (radius + apoapsis)));
+    }
+
+    public static LunarInsertionResult? Execute(TranslunarSample sample, PayloadPart payload,
+        LunarOrbitAim? aim = null)
     {
         var position = sample.MoonRelativePositionKm;
         var radius = position.Length;
@@ -36,7 +70,7 @@ public static class LunarInsertion
             return null;
 
         var incoming = sample.MoonRelativeVelocityKmPerSecond;
-        var target = CircularVelocity(sample);
+        if (TargetVelocity(sample, aim) is not { } target) return null;
         var impulse = target - incoming;
         var exhaust = motor.SpecificImpulseS * MissionPlanner.StandardGravity;
         var fuel = payload.MassKg * (1 - Math.Exp(-impulse.Length * 1000 / exhaust));

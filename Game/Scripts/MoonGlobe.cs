@@ -65,6 +65,7 @@ public partial class MoonGlobe : Node2D
 
     private HashSet<ulong> _visitedMarkers = new();
     private HashSet<ulong> _builtMarkers = new();
+    private HashSet<ulong> _launchMarkers = new();
     private ulong? _activeMarker;
 
     private bool _dragging;
@@ -97,11 +98,12 @@ public partial class MoonGlobe : Node2D
     public void SetMarkers(
         IReadOnlyCollection<ulong> visited,
         IReadOnlyCollection<ulong> built,
-        ulong? active)
+        ulong? active, IEnumerable<ulong>? launchRegions = null)
     {
         _visitedMarkers = new HashSet<ulong>(visited);
         _builtMarkers = new HashSet<ulong>(built);
         _activeMarker = active;
+        _launchMarkers = launchRegions?.ToHashSet() ?? new HashSet<ulong>();
         QueueRedraw();
     }
 
@@ -415,6 +417,14 @@ public partial class MoonGlobe : Node2D
             if (!TryProjectCentroid(index, scale, origin, cosYaw, sinYaw, cosPitch, sinPitch, out var point))
                 continue;
 
+            if (_launchMarkers.Contains(regionIndex))
+            {
+                var color = new Color(1f, 0.63f, 0.24f);
+                DrawPolyline([point + new Vector2(0, -8), point + new Vector2(7, 0),
+                    point + new Vector2(0, 8), point + new Vector2(-7, 0),
+                    point + new Vector2(0, -8)], color, 1.8f, true);
+                continue;
+            }
             DrawCircle(point, 4.2f, new Color(0.25f, 1f, 0.55f, 0.28f));
             DrawArc(point, 6.5f, 0f, Mathf.Tau, 20, new Color(0.35f, 1f, 0.6f, 0.95f), 1.8f, true);
             DrawCircle(point, 1.6f, new Color(0.75f, 1f, 0.82f, 1f));

@@ -3,7 +3,7 @@ using Sim.World;
 namespace Sim.Mission;
 
 public sealed record OrbitalSlot(string BodyKey, double AltitudeKm, double InclinationDeg,
-    double AscendingNodeDeg, double PhaseDeg);
+    double AscendingNodeDeg, double PhaseDeg, double Eccentricity = 0);
 
 public sealed record ConstellationDesign(string BodyKey, double AltitudeKm,
     double InclinationDeg, double AscendingNodeDeg, int SatelliteCount,
@@ -80,8 +80,10 @@ public static class OrbitGeometry
         if (!double.IsFinite(elapsedHours) || elapsedHours < 0
             || !double.IsFinite(slot.AscendingNodeDeg) || !double.IsFinite(slot.PhaseDeg))
             throw new ArgumentOutOfRangeException(nameof(elapsedHours));
-        var phase = (slot.PhaseDeg + 360 * elapsedHours / PeriodHours(slot.BodyKey, slot.AltitudeKm))
-                    * Math.PI / 180;
+        var eccentric = EccentricAnomaly(slot, elapsedHours);
+        var anomaly = Math.Atan2(Math.Sqrt(1 - slot.Eccentricity * slot.Eccentricity) * Math.Sin(eccentric),
+            Math.Cos(eccentric) - slot.Eccentricity);
+        var phase = slot.PhaseDeg * Math.PI / 180 + anomaly;
         var inclination = slot.InclinationDeg * Math.PI / 180;
         var node = slot.AscendingNodeDeg * Math.PI / 180;
         var x = Math.Cos(node) * Math.Cos(phase) - Math.Sin(node) * Math.Sin(phase) * Math.Cos(inclination);
@@ -105,11 +107,54 @@ public static class OrbitGeometry
             Math.Sin(lat * Math.PI / 180) * Math.Sin(targetLatitudeDeg * Math.PI / 180)
             + Math.Cos(lat * Math.PI / 180) * Math.Cos(targetLatitudeDeg * Math.PI / 180)
             * Math.Cos((lon - targetLongitudeDeg) * Math.PI / 180), -1, 1));
-        var radiusRatio = body.RadiusKm / (body.RadiusKm + slot.AltitudeKm);
+        var radiusRatio = body.RadiusKm / ((body.RadiusKm + slot.AltitudeKm)
+            * (1 - slot.Eccentricity * Math.Cos(EccentricAnomaly(slot, elapsedHours))));
         var elevation = minimumElevationDeg * Math.PI / 180;
         var horizon = Math.Acos(Math.Clamp(radiusRatio * Math.Cos(elevation), -1, 1)) - elevation;
         return centralAngle <= horizon + 1e-10;
     }
+
+    public static double SurfaceLineQuality(double latitude, double longitude,
+        double stationLatitude, double stationLongitude, double heightKm, double bodyRadiusKm)
+    {
+        var separation = Math.Acos(Math.Clamp(
+            Math.Sin(latitude * Math.PI / 180) * Math.Sin(stationLatitude * Math.PI / 180)
+            + Math.Cos(latitude * Math.PI / 180) * Math.Cos(stationLatitude * Math.PI / 180)
+            * Math.Cos((longitude - stationLongitude) * Math.PI / 180), -1, 1));
+        var horizon = Math.Acos(bodyRadiusKm / (bodyRadiusKm + heightKm));
+        return Math.Clamp(1 - separation / horizon, 0, 1);
+    }
+
+    public static double RelayCoverage(IEnumerable<SatelliteAsset> satellites, string bodyKey,
+        double gameHour, double latitude, double longitude)
+    {
+        var best = 0.0;
+        foreach (var satellite in satellites)
+            if (satellite.Slot.BodyKey == bodyKey && satellite.IsOperational(gameHour)
+                && SeesSurface(satellite.Slot, gameHour - satellite.DeploymentGameHour, latitude, longitude, 5))
+                best = Math.Max(best, satellite.EffectiveReliability(gameHour));
+        return best;
+    }
+
+    private static double EccentricAnomaly(OrbitalSlot slot, double elapsedHours)
+    {
+        var mean = 2 * Math.PI * (elapsedHours / PeriodHours(slot.BodyKey, slot.AltitudeKm) % 1);
+        if (slot.Eccentricity == 0) return mean;
+        var low = 0.0;
+        var high = 2 * Math.PI;
+        for (var iteration = 0; iteration < 45; iteration++)
+        {
+            var midpoint = (low + high) / 2;
+            if (midpoint - slot.Eccentricity * Math.Sin(midpoint) > mean) high = midpoint;
+            else low = midpoint;
+        }
+        return (low + high) / 2;
+    }
+
+    internal static bool ValidEccentricity(OrbitalSlot slot)
+        => Bodies.TryGetValue(slot.BodyKey, out var body)
+            && double.IsFinite(slot.Eccentricity) && slot.Eccentricity is >= 0 and < 1
+            && (body.RadiusKm + slot.AltitudeKm) * (1 - slot.Eccentricity) > body.RadiusKm;
 
     internal static void ValidateBodyAndOrbit(string bodyKey, double altitudeKm, double inclinationDeg)
     {
@@ -138,6 +183,6 @@ public static class OrbitGeometry
         return true;
     }
 
-    private static double WrapLongitude(double longitude)
+    internal static double WrapLongitude(double longitude)
         => ((longitude + 180) % 360 + 360) % 360 - 180;
 }

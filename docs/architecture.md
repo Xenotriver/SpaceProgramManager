@@ -135,7 +135,22 @@ and transfer samples and shows the insertion result. Before committing a
 future departure, Godot advances the loaded campaign in its usual quarter-hour
 steps, synchronizing agency production each step. A pending decision, new
 installation failure or unavailable pad stops the wait before launch.
-Landing remains open.
+Lunar landing lowers a high capture orbit to a circular approach about 100 km
+above the selected hex. The solver searches available passes and integrates
+the thrust requirement along a guided path to the rotating surface. It checks
+altitude, thrust, fuel and the terminal velocity relative to the surface.
+Predicted descent failures retain the payload in its insertion orbit. A
+successful descent records the landed payload in the agency and exposes a
+mobile rover through the Moon's normal fleet state.
+
+Earth recovery capsules compute a fueled deorbit from the flown state, assess
+entry speed and angle, and apply a simplified parachute phase. Constellation
+flights within 30 km or 2% of the first insertion share its nominal altitude
+and epoch. This models station keeping at gameplay scale. Relay reliability
+and ground station visibility contribute to regional site and mission network
+status. Ground station searches use loaded campaign regions. A predicted
+downlink is required for a routine descent. The override can authorize an
+autonomous descent with valid hardware and fuel.
 Flight Control's orbital map projects the active body's baked region imagery
 (or biome colours) to an equirectangular texture on demand. It draws satellite
 ground tracks from persisted orbital slots and the selected satellite's

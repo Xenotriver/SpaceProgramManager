@@ -27,6 +27,7 @@ public sealed record ContractDefinition
     public double CompletionBonus { get; init; }
 
     public string? RequiredTech { get; init; }
+    public string? PrerequisiteContractId { get; init; }
 }
 
 /// <summary>Outcome of a contract accept/deliver/claim action.</summary>
@@ -65,6 +66,9 @@ public static class ContractCatalogue
     public const string EngineCounterPrefix = "engine:";
     public const string EarthOrbitCounter = "orbit:earth:200";
     public const string EarthOrbitContractId = "earth_orbital_pathfinder";
+    public const string LunarReconnaissanceId = "lunar_reconnaissance";
+    public const string LunarSurfaceId = "lunar_surface_program";
+    public const string RelayNetworkId = "orbital_relay_program";
     public const string Xlr11OrderId = "xlr11_research_order";
     public const string Xlr11PresetId = "xlr11_rmi6000c4";
     public const string OxygenResupplyId = "oxygen_resupply";
@@ -142,10 +146,37 @@ public static class ContractCatalogue
     {
         Xlr11Order,
         EarthOrbitalPathfinder,
+        new ContractDefinition
+        {
+            Id = LunarReconnaissanceId, DisplayName = "Lunar Reconnaissance",
+            Client = "Lunar Survey Office", Description = "Record lunar orbital insertion on a new flight.",
+            Targets = Targets(("mission:lunar-orbit", 1)), DurationHours = 24 * 180,
+            CreditsReward = 10_000_000, ScienceReward = 75,
+            PrerequisiteContractId = EarthOrbitContractId,
+        },
+        new ContractDefinition
+        {
+            Id = LunarSurfaceId, DisplayName = "Lunar Surface Program",
+            Client = "Lunar Survey Office", Description = "Land a new payload at a selected lunar site.",
+            Targets = Targets(("mission:lunar-landing", 1)), DurationHours = 24 * 180,
+            CreditsReward = 20_000_000, ScienceReward = 150,
+            PrerequisiteContractId = LunarReconnaissanceId,
+        },
+        new ContractDefinition
+        {
+            Id = RelayNetworkId, DisplayName = "Orbital Relay Program",
+            Client = "Tracking Network", Description = "Deploy Earth relay satellites on two independent launches.",
+            Targets = Targets(("mission:earth-relay-launch", 2)), DurationHours = 24 * 120,
+            CreditsReward = 8_000_000, ScienceReward = 60,
+            PrerequisiteContractId = EarthOrbitContractId,
+        },
         OxygenResupply,
         RefinedMetalsOrder,
         IceDelivery,
     };
+
+    public static bool IsFlightObjective(string counter)
+        => counter == EarthOrbitCounter || counter.StartsWith("mission:", StringComparison.Ordinal);
 
     public static string? EnginePresetId(string counter)
         => counter.StartsWith(EngineCounterPrefix, StringComparison.Ordinal)

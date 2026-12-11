@@ -408,6 +408,13 @@ public static class MoonBuildings
             FootprintColor = "#88FF0088"
         },
 
+        Module("launch_hangar", "Launch Hangar", "Supports assembly of heavy vehicles at the regional pad.", 3, 25),
+        Module("launch_fuel", "Launch Fuel Depot", "Fuel storage and handling for heavy launch operations.", 3, 28),
+        Module("launch_trench", "Flame Trench", "Protects the pad from heavy vehicle exhaust.", 0, 40),
+        Module("launch_tower", "Launch Tower", "Supports and services tall vehicles before departure.", 2, 35),
+        Module("launch_control", "Launch Control", "Coordinates the operational modules in a launch region.", 3, 15),
+        Module("launch_tracking", "Tracking Station", "Tracks satellites and supports spacecraft from other regions.", 4, 18),
+
         // ===== SPECIAL =====
         new BuildingDef
         {
@@ -428,4 +435,19 @@ public static class MoonBuildings
             FootprintColor = "#FF88FF88"
         }
     };
+
+    private static BuildingDef Module(string id, string name, string description, double power, int metals)
+        => new()
+        {
+            Id = id,
+            DisplayName = name,
+            Description = description,
+            Category = BuildingCategory.Logistics,
+            BuildTimeHours = 96,
+            PowerKw = power,
+            Cost = new Dictionary<string, double> { ["credits"] = 500_000, ["metals"] = metals, ["electronics"] = 4 },
+            ThroughputPerHour = new Dictionary<string, double>(),
+            VisualKey = "landing_pad",
+            FootprintColor = "#8DA2B8FF",
+        };
 }

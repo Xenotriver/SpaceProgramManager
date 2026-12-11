@@ -13,7 +13,12 @@ public sealed partial class CampaignState
     public IReadOnlyList<ContractDefinition> AvailableContracts => ContractCatalogue.All
         .Where(def => !Meta.Contracts.Any(item => item.DefId == def.Id))
         .Where(def => IsTechUnlocked(def.RequiredTech ?? string.Empty))
+        .Where(HasContractPrerequisite)
         .ToArray();
+
+    private bool HasContractPrerequisite(ContractDefinition def)
+        => def.PrerequisiteContractId is null || Meta.Contracts.Any(contract =>
+            contract.DefId == def.PrerequisiteContractId && contract.Status == ContractStatus.Completed);
 
     /// <summary>Contracts still open for delivery or an early settlement.</summary>
     public IReadOnlyList<CampaignContract> ActiveContracts => Meta.Contracts
@@ -36,6 +41,9 @@ public sealed partial class CampaignState
             return new ContractActionResult(
                 ContractActionStatus.TechLocked,
                 $"{def.DisplayName} requires tech: {def.RequiredTech}");
+        if (!HasContractPrerequisite(def))
+            return new ContractActionResult(ContractActionStatus.TechLocked,
+                $"{def.DisplayName} requires completion of the preceding flight program.");
 
         Meta.Contracts.Add(new CampaignContract
         {
@@ -73,7 +81,7 @@ public sealed partial class CampaignState
             return new ContractActionResult(
                 ContractActionStatus.NothingToDeliver, $"{counter} is already fully delivered");
 
-        if (counter == ContractCatalogue.EarthOrbitCounter)
+        if (ContractCatalogue.IsFlightObjective(counter))
             return new ContractActionResult(ContractActionStatus.NothingToDeliver,
                 "Complete this objective with an assigned orbital flight.");
 

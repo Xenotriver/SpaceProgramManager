@@ -73,6 +73,24 @@ after TLI through insertion or the end of the transfer. The two fields default
 to absent when loading earlier v8 files. The appended `NoCaptureFuel` outcome
 records a lunar passage with insufficient payload fuel for insertion.
 
+Additional v8 fields are additive. Existing files without these fields retain
+their previous outcomes and assets:
+
+- Lunar flights may have an `orbitAim`, a `landingTarget` and a `descent` result.
+  The target fine hex uses the Moon fingerprint's resolution. Successful
+  landings own their surface payload record. The Moon shard materializes rover
+  payloads once using the flight ID as the rover ID.
+- A `requestedFlightHours` value on a lunar window records the player's
+  requested transfer duration. Its absence means the date was chosen by the
+  automatic planner. Orbital slots default to zero eccentricity.
+  An unbound ascent omits `finalApoapsisKm`. Older finite apoapsis values
+  retain their previous meaning.
+- Orbital flights may have a `recovery` result and a `constellationId`.
+  Per-body `constellation` and `manager` settings default to absent.
+- `engineQualifications` defaults to an empty list. Development units are
+  derived from that history and the flown vehicles. Flight program progress uses
+  the existing contract counters and reward fields.
+
 ## Legacy v6 body shard format
 
 ## Layout

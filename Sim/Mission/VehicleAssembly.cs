@@ -3,14 +3,14 @@ using Sim.World;
 
 namespace Sim.Mission;
 
-public enum PayloadKind { Satellite, Probe, Lander, Rover }
+public enum PayloadKind { Satellite, Probe, Lander, Rover, RecoveryCapsule }
 
 public sealed record TankPart(string Id, string Name, double DryMassKg,
     double PropellantCapacityKg, double DiameterM, int MetalsCost, int CreditsCost);
 
 public sealed record PayloadPart(string Id, string Name, PayloadKind Kind,
     double MassKg, int MetalsCost, int ElectronicsCost, int CreditsCost,
-    LunarCaptureMotor? CaptureMotor = null)
+    LunarCaptureMotor? CaptureMotor = null, double DescentThrustN = 0)
 {
     public double LunarCaptureDeltaVCapacityMps => CaptureMotor?.CapacityMps(MassKg) ?? 0;
 }
@@ -28,8 +28,12 @@ public static class MissionParts
     [
         new("relay_satellite", "Relay satellite", PayloadKind.Satellite, 250, 8, 15, 250_000),
         new("survey_probe", "Survey probe", PayloadKind.Probe, 300, 10, 12, 300_000),
-        new("lunar_lander", "Lunar lander", PayloadKind.Lander, 1_500, 40, 25, 1_000_000),
-        new("lunar_rover", "Lunar rover", PayloadKind.Rover, 400, 16, 20, 400_000),
+        new("recovery_capsule", "Earth recovery capsule", PayloadKind.RecoveryCapsule, 300, 12, 14, 380_000,
+            new LunarCaptureMotor(75, 235)),
+        new("lunar_lander", "Lunar lander", PayloadKind.Lander, 1_500, 40, 25, 1_000_000,
+            new LunarCaptureMotor(1_100, 310), 20_000),
+        new("lunar_rover", "Lunar rover and descent stage", PayloadKind.Rover, 400, 16, 20, 400_000,
+            new LunarCaptureMotor(325, 310), 7_000),
         new("lunar_orbiter", "Lunar orbiter", PayloadKind.Satellite, 385.6,
             18, 30, 850_000, new LunarCaptureMotor(152, 240)),
     ];
@@ -89,6 +93,12 @@ public static class TestLauncherCatalogue
         new("lunar-orbiter", "TEST lunar orbiter",
             "Four-stage launcher with capture-capable orbiter", LunarLauncherTemplates.OrbiterLuna,
             "lunar_orbiter", KnownBodies.Earth),
+        new("lunar-landing", "TEST lunar landing",
+            "Lunar launcher with rover and descent stage", LunarLauncherTemplates.OrbiterLuna,
+            "lunar_rover", KnownBodies.Earth),
+        new("earth-recovery", "TEST Earth recovery",
+            "Orbital launcher with an uncrewed recovery capsule", LunarLauncherTemplates.EarlyLuna,
+            "recovery_capsule", KnownBodies.Earth),
     ];
 
     public static IReadOnlyList<TestLauncherPreset> ForBody(string bodyKey)

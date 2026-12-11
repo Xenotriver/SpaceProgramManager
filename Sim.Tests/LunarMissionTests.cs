@@ -1,6 +1,7 @@
 using Sim.Campaign;
 using Sim.Mission;
 using Sim.Hardware;
+using Sim.Hex;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -8,6 +9,89 @@ namespace Sim.Tests;
 
 public class LunarMissionTests
 {
+    [Fact]
+    public void LunarLandingLaunchPersistsSurfacePayloadAndDescent()
+    {
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint>
+        {
+            ["earth"] = new("earth", 6, 3, 41162, "earth-bake"),
+            ["moon"] = new("moon", 6, 3, 41162, "moon-bake"),
+        });
+        Assert.True(agency.TryGrantTestLauncher("earth", "lunar-landing", out var launcher, out var granted), granted);
+        var parking = new OrbitTarget("earth", 200, 200, 28.5);
+        var window = MoonWindowFinder.Recommend(parking, 28.5, -80.6, agency.CurrentDateUtc);
+        var approach = TranslunarTrajectory.Solve(window, parking, 28.5, -80.6, 100);
+        var ascent = GuidedFlight.Simulate(VehicleAssembly.Manifest(launcher!), parking,
+            28.5, -80.6, 3.5, launchUtc: window.LaunchUtc);
+        var flown = TranslunarTrajectory.Solve(window, parking, 28.5, -80.6, 100, ascent: ascent);
+        var encounter = flown.Samples.MinBy(sample => sample.MoonDistanceKm)!;
+        var rover = MissionParts.Payload("lunar_rover")!;
+        var insertion = Assert.IsType<LunarInsertionResult>(LunarInsertion.Execute(encounter, rover));
+        var insertionDate = window.BurnUtc.AddHours(encounter.HoursAfterBurn);
+        var viable = Enumerable.Range(0, 24)
+            .Select(index => new LunarLandingSite((ulong)HexGrid.FromLatLon(0, index * 15 - 180, 6), 125))
+            .FirstOrDefault(candidate => LunarDescent.Execute(encounter, insertion, rover, candidate, insertionDate)
+                .Outcome == LunarDescentOutcome.Landed);
+        var site = Assert.IsType<LunarLandingSite>(viable);
+        Assert.True(agency.TryLaunchLunar(launcher!.Id, LunarMissionGoal.Landing, parking,
+            window, approach, 28.5, -80.6, 3.5, true, true, out var flight, out var reason,
+            landingTarget: site), reason);
+        Assert.True(flight!.Outcome == LunarFlightOutcome.Landed,
+            $"{reason} Approach: {flight.ActualApproachAltitudeKm:0} km. Descent: {flight.Descent?.Outcome}.");
+        var surface = Assert.Single(agency.LunarSurfacePayloads());
+        Assert.Equal(site.Hex, surface.Hex);
+        var directory = Path.Combine(Path.GetTempPath(), "spm-landing-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new AgencyCampaignStore(directory);
+            store.Save(agency);
+            var restored = store.Load(agency.Fingerprints);
+            Assert.Equal(surface, Assert.Single(restored.LunarSurfacePayloads()));
+            var reloaded = Assert.Single(restored.LunarFlights);
+            Assert.Equal(flight.Descent!.Samples, reloaded.Descent!.Samples);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void GuidedLunarDescentLandsAtSiteAndAbortsWithoutFuel()
+    {
+        var target = new LunarLandingSite((ulong)HexGrid.FromLatLon(0, 0, 6), 125);
+        var vehicle = MissionParts.Payload("lunar_rover")!;
+        var arrival = new TranslunarSample(72, 383_000, 1837.4, 2400,
+            new Vector3d(1837.4, 0, 0), new Vector3d(0, 2.4, 0));
+        var insertion = Assert.IsType<LunarInsertionResult>(LunarInsertion.Execute(arrival, vehicle));
+        var descent = LunarDescent.Execute(arrival, insertion, vehicle, target, DateTimeOffset.UnixEpoch);
+        Assert.Equal(LunarDescentOutcome.Landed, descent.Outcome);
+        Assert.InRange(descent.RemainingPropellantKg, 0, insertion.RemainingPropellantKg - 1);
+        Assert.InRange(descent.Samples[^1].HeightM, 0, 0.01);
+        Assert.InRange(descent.Samples[^1].SpeedMps, 0, 0.01);
+        var empty = LunarDescent.Execute(arrival, insertion with { RemainingPropellantKg = 0 },
+            vehicle, target, DateTimeOffset.UnixEpoch);
+        Assert.Equal(LunarDescentOutcome.InsufficientFuel, empty.Outcome);
+        Assert.Empty(empty.Samples);
+        var polar = target with { Hex = (ulong)HexGrid.FromLatLon(85, 0, 6) };
+        Assert.Equal(LunarDescentOutcome.Unreachable,
+            LunarDescent.Execute(arrival, insertion, vehicle, polar, DateTimeOffset.UnixEpoch).Outcome);
+    }
+
+    [Fact]
+    public void TargetedInsertionAchievesSelectedApoapsisAndInclination()
+    {
+        var encounter = new TranslunarSample(72, 383_000, 1837.4, 2400,
+            new Vector3d(1837.4, 0, 0), new Vector3d(0, 2.4, 0));
+        var payload = MissionParts.Payload("lunar_rover")!;
+        var orbit = Assert.IsType<LunarInsertionResult>(LunarInsertion.Execute(encounter, payload,
+            new LunarOrbitAim(350, 25)));
+        Assert.Equal(100, orbit.PeriapsisKm, 5);
+        Assert.Equal(350, orbit.ApoapsisKm, 5);
+        Assert.Equal(25, orbit.InclinationDeg, 5);
+        Assert.Null(LunarInsertion.Execute(encounter, payload, new LunarOrbitAim(60, 25)));
+    }
+
     [Fact]
     public void LunarInsertionUsesTheArrivingVelocityAndRespectsPayloadFuel()
     {

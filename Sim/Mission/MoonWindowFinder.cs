@@ -2,7 +2,10 @@ namespace Sim.Mission;
 
 public sealed record LunarWindow(DateTimeOffset LaunchUtc, DateTimeOffset BurnUtc,
     DateTimeOffset ArrivalUtc, double FlightHours, double InjectionErrorDeg,
-    double PlaneErrorDeg, double RiskScore);
+    double PlaneErrorDeg, double RiskScore)
+{
+    public double? RequestedFlightHours { get; init; }
+}
 
 /// <summary>
 /// Uses JPL DE440 Moon geometry to rank Earth parking-orbit departure windows.
@@ -17,7 +20,7 @@ public static class MoonWindowFinder
 
     public static LunarWindow Evaluate(OrbitTarget parking, double launchLatitudeDeg,
         double launchLongitudeDeg, DateTimeOffset launchUtc, double coastHours,
-        MoonEphemeris? ephemeris = null)
+        MoonEphemeris? ephemeris = null, double? plannedFlightHours = null)
     {
         ephemeris ??= MoonEphemeris.Default;
         if (parking.BodyKey != "earth" || !double.IsFinite(parking.PeriapsisKm)
@@ -27,7 +30,8 @@ public static class MoonWindowFinder
             || !double.IsFinite(launchLatitudeDeg) || launchLatitudeDeg is < -90 or > 90
             || !double.IsFinite(launchLongitudeDeg)
             || !double.IsFinite(coastHours) || coastHours < 0
-            || launchUtc.Offset != TimeSpan.Zero)
+            || launchUtc.Offset != TimeSpan.Zero
+            || plannedFlightHours is { } hours && (!double.IsFinite(hours) || hours is < 24 or > 240))
             throw new ArgumentException("Invalid Earth launch geometry.");
         var parkingRadius = EarthRadiusKm + parking.PeriapsisKm;
         var parkingApoapsis = EarthRadiusKm + parking.ApoapsisKm;
@@ -41,7 +45,8 @@ public static class MoonWindowFinder
         var burnUtc = launchUtc.AddHours(coastHours);
         var moonDistanceKm = ephemeris.At(burnUtc).PositionKm.Length;
         var transferSemiMajor = (parkingRadius + moonDistanceKm) / 2;
-        var flightHours = Math.PI * Math.Sqrt(Math.Pow(transferSemiMajor, 3) / EarthMuKm3S2) / 3600;
+        var flightHours = plannedFlightHours
+            ?? Math.PI * Math.Sqrt(Math.Pow(transferSemiMajor, 3) / EarthMuKm3S2) / 3600;
         var arrivalUtc = burnUtc.AddHours(flightHours);
         var moonAtArrival = ephemeris.At(arrivalUtc);
         var moonDirection = moonAtArrival.PositionKm.Normalized;
@@ -56,7 +61,7 @@ public static class MoonWindowFinder
         // A 1° injection miss costs more than a 1° out-of-plane approach.
         var risk = injectionError + 0.6 * planeError;
         return new LunarWindow(launchUtc, burnUtc, arrivalUtc, flightHours,
-            injectionError, planeError, risk);
+            injectionError, planeError, risk) { RequestedFlightHours = plannedFlightHours };
     }
 
     internal static (Vector3d Radial, Vector3d Tangent) ParkingFrame(
@@ -85,7 +90,7 @@ public static class MoonWindowFinder
 
     public static LunarWindow Recommend(OrbitTarget parking, double launchLatitudeDeg,
         double launchLongitudeDeg, DateTimeOffset searchFromUtc, int searchDays = 30,
-        MoonEphemeris? ephemeris = null)
+        MoonEphemeris? ephemeris = null, double? plannedFlightHours = null)
     {
         ephemeris ??= MoonEphemeris.Default;
         if (searchDays is < 1 or > 90 || searchFromUtc.Offset != TimeSpan.Zero)
@@ -107,7 +112,7 @@ public static class MoonWindowFinder
                 try
                 {
                     candidate = Evaluate(parking, launchLatitudeDeg, launchLongitudeDeg,
-                        launch, periodHours * index / 12, ephemeris);
+                        launch, periodHours * index / 12, ephemeris, plannedFlightHours);
                 }
                 catch (ArgumentOutOfRangeException)
                 {

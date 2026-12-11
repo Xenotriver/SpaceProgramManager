@@ -460,7 +460,7 @@ fingerprint, tile format or LOD behaviour changed. D56–D59 then shipped the
 M6 hardware slices; city flags remain a separate presentation-only sidecar
 follow-up.
 
-### M6 — Hardware designer
+### M6 — Hardware designer and mission operations
 
 The detailed remaining acceptance checklist is in
 [`m6-m65-plan.md`](m6-m65-plan.md).
@@ -521,8 +521,22 @@ margins, window risk score and reasons when authorization is unavailable.
 The Godot authorization smoke checks the actual row click, the reloaded
 outcome and the unchanged save after skipping replay. Waiting for departure
 now processes normal campaign steps and pauses before launch if a decision,
-installation failure or pad outage intervenes. Descent and the later M6
-production and progression work remain open.
+installation failure or pad outage intervenes.
+
+**M6 delivery:** Flight Control supports editable lunar transfer times and
+destination orbits, then guides a payload to a selected Moon hex. The agreed
+landing conditions include thrust, propellant and touchdown velocity. A landed
+rover can be dispatched through the normal Moon fleet. Module ratings,
+qualification tests and the production manager support larger vehicles.
+Contract programs fund lunar reconnaissance, landing and relay deployment.
+Local orbital launches, Earth recovery, multi-launch constellations and
+operational coverage are available in the mission loop.
+
+The local delivery gate passed the solution build, 335 C# tests and 22 Python
+tests. Godot frame p95 measured 6.67 ms on the Earth authorization and reload
+smoke, and 6.94 ms on each orbital map on Moon and Mars. The C# suite verifies
+a completed landing, a capsule built from produced parts and recovered on Earth,
+constellation deployment across separate launches, and agency migrations.
 
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
@@ -538,12 +552,8 @@ orbital phase separation. The player can mark a target region on Earth's globe
 separately from the launch pad; this sets the deployed orbit's ascending-node
 longitude. A new read-only orbital map for Earth, Moon and Mars draws baked
 surface colours, satellite ground tracks and the selected horizon footprint.
-M6 remains open for landing, an editable lunar destination orbit or landing
-site, several-launch
-constellation planning, broader mission contracts/programs, development units, manager
-delegation, modular launch complexes and operational satellite communications.
-The transfer preview does not execute capture or descent; the subsequent v8
-mission action can apply an impulsive capture if the payload has an onboard motor.
+The transfer preview is evaluated separately from the authorized flight. The
+recorded mission can execute capture and powered descent with suitable hardware.
 Its capture number is now the three-dimensional circularization impulse at the
 closest sampled lunar approach, with minute-scale sampling inside 50,000 km;
 the displayed orbit altitude follows that approach rather than an assumed

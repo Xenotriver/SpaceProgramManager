@@ -13,6 +13,8 @@ public sealed class AgencyBodyState
     public List<LauncherAsset> Launchers { get; init; } = new();
     public List<PartProductionOrder> PartOrders { get; init; } = new();
     public bool PartFactoryOperational { get; set; }
+    public ProductionManager? Manager { get; set; }
+    public ConstellationProgram? Constellation { get; set; }
 }
 
 /// <summary>

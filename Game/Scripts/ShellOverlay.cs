@@ -39,6 +39,8 @@ public enum ShellCommand
     StartRepair,
     ToggleVisualLod,
     QueueEngine,
+    QualifyEngine,
+    ToggleProductionManager,
     CancelEngineQueue,
     InstallEngineTooling,
     AssembleRocket,
@@ -52,6 +54,7 @@ public enum ShellCommand
     LaunchOrbitalMission,
     LaunchLunarMission,
     FindMoonWindow,
+    ToggleConstellationProgram,
 }
 
 /// <summary>
@@ -168,6 +171,10 @@ public partial class ShellOverlay : Node2D
     private string _missionOrbitEditField = string.Empty;
     private string _missionOrbitEditInput = string.Empty;
     private double _missionLunarApproachAltitudeKm = 10_000;
+    private ulong? _missionLandingHex;
+    private double _missionTransferHours;
+    private double _missionLunarApoapsisKm;
+    private double _missionLunarInclinationDeg = 181;
     private ulong? _missionTargetAreaRegion;
     private string? _missionTargetAreaBodyKey;
     private bool _missionOverride;
@@ -196,7 +203,8 @@ public partial class ShellOverlay : Node2D
     public sealed record FactoryRow(Guid Id, string Site, string Status, bool CanQueue,
         IReadOnlyList<EngineProductionOrder> Queue, string? ToolingPresetId, int CompletedWithTooling);
     public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories,
-        IReadOnlyDictionary<string, long> Inventory, IReadOnlyList<RocketState> Rockets, bool HasLaunchPad);
+        IReadOnlyDictionary<string, long> Inventory, IReadOnlyList<RocketState> Rockets, bool HasLaunchPad,
+        ProductionManager? Manager, Func<string, int> DevelopmentUnits);
     public sealed record TestResourceRow(string Id, double Amount);
     public sealed record MissionContractOption(string Id, string Name);
     public sealed record MissionControlView(string BodyKey, double LaunchLatitudeDeg,
@@ -209,7 +217,8 @@ public partial class ShellOverlay : Node2D
         LunarWindow? Window,
         TranslunarResult? MoonApproach, OrbitTarget? WindowParking,
         ulong? WindowLaunchRegion,
-        IReadOnlyList<MissionContractOption> Contracts, DateTimeOffset CurrentUtc);
+        IReadOnlyList<MissionContractOption> Contracts, DateTimeOffset CurrentUtc, LaunchComplex Complex,
+        double NetworkCoverage, ConstellationProgram? Constellation);
     public sealed record OrbitalMapView(string BodyKey, DateTimeOffset Utc, double GameHour,
         double RadiusKm, IReadOnlyList<SatelliteAsset> Satellites, string SourceCredit);
     public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
@@ -617,7 +626,7 @@ public partial class ShellOverlay : Node2D
         }
         var row = layout.Rows.FirstOrDefault(candidate =>
             candidate.Command == ShellCommand.LaunchLunarMission
-            && candidate.Payload?.Split('|') is { Length: 3 } fields
+            && candidate.Payload?.Split('|') is { Length: >= 3 } fields
             && fields[1] == goal.ToString());
         if (row is null || !row.Enabled || !new Rect2(Vector2.Zero, viewport).HasPoint(row.Rect.GetCenter()))
         {
@@ -649,7 +658,8 @@ public partial class ShellOverlay : Node2D
         QueueRedraw();
     }
 
-    private double LunarReplayDuration => _lunarReplay?.InjectionBurn is not null ? 16 : 6;
+    private double LunarReplayDuration => _lunarReplay?.Descent is { Samples.Count: > 0 } ? 22
+        : _lunarReplay?.InjectionBurn is not null ? 16 : 6;
 
     internal void SkipLunarReplayForSmoke()
     {
@@ -1112,12 +1122,18 @@ public partial class ShellOverlay : Node2D
                         _resourceInput = _resourceInput[..^1];
                     QueueRedraw();
                     return;
+                case Key.V when key.CtrlPressed && missionElement && _missionOrbitEditField == "landing-hex":
+                    var pasted = DisplayServer.ClipboardGet().Trim();
+                    if (TryParseLandingHex(pasted, out _)) _missionOrbitEditInput = pasted;
+                    QueueRedraw();
+                    return;
             }
 
             var typed = (char)key.Unicode;
             var input = missionElement ? _missionOrbitEditInput : _resourceInput;
             if (!key.CtrlPressed && input.Length < 20
-                && (char.IsAsciiDigit(typed) || typed is '.' or ','))
+                && (char.IsAsciiDigit(typed) || typed is '.' or ','
+                    || missionElement && _missionOrbitEditField == "landing-hex" && Uri.IsHexDigit(typed)))
             {
                 if (missionElement) _missionOrbitEditInput += typed == ',' ? '.' : typed;
                 else _resourceInput += typed == ',' ? '.' : typed;
@@ -1355,12 +1371,15 @@ public partial class ShellOverlay : Node2D
             case ShellCommand.LaunchOrbitalMission:
             case ShellCommand.LaunchLunarMission:
             case ShellCommand.FindMoonWindow:
+            case ShellCommand.ToggleConstellationProgram:
                 Command?.Invoke(row.Command, row.Payload);
                 QueueRedraw();
                 return;
 
             case ShellCommand.SetTestResource:
             case ShellCommand.GrantTestLauncher:
+            case ShellCommand.QualifyEngine:
+            case ShellCommand.ToggleProductionManager:
                 Command?.Invoke(row.Command, row.Payload);
                 if (row.Command == ShellCommand.SetTestResource) Back();
                 return;
@@ -1590,6 +1609,10 @@ public partial class ShellOverlay : Node2D
             case "mission:apoapsis":
             case "mission:inclination":
             case "mission:lunar-approach":
+            case "mission:landing-hex":
+            case "mission:transfer-hours":
+            case "mission:lunar-apoapsis":
+            case "mission:lunar-inclination":
                 if (MissionControlProvider?.Invoke() is { } editView)
                 {
                     var editTarget = CurrentMissionOrbit(editView);
@@ -1600,8 +1623,13 @@ public partial class ShellOverlay : Node2D
                         "periapsis" => editTarget.PeriapsisKm,
                         "apoapsis" => editTarget.ApoapsisKm,
                         "lunar-approach" => _missionLunarApproachAltitudeKm,
+                        "transfer-hours" => _missionTransferHours,
+                        "lunar-apoapsis" => _missionLunarApoapsisKm,
+                        "lunar-inclination" => _missionLunarInclinationDeg,
                         _ => editTarget.InclinationDeg,
                     }).ToString("0.###", CultureInfo.InvariantCulture);
+                    if (_missionOrbitEditField == "landing-hex")
+                        _missionOrbitEditInput = _missionLandingHex?.ToString("x", CultureInfo.InvariantCulture) ?? "";
                     _screen = Screen.MissionOrbitElement;
                     _selected = 1;
                     QueueRedraw();
@@ -1609,6 +1637,16 @@ public partial class ShellOverlay : Node2D
                 break;
 
             case "mission:apply-element":
+                if (_missionOrbitEditField == "landing-hex")
+                {
+                    if (TryParseLandingHex(_missionOrbitEditInput, out var hex))
+                    {
+                        _missionLandingHex = hex;
+                        _screen = Screen.MissionFlight;
+                        QueueRedraw();
+                    }
+                    break;
+                }
                 if (double.TryParse(_missionOrbitEditInput, NumberStyles.Float,
                     CultureInfo.InvariantCulture, out var element)
                     && MissionControlProvider?.Invoke() is { } currentView
@@ -1622,6 +1660,30 @@ public partial class ShellOverlay : Node2D
                             _screen = Screen.MissionFlight;
                             QueueRedraw();
                         }
+                        break;
+                    }
+                    if (_missionOrbitEditField == "transfer-hours")
+                    {
+                        if (element == 0 || element is >= 24 and <= 240)
+                        {
+                            _missionTransferHours = element;
+                            _screen = Screen.MissionFlight;
+                            QueueRedraw();
+                        }
+                        break;
+                    }
+                    if (_missionOrbitEditField == "lunar-apoapsis")
+                    {
+                        _missionLunarApoapsisKm = element;
+                        _screen = Screen.MissionOrbit;
+                        QueueRedraw();
+                        break;
+                    }
+                    if (_missionOrbitEditField == "lunar-inclination")
+                    {
+                        _missionLunarInclinationDeg = element;
+                        _screen = Screen.MissionOrbit;
+                        QueueRedraw();
                         break;
                     }
                     var current = CurrentMissionOrbit(currentView);
@@ -1780,7 +1842,7 @@ public partial class ShellOverlay : Node2D
                 break;
 
             case Screen.MissionOrbitElement:
-                _screen = _missionOrbitEditField == "lunar-approach"
+                _screen = _missionOrbitEditField is "lunar-approach" or "landing-hex" or "transfer-hours"
                     ? Screen.MissionFlight : Screen.MissionOrbit;
                 _missionOrbitEditInput = string.Empty;
                 break;
@@ -2364,6 +2426,27 @@ public partial class ShellOverlay : Node2D
                     && double.IsFinite(elementValue) && elementValue >= 0
                     && elementValue <= (_missionOrbitEditField == "inclination" ? 180 : 100_000)
                     && (_missionOrbitEditField != "lunar-approach" || elementValue is >= 10 and <= 60_000);
+                if (_missionOrbitEditField == "landing-hex")
+                {
+                    subtitle = "Copy the fine H3 index shown in a Moon site view";
+                    elementValid = TryParseLandingHex(_missionOrbitEditInput, out _);
+                }
+                if (_missionOrbitEditField == "transfer-hours")
+                {
+                    subtitle = "Time from TLI to planned lunar arrival";
+                    elementValid &= elementValue == 0 || elementValue is >= 24 and <= 240;
+                }
+                if (_missionOrbitEditField == "lunar-apoapsis")
+                {
+                    subtitle = "Lunar apoapsis in kilometres · 0 for circular capture";
+                    elementValid &= elementValue == 0 || elementValue is >= 10 and <= 60_000
+                        && elementValue >= _missionLunarApproachAltitudeKm;
+                }
+                if (_missionOrbitEditField == "lunar-inclination")
+                {
+                    subtitle = "Lunar inclination in degrees · 181 to keep the encounter plane";
+                    elementValid &= elementValue is >= 0 and <= 180 or 181;
+                }
                 if (elementValid && MissionControlProvider?.Invoke() is { } elementView)
                 {
                     var elementTarget = CurrentMissionOrbit(elementView);
@@ -2374,11 +2457,14 @@ public partial class ShellOverlay : Node2D
                         _ => true,
                     };
                 }
-                specs.Add(new RowSpec("New value", _missionOrbitEditField == "inclination" ? "degrees" : "kilometres",
+                specs.Add(new RowSpec("New value", _missionOrbitEditField switch
+                    { "inclination" or "lunar-inclination" => "degrees", "landing-hex" => "H3 hexadecimal", "transfer-hours" => "hours", _ => "kilometres" },
                     _missionOrbitEditInput.Length == 0 ? "_" : _missionOrbitEditInput,
                     false, ShellCommand.None, null));
-                specs.Add(new RowSpec("Apply element", _missionOrbitEditField == "lunar-approach"
-                    ? "Approach altitude must be 10–60,000 km" : "Periapsis must not exceed apoapsis",
+                specs.Add(new RowSpec("Apply element", _missionOrbitEditField switch
+                    { "lunar-approach" => "Approach altitude must be 10–60,000 km",
+                      "landing-hex" => "Enter a valid Moon fine hex",
+                      "transfer-hours" => "24–240 hours, or 0 for automatic", _ => "Periapsis must not exceed apoapsis" },
                     null, elementValid, ShellCommand.None, "mission:apply-element",
                     false, "Enter a valid value; periapsis must not exceed apoapsis"));
                 specs.Add(new RowSpec("Cancel", null, null, true, ShellCommand.None, "back"));
@@ -2519,6 +2605,15 @@ public partial class ShellOverlay : Node2D
             null, false, ShellCommand.None, null));
         rows.Add(new RowSpec("Campaign inventory", $"Finished {preset.Name} units",
             (view?.Inventory.GetValueOrDefault(preset.Id) ?? 0).ToString("N0"), false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Qualification test",
+            $"{AgencyCampaign.EngineFamily(preset.Id)} · {view?.DevelopmentUnits(preset.Id) ?? 0} development units · 25,000 cr",
+            null, factory is { CanQueue: true } && view?.Inventory.GetValueOrDefault(preset.Id) > 0,
+            ShellCommand.QualifyEngine, preset.Id));
+        rows.Add(new RowSpec(view?.Manager is null ? "Delegate production" : "Stop production manager",
+            view?.Manager is null ? "Keep two engines in stock and qualify the first finished engine"
+                : EnginePresetCatalogue.Find(view.Manager.PresetId)?.Name,
+            null, view?.Manager is not null || factory is { CanQueue: true } && matchingTooling,
+            ShellCommand.ToggleProductionManager, $"{factory?.Id:D}|{preset.Id}"));
         rows.Add(new RowSpec("Test rockets", "Assemble an engine, then launch it from an operational pad.",
             $"{view?.Rockets.Count ?? 0}  ›", true, ShellCommand.None, "screen:rockets"));
         rows.Add(new RowSpec(queued > 0 && _confirmQueueCancellation == factory?.Id ? "Confirm cancellation" : "Cancel all orders",
@@ -2688,17 +2783,41 @@ public partial class ShellOverlay : Node2D
             "Edit  ›", true, ShellCommand.None, "mission:apoapsis"));
         rows.Add(new RowSpec("Inclination", $"{target.InclinationDeg:0.###}°",
             "Edit  ›", true, ShellCommand.None, "mission:inclination"));
+        rows.Add(new RowSpec("Constellation spacing", $"{_missionPhaseSeparationDeg}°",
+            "Change  ›", true, ShellCommand.None, "mission:phase"));
+        rows.Add(new RowSpec(view.Constellation is { } plan ? "Close constellation plan" : "Start constellation plan",
+            view.Constellation is { } current
+                ? $"{current.DeployedCount}/{current.SatelliteCount} deployed · {current.SeparationDeg:0}° spacing"
+                : "Use this orbit for satellites from multiple launches",
+            null, target.PeriapsisKm > 0 || view.Constellation is not null,
+            ShellCommand.ToggleConstellationProgram,
+            FormattableString.Invariant($"{target.PeriapsisKm:R}|{target.ApoapsisKm:R}|{target.InclinationDeg:R}|{_missionPhaseSeparationDeg}")));
+        if (view.BodyKey == KnownBodies.Earth)
+        {
+            rows.Add(new RowSpec("Lunar apoapsis", _missionLunarApoapsisKm == 0
+                ? "Circular capture" : $"{_missionLunarApoapsisKm:0.###} km",
+                "Edit  ›", true, ShellCommand.None, "mission:lunar-apoapsis"));
+            rows.Add(new RowSpec("Lunar inclination", _missionLunarInclinationDeg == 181
+                ? "Encounter plane" : $"{_missionLunarInclinationDeg:0.###}°",
+                "Edit  ›", true, ShellCommand.None, "mission:lunar-inclination"));
+        }
         rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
     }
+
+    private static bool TryParseLandingHex(string input, out ulong hex)
+        => ulong.TryParse(input, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out hex)
+            && new H3.H3Index(hex).IsValidCell;
 
     private void BuildMissionFlightRows(List<RowSpec> rows)
     {
         var view = MissionControlProvider?.Invoke();
         var launcher = view is { Launchers.Count: > 0 }
             ? view.Launchers[_missionLauncherIndex % view.Launchers.Count] : null;
+        var landingVehicle = MissionParts.Payload(launcher?.PayloadPartId)?.DescentThrustN > 0;
         rows.Add(new RowSpec("Launch region", view?.LaunchRegion is { } region
-            ? $"Region {region} · {view.LaunchLatitudeDeg:0.##}°, {view.LaunchLongitudeDeg:0.##}°"
-            : "Open a region and build an operational pad", view?.HasPad == true ? "pad ready" : "no pad",
+            ? $"Region {region} · {view.LaunchLatitudeDeg:0.##}°, {view.LaunchLongitudeDeg:0.##}° · network {view.NetworkCoverage:P0}"
+            : "Open a region and build an operational pad", view?.HasPad == true
+                ? $"pad · {view.Complex.MaximumWetMassKg / 1000:N0} t" : "no pad",
             false, ShellCommand.None, null));
         rows.Add(new RowSpec(launcher is null ? "No assembled launcher" : $"Launcher: {launcher.Name}",
             launcher is null ? "Assemble and integrate a payload first" :
@@ -2714,7 +2833,11 @@ public partial class ShellOverlay : Node2D
         rows.Add(new RowSpec("Flight contract", contract?.Name ?? "Independent mission",
             view is { Contracts.Count: > 0 } ? "Change  ›" : null,
             view is { Contracts.Count: > 0 }, ShellCommand.None, "mission:contract"));
-        if (view?.BodyKey == KnownBodies.Earth)
+        if (view?.BodyKey == KnownBodies.Earth && landingVehicle)
+            rows.Add(new RowSpec("Landing hex", _missionLandingHex is { } hex
+                ? $"H3 {hex:x}" : "Enter a fine H3 index from the Moon site view",
+                "Edit  ›", true, ShellCommand.None, "mission:landing-hex"));
+        else if (view?.BodyKey == KnownBodies.Earth)
             rows.Add(new RowSpec("Satellite target area",
                 _missionTargetAreaBodyKey == view.BodyKey && _missionTargetAreaRegion is { } area
                     ? $"Region {area} · select another on the globe to change"
@@ -2733,11 +2856,18 @@ public partial class ShellOverlay : Node2D
             budget?.Feasible == true ? "GO" : "NO GO", false, ShellCommand.None, null));
         rows.Add(new RowSpec("Prediction override", "Allows a risky flight; cannot replace hardware or pad",
             _missionOverride ? "ON  ›" : "OFF  ›", true, ShellCommand.None, "mission:override"));
-        rows.Add(new RowSpec("Authorize orbital launch", "Autopilot computes the trajectory and advances game time",
+        var joinConstellation = view?.Constellation is { } constellation && constellation.Target == target
+            && constellation.DeployedCount < constellation.SatelliteCount
+            && MissionParts.Payload(launcher?.PayloadPartId)?.Kind == PayloadKind.Satellite;
+        rows.Add(new RowSpec(joinConstellation ? "Authorize constellation launch" : "Authorize orbital launch",
+            joinConstellation && view?.Constellation is { } plan
+                ? $"{plan.DeployedCount}/{plan.SatelliteCount} slots filled"
+                : "Autopilot computes the trajectory and advances game time",
             null, launcher is { Launched: false, PayloadPartId: not null }
                   && view?.HasPad == true && (budget?.Feasible == true || _missionOverride),
             ShellCommand.LaunchOrbitalMission,
-            $"{launcher?.Id:D}|{target?.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionOverride}|{(_missionTargetAreaBodyKey == view?.BodyKey ? _missionTargetAreaRegion?.ToString() : null) ?? "none"}|{contract?.Id ?? "none"}"));
+            $"{launcher?.Id:D}|{target?.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target?.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionOverride}|{(_missionTargetAreaBodyKey == view?.BodyKey ? _missionTargetAreaRegion?.ToString() : null) ?? "none"}|{contract?.Id ?? "none"}"
+            + (joinConstellation ? "|constellation" : "")));
         if (view?.BodyKey == KnownBodies.Earth)
         {
             rows.Add(new RowSpec("Lunar approach target",
@@ -2745,22 +2875,30 @@ public partial class ShellOverlay : Node2D
                 "Edit  ›", true, ShellCommand.None, "mission:lunar-approach"));
             var matchesWindow = target == view.WindowParking
                 && view.LaunchRegion == view.WindowLaunchRegion
+                && view.Window?.RequestedFlightHours == (_missionTransferHours == 0 ? (double?)null : _missionTransferHours)
                 && view.MoonApproach?.TargetApproachAltitudeKm == _missionLunarApproachAltitudeKm;
             var currentWindow = matchesWindow ? view.Window : null;
             var currentApproach = matchesWindow ? view.MoonApproach : null;
             rows.Add(new RowSpec("Find lunar transfer window", "Search the next 30 days using JPL DE440",
                 null, target?.PeriapsisKm >= 100, ShellCommand.FindMoonWindow,
                 target is null ? null :
-                    $"{target.PeriapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target.ApoapsisKm.ToString("R", CultureInfo.InvariantCulture)}|{target.InclinationDeg.ToString("R", CultureInfo.InvariantCulture)}|{_missionLunarApproachAltitudeKm.ToString("R", CultureInfo.InvariantCulture)}"));
-            rows.Add(new RowSpec("Moon approach", currentWindow is null ? "No window for this parking orbit" :
+                    FormattableString.Invariant($"{target.PeriapsisKm:R}|{target.ApoapsisKm:R}|{target.InclinationDeg:R}|{_missionLunarApproachAltitudeKm:R}|{_missionTransferHours:R}")));
+            rows.Add(new RowSpec("Moon approach / transfer time", currentWindow is null
+                ? (_missionTransferHours == 0 ? "Automatic · find a window" : $"{_missionTransferHours:0.#} h · find a window") :
                 $"Launch {currentWindow.LaunchUtc:dd MMM HH:mm} UTC · burn {currentWindow.BurnUtc:dd MMM HH:mm} · arrival {currentWindow.ArrivalUtc:dd MMM HH:mm}",
                 currentApproach is null ? null :
                     $"error {currentApproach.ApproachMissKm:0} km · risk {currentWindow!.RiskScore:0.#}",
-                false, ShellCommand.None, null));
+                true, ShellCommand.None, "mission:transfer-hours"));
             if (currentApproach is { } approach)
             {
+                var aim = !landingVehicle && (_missionLunarApoapsisKm != 0 || _missionLunarInclinationDeg != 181)
+                    ? new LunarOrbitAim(_missionLunarApoapsisKm == 0 ? null : _missionLunarApoapsisKm,
+                        _missionLunarInclinationDeg == 181 ? null : _missionLunarInclinationDeg) : null;
+                var captureNeeded = AgencyCampaign.CaptureImpulse(approach, aim);
                 rows.Add(new RowSpec("Transfer estimate",
-                    $"TLI {approach.InjectionDeltaVMps:0} m/s · circularize {approach.CaptureDeltaVMps:0} m/s at {approach.CaptureOrbitAltitudeKm:0} km (target {approach.TargetApproachAltitudeKm:0} km)",
+                    $"TLI {approach.InjectionDeltaVMps:0} m/s · capture "
+                    + (double.IsFinite(captureNeeded) ? $"{captureNeeded:0} m/s at {approach.CaptureOrbitAltitudeKm:0} km"
+                        : "orbit cannot be reached at this approach"),
                     approach.CloseApproach ? "encounter" : "miss", false,
                     ShellCommand.None, null));
                 if (budget is { } lunarBudget)
@@ -2769,7 +2907,7 @@ public partial class ShellOverlay : Node2D
                         + lunarBudget.PlaneChangeMps + approach.InjectionDeltaVMps;
                     var captureCapacity = MissionParts.Payload(launcher?.PayloadPartId)?.LunarCaptureDeltaVCapacityMps ?? 0;
                     var transferMargin = lunarBudget.VehicleIdealMps - flybyNeed;
-                    var captureMargin = captureCapacity - approach.CaptureDeltaVMps;
+                    var captureMargin = captureCapacity - captureNeeded;
                     rows.Add(new RowSpec("Lunar vehicle budget",
                         $"Estimated launcher margin {transferMargin:+0;-0;0} m/s · payload capture margin {captureMargin:+0;-0;0} m/s",
                         null, false, ShellCommand.None, null));
@@ -2792,15 +2930,21 @@ public partial class ShellOverlay : Node2D
                     "Launch, transfer and record the closest lunar passage",
                     null, ready, ShellCommand.LaunchLunarMission,
                     $"{launcher?.Id:D}|Flyby|{_missionOverride}", false, lunarBlocker));
-                rows.Add(new RowSpec("Authorize lunar orbit",
+                if (landingVehicle)
+                    rows.Add(new RowSpec("Authorize lunar landing", "Transfer, enter lunar orbit and attempt descent",
+                        null, ready && _missionLandingHex is not null,
+                        ShellCommand.LaunchLunarMission, $"{launcher?.Id:D}|Landing|{_missionOverride}|{_missionLandingHex}",
+                        false, !ready ? lunarBlocker : "Enter a Moon landing hex"));
+                else rows.Add(new RowSpec("Authorize lunar orbit",
                     "Launch, transfer and fire the orbiter's capture motor",
                     null, ready && MissionParts.Payload(launcher?.PayloadPartId)
                         is { } orbitalPayload
                         && orbitalPayload.CaptureMotor is not null
-                        && (_missionOverride || orbitalPayload.LunarCaptureDeltaVCapacityMps >= approach.CaptureDeltaVMps),
+                        && (_missionOverride || orbitalPayload.LunarCaptureDeltaVCapacityMps >= captureNeeded),
                     ShellCommand.LaunchLunarMission,
-                    $"{launcher?.Id:D}|Orbit|{_missionOverride}", false,
-                    !ready ? lunarBlocker : "Integrate a lunar orbiter with enough capture propulsion"));
+                    FormattableString.Invariant($"{launcher?.Id:D}|Orbit|{_missionOverride}|{_missionLunarApoapsisKm:R}|{_missionLunarInclinationDeg:R}"), false,
+                    !ready ? lunarBlocker : !double.IsFinite(captureNeeded) ? "Change the lunar orbit or the approach"
+                        : "Integrate a lunar orbiter with enough capture propulsion"));
             }
             if (view.LastLunarFlight is { } lunarFlight)
                 rows.Add(new RowSpec("Last lunar mission",
@@ -2845,6 +2989,11 @@ public partial class ShellOverlay : Node2D
                 ? $"Orbit achieved · {result.FinalPeriapsisKm:0} × {result.FinalApoapsisKm:0} km"
                 : $"Target missed · maximum altitude {result.MaximumAltitudeKm:0} km",
             result.OrbitAchieved ? "success" : "miss", false, ShellCommand.None, null));
+        if (flight.Recovery is { } recovery)
+            rows.Add(new RowSpec("Earth recovery", recovery.Outcome == RecoveryOutcome.Recovered
+                ? $"Capsule recovered · entry at {recovery.LatitudeDeg:0.##}°, {recovery.LongitudeDeg:0.##}°"
+                : recovery.Outcome == RecoveryOutcome.NoDeorbitFuel ? "Deorbit fuel insufficient" : "Entry limits exceeded",
+                null, false, ShellCommand.None, null));
         rows.Add(new RowSpec("Skip to outcome", "Jump to the end of recorded telemetry",
             null, _missionReplaySeconds < result.DurationSeconds,
             ShellCommand.None, "mission:skip-replay"));
@@ -2865,8 +3014,19 @@ public partial class ShellOverlay : Node2D
             var sample = path.LastOrDefault(item => item.HoursAfterBurn <= elapsed) ?? path[0];
             detail = $"TLI +{elapsed:0.#} h · Moon distance {sample.MoonDistanceKm:N0} km";
         }
+        if (!ended && _missionReplaySeconds >= 16 && flight.Descent is { Samples.Count: > 0 } descent)
+        {
+            phase = "Powered descent";
+            var elapsed = descent.DurationSeconds * (_missionReplaySeconds - 16) / 6;
+            var sample = descent.Samples.LastOrDefault(item => item.Seconds <= elapsed) ?? descent.Samples[0];
+            detail = $"Height {sample.HeightM:N0} m · speed {sample.SpeedMps:N0} m/s · fuel {sample.PropellantKg:0.0} kg";
+        }
         if (ended)
-            detail = flight.Insertion is { } orbit
+            detail = flight.Outcome == LunarFlightOutcome.Landed && flight.LandingTarget is { } site
+                ? $"Landed · H3 {site.Hex:x}"
+                : flight.Outcome == LunarFlightOutcome.DescentAborted && flight.Descent is { } aborted
+                ? $"Descent aborted · {aborted.Outcome}"
+                : flight.Insertion is { } orbit
                 ? $"Orbit · {orbit.PeriapsisKm:0} × {orbit.ApoapsisKm:0} km · LOI fuel {orbit.ConsumedPropellantKg:0.0} kg"
                 : flight.Outcome.ToString();
         rows.Add(new RowSpec(phase, detail, ended ? "complete" : "playing", false, ShellCommand.None, null));

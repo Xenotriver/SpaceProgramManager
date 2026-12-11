@@ -15,19 +15,36 @@ where it agrees with the current res-6 fine hex / res-3 region bake.
    flight coverage and the Godot click-to-reload smoke.
 3. Implemented impulsive lunar orbit insertion with onboard fuel and saved
    achieved orbital elements. Flight Control reports the result.
-4. Add selected-hex lunar descent, fuel use, outcome and surface payload.
-5. Finish Flight Control targets, margins, risk and blocking reasons.
+4. Implemented selected-hex descent, orbital lowering, fuel and thrust checks,
+   recorded telemetry, and lunar surface delivery. A rover payload joins the
+   fleet when its destination body is loaded.
+5. Flight Control accepts lunar approach, apoapsis, inclination, transfer time
+   and landing hex edits. It shows estimated margins, risk and blockers.
 6. Lunar ascent and transfer telemetry replay after saving, ending with the
    insertion or flyby outcome. The wait to a launch window advances normal
    simulation steps and stops for pending decisions or installation failures.
-   Add descent playback with landing.
-7. Finish modular pads, engine-family development, quality control and
-   delegated production, while retaining player launch approval.
-8. Complete three-body orbital goals, Earth recovery, constellation campaigns,
-   programs, contracts and operational satellite communications.
-9. Run end-to-end save, migration, bake-fingerprint, Python, C#, Godot and frame
-   gates before marking M6 complete. Earth rebake, batteries and refined
-   sunlight remain in M6.5.
+   The landed flight also replays recorded descent.
+7. Regional pad modules determine heavy-launch eligibility. Factory
+   qualification and flights award shared engine-family development units.
+   The production manager queues work and qualification on the loaded body.
+8. Local orbit is covered on all three bodies. Earth capsules have a deorbit
+   and entry model. Multi-launch constellations use a common nominal orbit.
+   Flight programs award contracts for measured milestones. Satellite and
+   ground network availability feed site suitability and Flight Control.
+9. The local delivery gate passed the solution build, 335 C# tests, 22 Python
+   tests, and Godot on Earth, Moon and Mars. The C# suite covers record reload,
+   v7 migration and bake fingerprint rejection. The Godot row-click fixture
+   records a failed transfer and verifies that skipping playback leaves the
+   save unchanged. The successful landing is covered by the C# mission fixture.
+   Earth rebake, batteries and refined sunlight remain in M6.5.
+
+The descent uses a mean lunar sphere and the target tile elevation. It does
+not model intervening terrain, irregular gravity or detailed lunar orientation.
+Earth recovery uses a conic deorbit, an entry envelope and a simplified
+parachute recovery phase. The reported coordinates mark entry. The ground
+network uses operational installations in loaded regions, and the constellation
+model brings arrivals inside its documented tolerance onto a common nominal
+orbit. Those gameplay approximations are described in the architecture guide.
 
 ## Player loop
 

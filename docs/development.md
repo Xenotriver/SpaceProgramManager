@@ -172,6 +172,14 @@ from the game events that can interrupt a future launch wait. It accepts a
 recorded flight failure as an outcome and fails
 if the click does not dispatch, the save differs, or replay writes to the save.
 
+For a manual landing attempt, open a Moon site, note its displayed hexadecimal
+H3 index, and return to an Earth pad on the same slot. Grant the lunar landing
+test launcher from `I`, enter the landing hex in Flight Control and choose a
+low approach altitude. Use the resulting window and preflight to check
+whether the payload can insert and descend. On a successful landing the flight
+report identifies the hex and the rover appears in the Moon fleet after a body
+switch.
+
 ```powershell
 & $godot --headless --path Game -- --body=earth "--save=$testSlot" --fresh --view=site --region=591169675262427135 --hex=0 --place=0,0,landing_pad --place=2,0,solar_array_small --advance=673 --grant-test-launcher=lunar-orbiter --smoke-lunar-click --frame-budget=20 --frames=30
 ```
@@ -182,7 +190,7 @@ synthetic Earth fixture. The assertion checks v8 root metadata and the v6
 Earth body shard.
 | `--maintenance` | Open the failures and repairs screen after startup. |
 | `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay). Its Ready test launchers page grants complete orbital or lunar vehicles with payloads and opens Flight Control; an operational pad remains required. |
-| `--grant-test-launcher=quick-orbit|lunar-flyby|lunar-orbiter` | Dev hook: grant the selected complete sandbox vehicle on the active body, save it and open Flight Control. Lunar presets require Earth. |
+| `--grant-test-launcher=<preset>` | Grant a complete sandbox vehicle and open Flight Control. Presets: `quick-orbit`, `lunar-flyby`, `lunar-orbiter`, `lunar-landing`, `earth-recovery`. Only `quick-orbit` is available outside Earth. |
 
 Power is regional, not campaign-wide. A damaged solar array supplies no power
 until repaired, including after a save/reload; a factory with a queued order
