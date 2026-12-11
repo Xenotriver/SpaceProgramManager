@@ -27,9 +27,9 @@ public sealed record TranslunarResult(bool CloseApproach, double InjectionDeltaV
 public static class TranslunarTrajectory
 {
     private const double EarthMu = 398600.4418; // km^3 / s^2
-    private const double MoonMu = 4902.8001;
+    private const double MoonMu = LunarInsertion.Mu;
     private const double EarthRadiusKm = 6371;
-    private const double MoonRadiusKm = 1737.4;
+    private const double MoonRadiusKm = LunarInsertion.RadiusKm;
     private const double MoonSphereOfInfluenceKm = 66_100;
     private const double StepSeconds = 60;
 
@@ -139,17 +139,9 @@ public static class TranslunarTrajectory
         Integrate(position, velocity, moon, moonMid, step, 1, samples);
         var closest = samples.MinBy(sample => sample.MoonDistanceKm)!;
         var miss = Math.Abs(closest.MoonDistanceKm - (MoonRadiusKm + approachAltitudeKm));
-        var approachRadius = closest.MoonDistanceKm;
-        var moonRadial = closest.MoonRelativePositionKm.Normalized;
-        var transverse = closest.MoonRelativeVelocityKmPerSecond
-            - moonRadial * Vector3d.Dot(closest.MoonRelativeVelocityKmPerSecond, moonRadial);
-        var circularSpeed = Math.Sqrt(MoonMu / approachRadius);
-        var circularDirection = transverse.Length > 1e-9 ? transverse.Normalized
-            : Vector3d.Cross(moonRadial, Math.Abs(moonRadial.Z) < 0.9
-                ? new Vector3d(0, 0, 1) : new Vector3d(1, 0, 0)).Normalized;
-        var captureImpulse = (closest.MoonRelativeVelocityKmPerSecond
-            - circularDirection * circularSpeed).Length * 1000;
-        var orbitalNormal = Vector3d.Cross(moonRadial, circularDirection).Normalized;
+        var circularVelocity = LunarInsertion.CircularVelocity(closest);
+        var captureImpulse = (closest.MoonRelativeVelocityKmPerSecond - circularVelocity).Length * 1000;
+        var orbitalNormal = Vector3d.Cross(closest.MoonRelativePositionKm, circularVelocity).Normalized;
         var ascendingNode = Vector3d.Cross(new Vector3d(0, 0, 1), orbitalNormal);
         return new TranslunarResult(closest.MoonDistanceKm < MoonSphereOfInfluenceKm
                                     && samples.All(sample => sample.EarthDistanceKm > EarthRadiusKm

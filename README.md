@@ -37,7 +37,7 @@ Snapshot: **2026-12-09**. Moon, Mars and Earth are playable in one v8 agency cam
 | Hardware designer | **Done (M6 C0–C3)** — deterministic liquid/SRM test stand with an Earth-standard atmosphere, clipped live cutaway, exact `#` entry, seeded TEST runs and a transient curve editor |
 | Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
 | Rocket tests | **Orbital M6 slice** — staged launchers, uncrewed payloads, guided ascent, persisted flight and replay from Mission Control |
-| Mission planning | **Partial M6** — orbital preflight and launch, optional Earth orbit contract, multi-satellite phasing and Earth target area, DE440 lunar windows and numerical close-approach prototype; lunar capture/landing remain open |
+| Mission planning | **Partial M6** — orbital preflight and launch, Earth orbit contract, satellite phasing and target area, DE440 lunar transfers, propellant-based lunar insertion and recorded ascent and transfer replay. Lunar descent remains open. |
 | CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 53 headless Godot checks (including orbital maps and lunar preview), 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is

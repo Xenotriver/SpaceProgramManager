@@ -10,7 +10,10 @@ public sealed record TankPart(string Id, string Name, double DryMassKg,
 
 public sealed record PayloadPart(string Id, string Name, PayloadKind Kind,
     double MassKg, int MetalsCost, int ElectronicsCost, int CreditsCost,
-    double LunarCaptureDeltaVCapacityMps = 0);
+    LunarCaptureMotor? CaptureMotor = null)
+{
+    public double LunarCaptureDeltaVCapacityMps => CaptureMotor?.CapacityMps(MassKg) ?? 0;
+}
 
 public static class MissionParts
 {
@@ -28,7 +31,7 @@ public static class MissionParts
         new("lunar_lander", "Lunar lander", PayloadKind.Lander, 1_500, 40, 25, 1_000_000),
         new("lunar_rover", "Lunar rover", PayloadKind.Rover, 400, 16, 20, 400_000),
         new("lunar_orbiter", "Lunar orbiter", PayloadKind.Satellite, 385.6,
-            18, 30, 850_000, LunarCaptureDeltaVCapacityMps: 1_200),
+            18, 30, 850_000, new LunarCaptureMotor(152, 240)),
     ];
 
     public static TankPart? Tank(string? id)

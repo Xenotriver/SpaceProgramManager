@@ -7,17 +7,19 @@ where it agrees with the current res-6 fine hex / res-3 region bake.
 
 ## M6 closure order (2026-12-08)
 
-1. Verify the existing `LaunchLunarMission` UI route with an automated click,
-   outcome and reload regression.
+1. Implemented the Godot lunar authorization click and reload smoke on a
+   writable Earth test slot. It also checks that skipping replay leaves the
+   campaign file intact.
 2. Connect ascent to transfer: terminal inertial state, coast-to-burn
-   integration and a saved staged TLI fuel debit are implemented. Validate
-   outcomes through the pending UI click-to-reload regression.
-3. Execute powered lunar orbit insertion and report achieved orbital elements
-   and failure reason.
+   integration and a saved staged TLI fuel debit are implemented, with C#
+   flight coverage and the Godot click-to-reload smoke.
+3. Implemented impulsive lunar orbit insertion with onboard fuel and saved
+   achieved orbital elements. Flight Control reports the result.
 4. Add selected-hex lunar descent, fuel use, outcome and surface payload.
 5. Finish Flight Control targets, margins, risk and blocking reasons.
-6. Advance production and events while waiting, stop for decisions, and replay
-   all lunar phases without changing the saved outcome.
+6. Lunar ascent and transfer telemetry replay after saving, ending with the
+   insertion or flyby outcome. Add descent playback and stop the advance to
+   the launch window for decisions and failures.
 7. Finish modular pads, engine-family development, quality control and
    delegated production, while retaining player launch approval.
 8. Complete three-body orbital goals, Earth recovery, constellation campaigns,

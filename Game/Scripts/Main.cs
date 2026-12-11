@@ -402,6 +402,45 @@ public partial class Main : Node2D
                 + $"launchers={_agency?.Body(_world.BodyKey).Launchers.Count ?? 0}");
         }
 
+        if (!skipCli && HasArgument("--smoke-lunar-click"))
+        {
+            if (string.IsNullOrWhiteSpace(ArgumentValue("--save")) || _world.BodyKey != KnownBodies.Earth)
+            {
+                GD.PushError("lunar click smoke: supply a disposable Earth slot with --save.");
+                GetTree().Quit(1);
+                return;
+            }
+            var before = _agency?.LunarFlights.Count ?? 0;
+            HandleMissionCommand(ShellCommand.FindMoonWindow, null);
+            if (_agencyStore is null || _agency is null
+                || !_shell.ClickLunarAuthorizationForSmoke(LunarMissionGoal.Orbit)
+                || _agency.LunarFlights.Count != before + 1)
+            {
+                var view = CurrentMissionControlView();
+                GD.PushError($"lunar click smoke: launch did not record an outcome (pad={view.HasPad}, window={_moonWindow is not null}).");
+                GetTree().Quit(1);
+                return;
+            }
+            var flight = _agency.LunarFlights[^1];
+            var beforeReplay = File.ReadAllText(_agencyStore.MetaPath);
+            _shell.SkipLunarReplayForSmoke();
+            var saved = _agencyStore.Load(_fingerprints).LunarFlights.LastOrDefault();
+            if (saved?.Id != flight.Id || saved.Outcome != flight.Outcome
+                || saved.Insertion != flight.Insertion || saved.InjectionBurn != flight.InjectionBurn)
+            {
+                GD.PushError("lunar click smoke: last saved flight differs from the recorded flight.");
+                GetTree().Quit(1);
+                return;
+            }
+            if (File.ReadAllText(_agencyStore.MetaPath) != beforeReplay)
+            {
+                GD.PushError("lunar click smoke: skipping replay changed the saved campaign.");
+                GetTree().Quit(1);
+                return;
+            }
+            GD.Print($"lunar click smoke: {flight.Outcome} saved and reloaded");
+        }
+
         if (HasArgument("--hardware"))
         {
             _shell.OpenHardware(ArgumentValue("--hardware-preset"));
@@ -595,20 +634,8 @@ public partial class Main : Node2D
 
     private void OnAgencyMetaSaving(CampaignMeta meta)
     {
-        if (_agency is null) return;
-        var knownFactory = _campaign.LoadedRegions
-            .SelectMany(region => _campaign.Buildings(region))
-            .Where(building => building.DefId == EngineFactoryState.BuildingId)
-            .ToArray();
-        if (knownFactory.Length > 0)
-            _agency.Body(_world.BodyKey).PartFactoryOperational = knownFactory.Any(
-                building => building.Status == BuildingStatus.Operational && !building.Paused);
-        var elapsed = meta.GameTimeHours - _agency.GameTimeHours;
-        if (elapsed > 0)
-            _agency.AdvanceProduction(elapsed,
-                key => _agency.Body(key).PartFactoryOperational);
-        _agency.CaptureFromBodyMeta(_world.BodyKey, meta);
-        if (_agencyStore is null) return;
+        SyncAgencyFromActiveBody(meta);
+        if (_agency is null || _agencyStore is null) return;
         _agencyStore.Save(_agency);
         new CampaignStore(_agencyStore.SlotDirectory).SaveSummary(new SlotSummary
         {
@@ -622,6 +649,23 @@ public partial class Main : Node2D
             Credits = _agency.Credits,
             View = _campaignService.ViewState,
         });
+    }
+
+    private void SyncAgencyFromActiveBody(CampaignMeta meta)
+    {
+        if (_agency is null) return;
+        var knownFactory = _campaign.LoadedRegions
+            .SelectMany(region => _campaign.Buildings(region))
+            .Where(building => building.DefId == EngineFactoryState.BuildingId)
+            .ToArray();
+        if (knownFactory.Length > 0)
+            _agency.Body(_world.BodyKey).PartFactoryOperational = knownFactory.Any(
+                building => building.Status == BuildingStatus.Operational && !building.Paused);
+        var elapsed = meta.GameTimeHours - _agency.GameTimeHours;
+        if (elapsed > 0)
+            _agency.AdvanceProduction(elapsed,
+                key => _agency.Body(key).PartFactoryOperational);
+        _agency.CaptureFromBodyMeta(_world.BodyKey, meta);
     }
 
     private void ShowMainMenu()
@@ -760,7 +804,9 @@ public partial class Main : Node2D
                     .Select(contract => new ShellOverlay.MissionContractOption(contract.Id,
                         ContractCatalogue.EarthOrbitalPathfinder.DisplayName)).ToArray()
                     ?? Array.Empty<ShellOverlay.MissionContractOption>()
-                : Array.Empty<ShellOverlay.MissionContractOption>());
+                : Array.Empty<ShellOverlay.MissionContractOption>(),
+            _agency is null ? DateTimeOffset.UnixEpoch
+                : ScenarioCalendar.AtGameHour(_agency.EpochUtc, _campaign.Meta.GameTimeHours));
     }
 
     private void ApplyRocketAutomation()
@@ -1368,6 +1414,8 @@ public partial class Main : Node2D
     private void HandleMissionCommand(ShellCommand command, string? payload)
     {
         if (_agency is null) return;
+        if (command is ShellCommand.LaunchLunarMission or ShellCommand.FindMoonWindow)
+            SyncAgencyFromActiveBody(_campaign.Meta);
         var view = CurrentMissionControlView();
         switch (command)
         {
@@ -1509,6 +1557,7 @@ public partial class Main : Node2D
                     _moonLaunchRegion = null;
                     _campaignService.SaveSimulation();
                     QueueRedraw();
+                    _shell.OpenLunarReplay(lunarFlight);
                 }
                 _shell.PushToast(reason, error: !launched
                     || lunarFlight?.Outcome is not (LunarFlightOutcome.Flyby or LunarFlightOutcome.Orbit));

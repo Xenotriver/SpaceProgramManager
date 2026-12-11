@@ -66,6 +66,13 @@ absent. The store rejects non-finite, negative or inconsistent burn data before
 replacing a save. This additive change does not alter the v8 root version or
 the bake fingerprint gate.
 
+New lunar orbit records include optional `insertion` telemetry with the
+achieved periapsis, apoapsis, inclination, node and phase, plus the payload's
+consumed and remaining propellant. `transferTelemetry` stores ordered samples
+after TLI through insertion or the end of the transfer. The two fields default
+to absent when loading earlier v8 files. The appended `NoCaptureFuel` outcome
+records a lunar passage with insufficient payload fuel for insertion.
+
 ## Legacy v6 body shard format
 
 ## Layout

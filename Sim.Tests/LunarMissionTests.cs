@@ -9,6 +9,24 @@ namespace Sim.Tests;
 public class LunarMissionTests
 {
     [Fact]
+    public void LunarInsertionUsesTheArrivingVelocityAndRespectsPayloadFuel()
+    {
+        var arrival = new TranslunarSample(72, 380_000, 1837.4, 2400,
+            new Vector3d(1837.4, 0, 0), new Vector3d(0, 1.44, 1.92));
+        var payload = MissionParts.Payload("lunar_orbiter")!;
+        var orbit = Assert.IsType<LunarInsertionResult>(LunarInsertion.Execute(arrival, payload));
+        Assert.Equal(100, orbit.PeriapsisKm, 6);
+        Assert.Equal(100, orbit.ApoapsisKm, 6);
+        Assert.Equal(53.130102, orbit.InclinationDeg, 5);
+        Assert.Equal(payload.CaptureMotor!.PropellantKg,
+            orbit.ConsumedPropellantKg + orbit.RemainingPropellantKg, 6);
+        Assert.Null(LunarInsertion.Execute(arrival with
+        {
+            MoonRelativeVelocityKmPerSecond = new Vector3d(0, 3.5, 0),
+        }, payload));
+    }
+
+    [Fact]
     public void ParallelBoostersContributeToLiftOffAndConsumeCorePropellant()
     {
         var parallel = new VehicleManifest(100,
@@ -96,6 +114,11 @@ public class LunarMissionTests
         {
             Assert.NotNull(flight.CapturedOrbit);
             Assert.True(flight.CaptureByPayload);
+            Assert.NotNull(flight.Insertion);
+            Assert.True(flight.Insertion.ConsumedPropellantKg > 0);
+            Assert.True(flight.Insertion.RemainingPropellantKg > 0);
+            Assert.Equal(flight.ActualApproachAltitudeKm!.Value, flight.Insertion.PeriapsisKm, 5);
+            Assert.Equal(flight.Insertion.PeriapsisKm, flight.Insertion.ApoapsisKm, 5);
             Assert.Equal("moon", Assert.Single(agency.Satellites).Slot.BodyKey);
             var directory = Path.Combine(Path.GetTempPath(),
                 "spm-lunar-orbit-" + Guid.NewGuid().ToString("N"));
@@ -110,16 +133,22 @@ public class LunarMissionTests
                 Assert.Equal(flight.Ascent.FinalPositionM, savedFlight.Ascent.FinalPositionM);
                 Assert.Equal(flight.Ascent.FinalVelocityMps, savedFlight.Ascent.FinalVelocityMps);
                 Assert.Equal(flight.InjectionBurn, savedFlight.InjectionBurn);
+                Assert.Equal(flight.Insertion, savedFlight.Insertion);
                 var original = File.ReadAllText(store.MetaPath);
                 var corrupted = JsonNode.Parse(original)!;
                 corrupted["state"]!["lunarFlights"]![0]!["injectionBurn"]!["consumedPropellantKg"] = -1;
                 File.WriteAllText(store.MetaPath, corrupted.ToJsonString());
                 Assert.Throws<InvalidDataException>(() => store.Load(agency.Fingerprints));
                 var legacy = JsonNode.Parse(original)!;
-                legacy["state"]!["lunarFlights"]![0]!.AsObject().Remove("injectionBurn");
+                var legacyRecord = legacy["state"]!["lunarFlights"]![0]!.AsObject();
+                legacyRecord.Remove("injectionBurn");
+                legacyRecord.Remove("insertion");
+                legacyRecord.Remove("transferTelemetry");
                 File.WriteAllText(store.MetaPath, legacy.ToJsonString());
                 var oldFlight = Assert.Single(store.Load(agency.Fingerprints).LunarFlights);
                 Assert.Null(oldFlight.InjectionBurn);
+                Assert.Null(oldFlight.Insertion);
+                Assert.Null(oldFlight.TransferTelemetry);
             }
             finally
             {

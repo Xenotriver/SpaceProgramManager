@@ -191,6 +191,33 @@ public sealed class AgencyCampaignStore
                         || orbit.InclinationDeg is < 0 or > 180
                         || !double.IsFinite(orbit.AscendingNodeDeg)))
                 throw new InvalidDataException("Invalid lunar flight record.");
+            if (flight.Insertion is { } insertion
+                && (flight.Goal != LunarMissionGoal.Orbit || !flight.CaptureByPayload
+                    || !double.IsFinite(insertion.PeriapsisKm) || insertion.PeriapsisKm <= 0
+                    || !double.IsFinite(insertion.ApoapsisKm) || insertion.ApoapsisKm < insertion.PeriapsisKm
+                    || !double.IsFinite(insertion.InclinationDeg) || insertion.InclinationDeg is < 0 or > 180
+                    || !double.IsFinite(insertion.AscendingNodeDeg) || !double.IsFinite(insertion.PhaseDeg)
+                    || !double.IsFinite(insertion.ConsumedPropellantKg) || insertion.ConsumedPropellantKg < 0
+                    || !double.IsFinite(insertion.RemainingPropellantKg) || insertion.RemainingPropellantKg < 0))
+                throw new InvalidDataException("Invalid lunar insertion record.");
+            if (flight.TransferTelemetry is { } path)
+            {
+                if (flight.InjectionBurn is null || path.Count == 0)
+                    throw new InvalidDataException("Missing lunar transfer telemetry.");
+                var previous = 0.0;
+                foreach (var sample in path)
+                {
+                    if (sample is null || !double.IsFinite(sample.HoursAfterBurn)
+                        || sample.HoursAfterBurn <= previous
+                        || !double.IsFinite(sample.EarthDistanceKm) || sample.EarthDistanceKm <= 0
+                        || !double.IsFinite(sample.MoonDistanceKm) || sample.MoonDistanceKm <= 0
+                        || !double.IsFinite(sample.MoonRelativeSpeedMps) || sample.MoonRelativeSpeedMps < 0
+                        || !ValidVector(sample.MoonRelativePositionKm)
+                        || !ValidVector(sample.MoonRelativeVelocityKmPerSecond))
+                        throw new InvalidDataException("Invalid lunar transfer sample.");
+                    previous = sample.HoursAfterBurn;
+                }
+            }
             if (flight.InjectionBurn is { } burn
                 && (!burn.Completed || burn.RequestedDeltaVMps != flight.InjectionDeltaVMps
                     || burn.ConsumedPropellantKg <= 0 || !double.IsFinite(burn.ConsumedPropellantKg)

@@ -145,6 +145,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--missions` | Open the contracts and events screen after startup. |
 | `--flight-control[=manufacturing\|assembly\|flight]` | Open Mission Control or one of its production, assembly or flight pages. |
 | `--moon-window` | On Earth, compute a DE440 lunar window and numerical close-approach preview; does not launch. |
+| `--smoke-lunar-click` | Authorize a lunar orbital attempt through the Flight Control row, skip playback, and verify the outcome against the saved record. Use a disposable writable Earth slot with a powered pad and an orbiter. |
 | `--orbit-map` | Open the active body's orbital map with baked surface colours, satellite tracks and coverage. `O` opens it in gameplay. |
 
 For the current M6 integration gate, run `dotnet build SpaceProgramManager.slnx`,
@@ -163,6 +164,15 @@ not represented by p95. In a sandbox, Godot may warn that it cannot write
 exercise persistence.
 The Mission Control button performs the same search on a worker task and updates
 the screen on the main thread; `--moon-window` stays synchronous for automation.
+
+On the real Earth bake, a disposable fixture for the authorization smoke can
+be created in one run. Use the Windows console Godot executable for headless
+output. The smoke accepts a recorded flight failure as an outcome and fails
+if the click does not dispatch, the save differs, or replay writes to the save.
+
+```powershell
+& $godot --headless --path Game -- --body=earth "--save=$testSlot" --fresh --view=site --region=591169675262427135 --hex=0 --place=0,0,landing_pad --place=2,0,solar_array_small --advance=673 --grant-test-launcher=lunar-orbiter --smoke-lunar-click --frame-budget=20 --frames=30
+```
 The persistent factory/reload/rocket CI smoke now starts on Earth region
 `590500691156402175`, fine hex ordinal `61`, because the v7 founding campaign
 starts with physical materials on Earth only. This hex is buildable in the

@@ -512,6 +512,16 @@ prediction override cannot supply it. Earlier v8 flight records remain readable
 without an invented burn. Powered lunar capture, descent and click-to-save UI
 coverage remain open.
 
+**2026-12-11 lunar insertion:** An orbiter spends onboard propellant to
+circularize at the lunar approach. The flight records the resulting orbital
+elements and distinguishes insufficient capture fuel from a planned flyby,
+miss or impact. Lunar telemetry playback shows ascent, transfer and the
+recorded outcome. Flight Control shows the estimated launcher and capture
+margins, window risk score and reasons when authorization is unavailable.
+The Godot authorization smoke checks the actual row click, the reloaded
+outcome and the unchanged save after skipping replay. Descent, interruption while waiting for a window, and the
+later M6 production and progression work remain open.
+
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
 catalogued tanks and uncrewed payloads; local FIFO part production; staged

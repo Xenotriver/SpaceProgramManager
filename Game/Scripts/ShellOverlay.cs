@@ -173,6 +173,7 @@ public partial class ShellOverlay : Node2D
     private bool _missionOverride;
     private MissionFlightRecord? _missionReplay;
     private double _missionReplaySeconds;
+    private LunarFlightRecord? _lunarReplay;
     private int _resourcePage;
     private string _resourceId = string.Empty;
     private string _resourceInput = string.Empty;
@@ -208,7 +209,7 @@ public partial class ShellOverlay : Node2D
         LunarWindow? Window,
         TranslunarResult? MoonApproach, OrbitTarget? WindowParking,
         ulong? WindowLaunchRegion,
-        IReadOnlyList<MissionContractOption> Contracts);
+        IReadOnlyList<MissionContractOption> Contracts, DateTimeOffset CurrentUtc);
     public sealed record OrbitalMapView(string BodyKey, DateTimeOffset Utc, double GameHour,
         double RadiusKm, IReadOnlyList<SatelliteAsset> Satellites, string SourceCredit);
     public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
@@ -601,14 +602,61 @@ public partial class ShellOverlay : Node2D
         QueueRedraw();
     }
 
+    internal bool ClickLunarAuthorizationForSmoke(LunarMissionGoal goal)
+    {
+        // The headless display backend exposes a 64 × 64 viewport.
+        var viewport = new Vector2(
+            (int)ProjectSettings.GetSetting("display/window/size/viewport_width"),
+            (int)ProjectSettings.GetSetting("display/window/size/viewport_height"));
+        var layout = BuildLayout(viewport);
+        var overrideRow = layout.Rows.FirstOrDefault(candidate => candidate.Payload == "mission:override");
+        if (!_missionOverride && overrideRow is not null)
+        {
+            HandleClick(overrideRow.Rect.GetCenter(), layout);
+            layout = BuildLayout(viewport);
+        }
+        var row = layout.Rows.FirstOrDefault(candidate =>
+            candidate.Command == ShellCommand.LaunchLunarMission
+            && candidate.Payload?.Split('|') is { Length: 3 } fields
+            && fields[1] == goal.ToString());
+        if (row is null || !row.Enabled || !new Rect2(Vector2.Zero, viewport).HasPoint(row.Rect.GetCenter()))
+        {
+            GD.Print($"lunar authorization row: present={row is not null}, enabled={row?.Enabled}, rect={row?.Rect}");
+            return false;
+        }
+        HandleClick(row.Rect.GetCenter(), layout);
+        return true;
+    }
+
     public void OpenMissionReplay(MissionFlightRecord flight)
     {
         ArgumentNullException.ThrowIfNull(flight);
         _missionReplay = flight;
+        _lunarReplay = null;
         _missionReplaySeconds = 0;
         _screen = Screen.MissionReplay;
         _selected = 0;
         QueueRedraw();
+    }
+
+    public void OpenLunarReplay(LunarFlightRecord flight)
+    {
+        _missionReplay = null;
+        _lunarReplay = flight;
+        _missionReplaySeconds = 0;
+        _screen = Screen.MissionReplay;
+        _selected = 0;
+        QueueRedraw();
+    }
+
+    private double LunarReplayDuration => _lunarReplay?.InjectionBurn is not null ? 16 : 6;
+
+    internal void SkipLunarReplayForSmoke()
+    {
+        var viewport = new Vector2(1600, 900);
+        var layout = BuildLayout(viewport);
+        var skip = layout.Rows.Single(row => row.Payload == "mission:skip-replay");
+        HandleClick(skip.Rect.GetCenter(), layout);
     }
 
     /// <summary>Applies a transient thrust-curve preset for CLI automation.</summary>
@@ -668,6 +716,12 @@ public partial class ShellOverlay : Node2D
 
     public override void _Process(double delta)
     {
+        if (_screen == Screen.MissionReplay && _lunarReplay is not null
+            && _missionReplaySeconds < LunarReplayDuration)
+        {
+            _missionReplaySeconds = Math.Min(LunarReplayDuration, _missionReplaySeconds + delta);
+            QueueRedraw();
+        }
         if (_screen == Screen.MissionReplay && _missionReplay is { } replay
             && _missionReplaySeconds < replay.Result.DurationSeconds)
         {
@@ -1182,9 +1236,9 @@ public partial class ShellOverlay : Node2D
         }
     }
 
-    private void HandleClick(Vector2 position)
+    private void HandleClick(Vector2 position, Layout? preparedLayout = null)
     {
-        var layout = BuildLayout();
+        var layout = preparedLayout ?? BuildLayout();
 
         if (_screen == Screen.OrbitalMap && OrbitalMapProvider?.Invoke() is { } orbital)
         {
@@ -1600,7 +1654,9 @@ public partial class ShellOverlay : Node2D
                 break;
 
             case "mission:skip-replay":
-                if (_missionReplay is { } replay)
+                if (_lunarReplay is not null)
+                    _missionReplaySeconds = LunarReplayDuration;
+                else if (_missionReplay is { } replay)
                     _missionReplaySeconds = replay.Result.DurationSeconds;
                 QueueRedraw();
                 break;
@@ -1782,9 +1838,9 @@ public partial class ShellOverlay : Node2D
         QueueRedraw();
     }
 
-    private Layout BuildLayout()
+    private Layout BuildLayout(Vector2? viewportSize = null)
     {
-        var size = GetViewportRect().Size;
+        var size = viewportSize ?? GetViewportRect().Size;
         var width = _screen is Screen.Hardware or Screen.OrbitalMap
             ? Mathf.Min(1180f, size.X - 32f)
             : Mathf.Min(780f, size.X - 80f);
@@ -2699,7 +2755,7 @@ public partial class ShellOverlay : Node2D
             rows.Add(new RowSpec("Moon approach", currentWindow is null ? "No window for this parking orbit" :
                 $"Launch {currentWindow.LaunchUtc:dd MMM HH:mm} UTC · burn {currentWindow.BurnUtc:dd MMM HH:mm} · arrival {currentWindow.ArrivalUtc:dd MMM HH:mm}",
                 currentApproach is null ? null :
-                    $"altitude error {currentApproach.ApproachMissKm:0} km",
+                    $"error {currentApproach.ApproachMissKm:0} km · risk {currentWindow!.RiskScore:0.#}",
                 false, ShellCommand.None, null));
             if (currentApproach is { } approach)
             {
@@ -2711,33 +2767,49 @@ public partial class ShellOverlay : Node2D
                 {
                     var flybyNeed = lunarBudget.LaunchToParkingMps
                         + lunarBudget.PlaneChangeMps + approach.InjectionDeltaVMps;
+                    var captureCapacity = MissionParts.Payload(launcher?.PayloadPartId)?.LunarCaptureDeltaVCapacityMps ?? 0;
+                    var transferMargin = lunarBudget.VehicleIdealMps - flybyNeed;
+                    var captureMargin = captureCapacity - approach.CaptureDeltaVMps;
                     rows.Add(new RowSpec("Lunar vehicle budget",
-                        $"flyby {flybyNeed:0} m/s · orbit {flybyNeed + approach.CaptureDeltaVMps:0} m/s · ideal {lunarBudget.VehicleIdealMps:0} m/s",
+                        $"Estimated launcher margin {transferMargin:+0;-0;0} m/s · payload capture margin {captureMargin:+0;-0;0} m/s",
                         null, false, ShellCommand.None, null));
                 }
+                var hasTransferBudget = budget is { Feasible: true } estimate
+                    && estimate.VehicleIdealMps >= estimate.LaunchToParkingMps
+                        + estimate.PlaneChangeMps + approach.InjectionDeltaVMps;
                 var ready = launcher is { Launched: false, PayloadPartId: not null }
                     && view.HasPad && currentWindow is not null
                     && (approach.CloseApproach || _missionOverride)
-                    && (budget?.Feasible == true || _missionOverride);
+                    && (hasTransferBudget || _missionOverride);
+                var lunarBlocker = !view.HasPad ? "An operational local pad is required"
+                    : launcher is not { Launched: false, PayloadPartId: not null, PayloadCount: 1 }
+                        ? "Select an unlaunched vehicle with one payload"
+                        : currentWindow!.LaunchUtc < view.CurrentUtc ? "The departure window has passed"
+                        : !approach.CloseApproach ? "The preview misses the Moon"
+                        : "The launcher lacks the predicted delta-v and reserve";
+                ready &= currentWindow!.LaunchUtc >= view.CurrentUtc && launcher?.PayloadCount == 1;
                 rows.Add(new RowSpec("Authorize lunar flyby",
                     "Launch, transfer and record the closest lunar passage",
                     null, ready, ShellCommand.LaunchLunarMission,
-                    $"{launcher?.Id:D}|Flyby|{_missionOverride}"));
+                    $"{launcher?.Id:D}|Flyby|{_missionOverride}", false, lunarBlocker));
                 rows.Add(new RowSpec("Authorize lunar orbit",
                     "Launch, transfer and fire the orbiter's capture motor",
                     null, ready && MissionParts.Payload(launcher?.PayloadPartId)
                         is { } orbitalPayload
-                        && orbitalPayload.LunarCaptureDeltaVCapacityMps >= approach.CaptureDeltaVMps,
+                        && orbitalPayload.CaptureMotor is not null
+                        && (_missionOverride || orbitalPayload.LunarCaptureDeltaVCapacityMps >= approach.CaptureDeltaVMps),
                     ShellCommand.LaunchLunarMission,
                     $"{launcher?.Id:D}|Orbit|{_missionOverride}", false,
-                    "Integrate a lunar orbiter with enough capture propulsion"));
+                    !ready ? lunarBlocker : "Integrate a lunar orbiter with enough capture propulsion"));
             }
             if (view.LastLunarFlight is { } lunarFlight)
                 rows.Add(new RowSpec("Last lunar mission",
                     lunarFlight.ActualApproachAltitudeKm is { } altitude
                         ? $"{lunarFlight.Outcome} · closest {altitude:0} km · TLI {lunarFlight.InjectionDeltaVMps:0} m/s"
-                          + (lunarFlight.InjectionBurn is { } burn
-                              ? $" · fuel {burn.ConsumedPropellantKg:0} kg" : string.Empty)
+                          + (lunarFlight.Insertion is { } orbit
+                              ? $" · {orbit.PeriapsisKm:0} × {orbit.ApoapsisKm:0} km · {orbit.InclinationDeg:0.#}°"
+                              : lunarFlight.InjectionBurn is { } burn
+                                  ? $" · TLI fuel {burn.ConsumedPropellantKg:0} kg" : string.Empty)
                         : $"{lunarFlight.Outcome} · no lunar passage",
                     null, false, ShellCommand.None, null));
         }
@@ -2746,6 +2818,11 @@ public partial class ShellOverlay : Node2D
 
     private void BuildMissionReplayRows(List<RowSpec> rows)
     {
+        if (_lunarReplay is { } lunar)
+        {
+            BuildLunarReplayRows(rows, lunar);
+            return;
+        }
         if (_missionReplay is not { } flight) return;
         var result = flight.Result;
         var sample = result.Samples.LastOrDefault(item => item.TimeSeconds <= _missionReplaySeconds)
@@ -2771,6 +2848,29 @@ public partial class ShellOverlay : Node2D
         rows.Add(new RowSpec("Skip to outcome", "Jump to the end of recorded telemetry",
             null, _missionReplaySeconds < result.DurationSeconds,
             ShellCommand.None, "mission:skip-replay"));
+        rows.Add(new RowSpec("Return to flight plan", null, null, true, ShellCommand.None, "back"));
+    }
+
+    private void BuildLunarReplayRows(List<RowSpec> rows, LunarFlightRecord flight)
+    {
+        var ended = _missionReplaySeconds >= LunarReplayDuration;
+        var phase = ended ? "Flight outcome" : "Earth ascent";
+        var ascentTime = flight.Ascent.DurationSeconds * Math.Min(1, _missionReplaySeconds / 6);
+        var ascent = flight.Ascent.Samples.LastOrDefault(sample => sample.TimeSeconds <= ascentTime);
+        var detail = ascent is null ? "Launch" : $"Altitude {ascent.AltitudeKm:0} km · speed {ascent.SpeedMps:0} m/s";
+        if (!ended && _missionReplaySeconds >= 6 && flight.TransferTelemetry is { Count: > 0 } path)
+        {
+            phase = "Translunar coast";
+            var elapsed = path[^1].HoursAfterBurn * (_missionReplaySeconds - 6) / 10;
+            var sample = path.LastOrDefault(item => item.HoursAfterBurn <= elapsed) ?? path[0];
+            detail = $"TLI +{elapsed:0.#} h · Moon distance {sample.MoonDistanceKm:N0} km";
+        }
+        if (ended)
+            detail = flight.Insertion is { } orbit
+                ? $"Orbit · {orbit.PeriapsisKm:0} × {orbit.ApoapsisKm:0} km · LOI fuel {orbit.ConsumedPropellantKg:0.0} kg"
+                : flight.Outcome.ToString();
+        rows.Add(new RowSpec(phase, detail, ended ? "complete" : "playing", false, ShellCommand.None, null));
+        rows.Add(new RowSpec("Skip to outcome", null, null, !ended, ShellCommand.None, "mission:skip-replay"));
         rows.Add(new RowSpec("Return to flight plan", null, null, true, ShellCommand.None, "back"));
     }
 

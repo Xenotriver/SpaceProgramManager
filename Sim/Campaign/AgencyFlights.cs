@@ -10,7 +10,7 @@ public sealed record MissionFlightRecord(Guid Id, Guid LauncherId, string BodyKe
     string? ContractId = null, ulong? TargetAreaRegion = null);
 
 public enum LunarMissionGoal { Flyby, Orbit }
-public enum LunarFlightOutcome { LaunchFailed, NoTransfer, Miss, Impact, Flyby, Orbit }
+public enum LunarFlightOutcome { LaunchFailed, NoTransfer, Miss, Impact, Flyby, Orbit, NoCaptureFuel }
 
 public sealed record LunarFlightRecord(Guid Id, Guid LauncherId, LunarMissionGoal Goal,
     LunarFlightOutcome Outcome, double LaunchGameHour, OrbitTarget ParkingOrbit,
@@ -21,6 +21,8 @@ public sealed record LunarFlightRecord(Guid Id, Guid LauncherId, LunarMissionGoa
 {
     // Absent in older v8 records; those results remain historical.
     public PropellantBurnResult? InjectionBurn { get; init; }
+    public LunarInsertionResult? Insertion { get; init; }
+    public IReadOnlyList<TranslunarSample>? TransferTelemetry { get; init; }
 }
 
 public sealed partial class AgencyCampaign
@@ -51,8 +53,9 @@ public sealed partial class AgencyCampaign
         }
         VehicleManifest manifest;
         MissionBudget budget;
-        var payloadCapture = MissionParts.Payload(launcher.PayloadPartId)!.LunarCaptureDeltaVCapacityMps;
-        if (goal == LunarMissionGoal.Orbit && payloadCapture < approach.CaptureDeltaVMps)
+        var payloadPart = MissionParts.Payload(launcher.PayloadPartId)!;
+        if (goal == LunarMissionGoal.Orbit && (payloadPart.CaptureMotor is null
+            || !overridePrediction && payloadPart.LunarCaptureDeltaVCapacityMps < approach.CaptureDeltaVMps))
         {
             reason = "A payload with enough onboard lunar capture propulsion is required.";
             return false;
@@ -100,18 +103,27 @@ public sealed partial class AgencyCampaign
             : null;
         var outcome = ascent.OrbitAchieved && !burnAfterAscent
             ? LunarFlightOutcome.NoTransfer
-            : ResolveLunarOutcome(goal, ascent.OrbitAchieved,
+            : ResolveLunarOutcome(LunarMissionGoal.Flyby, ascent.OrbitAchieved,
                 injectionBurn is { Completed: false } ? 0 : available,
-                actualApproach, payloadCapture);
-        var captureByPayload = outcome == LunarFlightOutcome.Orbit;
+                actualApproach);
+        LunarInsertionResult? insertion = null;
+        TranslunarSample? insertionPoint = null;
+        if (goal == LunarMissionGoal.Orbit && outcome == LunarFlightOutcome.Flyby)
+        {
+            var closest = actualApproach.Samples.MinBy(sample => sample.MoonDistanceKm)!;
+            insertion = LunarInsertion.Execute(closest, payloadPart);
+            outcome = insertion is null ? LunarFlightOutcome.NoCaptureFuel : LunarFlightOutcome.Orbit;
+            if (insertion is not null) insertionPoint = closest;
+        }
         var launchDelayHours = (window.LaunchUtc - CurrentDateUtc).TotalHours;
         AdvanceProduction(launchDelayHours, key => Bodies[key].PartFactoryOperational);
         var arrivalHours = outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
             ? Math.Ceiling(ascent.DurationSeconds / 3600)
-            : Math.Ceiling((window.ArrivalUtc - CurrentDateUtc).TotalHours);
-        var capturedOrbit = outcome == LunarFlightOutcome.Orbit
-            ? new OrbitalSlot(KnownBodies.Moon, actualApproach.CaptureOrbitAltitudeKm,
-                actualApproach.CaptureInclinationDeg, actualApproach.CaptureAscendingNodeDeg, 0)
+            : Math.Ceiling(((insertionPoint is null ? window.ArrivalUtc
+                : window.BurnUtc.AddHours(insertionPoint.HoursAfterBurn)) - CurrentDateUtc).TotalHours);
+        var capturedOrbit = insertion is not null
+            ? new OrbitalSlot(KnownBodies.Moon, (insertion.PeriapsisKm + insertion.ApoapsisKm) / 2,
+                insertion.InclinationDeg, insertion.AscendingNodeDeg, insertion.PhaseDeg)
             : null;
         flight = new LunarFlightRecord(Guid.NewGuid(), launcherId, goal, outcome,
             GameTimeHours, parking, window, approach.TargetApproachAltitudeKm,
@@ -121,9 +133,13 @@ public sealed partial class AgencyCampaign
             actualApproach.CaptureDeltaVMps,
             injectionBurn is { Completed: true } ? injectionBurn.RemainingIdealDeltaVMps
                 : available,
-            ascent, capturedOrbit, captureByPayload)
+            ascent, capturedOrbit, insertion is not null)
         {
             InjectionBurn = injectionBurn is { Completed: true } ? injectionBurn : null,
+            Insertion = insertion,
+            TransferTelemetry = injectionBurn is not { Completed: true } ? null
+                : insertionPoint is null ? actualApproach.Samples
+                : actualApproach.Samples.TakeWhile(sample => sample.HoursAfterBurn <= insertionPoint.HoursAfterBurn).ToArray(),
         };
         earth.Launchers[earth.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
         LunarFlights.Add(flight);
@@ -136,6 +152,7 @@ public sealed partial class AgencyCampaign
         {
             LunarFlightOutcome.Orbit => "Lunar orbit achieved.",
             LunarFlightOutcome.Flyby => "Lunar flyby recorded.",
+            LunarFlightOutcome.NoCaptureFuel => "Lunar flyby: insufficient onboard fuel for orbit insertion.",
             LunarFlightOutcome.Impact => "Vehicle impacted the Moon.",
             LunarFlightOutcome.Miss => "Vehicle missed the Moon.",
             LunarFlightOutcome.NoTransfer => "Earth orbit reached, but transfer propellant was insufficient.",
