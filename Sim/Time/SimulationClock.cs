@@ -5,8 +5,8 @@ namespace Sim.Time;
 /// the wall clock or the engine: callers feed real elapsed seconds and apply the
 /// returned number of equal <see cref="FixedStepHours"/> steps to the campaign.
 ///
-/// Time scale for M1: at 1×, one real second is one game hour. Speeds are 1×,
-/// 2× and 4×; speed 0 pauses and drops any partial step so resuming cannot
+/// At 1×, one real second is one game hour. Speeds are 1×, 2×, 4× and 8×.
+/// Speed 0 pauses and drops any partial step so resuming cannot
 /// inject a fractional tick that never happened.
 /// </summary>
 public sealed class SimulationClock
@@ -18,7 +18,7 @@ public sealed class SimulationClock
     public const double FixedStepHours = 0.25;
 
     /// <summary>Supported time multipliers; index 0 is pause.</summary>
-    public static readonly IReadOnlyList<int> Speeds = new[] { 1, 2, 4 };
+    public static readonly IReadOnlyList<int> Speeds = Array.AsReadOnly(new[] { 1, 2, 4, 8 });
 
     private double _pendingHours;
 
@@ -28,7 +28,7 @@ public sealed class SimulationClock
     /// <summary>Scaled real time not yet converted into a whole fixed step.</summary>
     public double PendingHours => _pendingHours;
 
-    /// <summary>Current multiplier: 0 (paused), 1, 2 or 4.</summary>
+    /// <summary>Current multiplier, or zero when paused.</summary>
     public int Speed { get; private set; }
 
     /// <summary>True when no time is produced.</summary>
@@ -39,7 +39,8 @@ public sealed class SimulationClock
     {
         1 => 1,
         2 => 2,
-        >= 4 => 3,
+        4 => 3,
+        8 => 4,
         _ => 0,
     };
 
@@ -53,10 +54,10 @@ public sealed class SimulationClock
         _pendingHours = 0.0;
     }
 
-    /// <summary>Sets the multiplier; anything other than 1, 2 or 4 pauses.</summary>
+    /// <summary>Sets the multiplier. An unsupported multiplier pauses time.</summary>
     public void SetSpeed(int speed)
     {
-        Speed = speed is 1 or 2 or 4 ? speed : 0;
+        Speed = Speeds.Contains(speed) ? speed : 0;
         if (Speed == 0)
             _pendingHours = 0.0;
     }

@@ -38,10 +38,13 @@ public class SimulationTests
 
         clock.SetSpeed(4);
         Assert.Equal(4, clock.Advance(0.25));
+        clock.SetSpeed(8);
+        Assert.Equal(4, clock.SpeedIndex);
+        Assert.Equal(8, clock.Advance(0.25));
 
         clock.SetSpeed(0);
         Assert.Equal(0, clock.Advance(1.0));
-        Assert.Equal(7 * SimulationClock.FixedStepHours, clock.GameTimeHours - 100.0);
+        Assert.Equal(15 * SimulationClock.FixedStepHours, clock.GameTimeHours - 100.0);
         Assert.Equal(0.0, clock.PendingHours);
     }
 
@@ -417,7 +420,7 @@ public class SimulationTests
         Assert.True(reloaded.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
         reloaded.Tick(second.Hours);
         Assert.Equal(1L, reloaded.EngineInventory[first.Id]);
-        Assert.Equal(savedCredits, reloaded.Meta.Credits);
+        Assert.Equal(savedCredits + factory.Cost["credits"], reloaded.Meta.Credits);
     }
 
     [Fact]

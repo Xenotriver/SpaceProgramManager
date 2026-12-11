@@ -105,7 +105,7 @@ mouse for the same actions.
 | New campaign | Create an auto-named slot and start immediately |
 | Load campaign | Pick a slot; `×` deletes after confirmation |
 | Settings | Save root, keybind reference, open save folder |
-| Pause (`Esc` in game) | Resume, time speed (Pause / `1` / `2` / `4`), save now (`F5`), tech, missions, maintenance, fleet, move, hardware, load, settings, main menu, quit |
+| Pause (`Esc` in game) | Resume, time speed (`1`–`5`), save now (`F5`), tech, missions, maintenance, fleet, move, hardware, load, settings, main menu, quit |
 | `/` on the globe | Search a region or fine-hex H3 index |
 | `M` | Open/close the schematic Solar System Map (Moon, Mars and Earth are ready) |
 | `T` | Open/close the tech tree |
@@ -168,7 +168,8 @@ save its apogee. See [model limits and historical targets](docs/hardware-calibra
 | `Space` | Pause / resume time (resumes at 1×) |
 | `F5` | Save now |
 | F12 | Screenshot to `user://<body>_overview.png` |
-| Esc | Pause menu |
+| `1` / `2` / `3` / `4` / `5` | Pause / 1× / 2× / 4× / 8× |
+| `Esc` | Open Pause from gameplay or go back one menu level. From Pause, return to the same view. |
 
 **Missions (`C`)**
 
@@ -220,11 +221,11 @@ operational local pad is still required to authorize a flight.
 |---|---|
 | Wheel / right drag | Zoom / pan |
 | Left click | Select the hex and open a buildable one as a site directly |
-| `1`–`5` / Tab | Biome / terrain / site score / sites / surface imagery overlay |
+| `Tab` | Cycle biome, terrain, site score, sites and surface imagery overlays |
 | `Enter` | Open the selected fine hex as a site (hex 0 when none is selected) |
 | `G` | Enter the colony view |
 | `M` | Open the Solar System Map |
-| Esc | Back to the globe |
+| `Backspace` | Return to the area map, or to the globe if the region was opened directly |
 
 **Area view (rover logistics, flat map or isometric diorama)**
 
@@ -237,12 +238,12 @@ operational local pad is still required to authorize a flight.
 | Right click a region | Recentre the 19-tile window on that region (right-drag still pans) |
 | `Enter` | Open the centred region's region view |
 | `G` | Toggle flat tangent-plane map ↔ isometric 19-tile diorama |
-| `1`–`5` / `Tab` | Biome / terrain / site score / buildings / colour overlay (area-wide ramps) |
+| `Tab` | Cycle biome, terrain, site score, buildings and colour overlays |
 | `Q` / `E` | Rotate the shared isometric yaw in 60° steps (also used by colony view) |
 | `[` / `]` | Decrease / increase isometric relief |
 | `R` | Open the fleet screen to buy rovers or choose a rover |
 | `V` | Open the Move screen to choose a rover/barge before clicking a region |
-| Esc | Clear the selected rover, then back to the globe |
+| `Backspace` | Clear the selected rover and return to the globe |
 
 The navigation order is **globe → area → region → site**: clicking a region on
 the globe or starting with `--region` lands in the two-ring area window (centre
@@ -265,10 +266,10 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Left click | Select hex |
 | `Q` / `E` | Orbit the camera by 60° |
 | `[` / `]` | Decrease / increase relief exaggeration |
-| `1`–`5` / Tab | Overlay (biome / terrain / site score / sites / surface imagery) |
+| `Tab` | Cycle biome, terrain, site score, sites and surface imagery overlays |
 | `Enter` | Open the selected fine hex as a site (hex 0 when none is selected) |
 | `M` | Open the Solar System Map |
-| Esc | Back to the region view |
+| `Backspace` | Back to the region view |
 
 **Site view (per-hex grid)**
 
@@ -278,9 +279,9 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Hover | Preview the active building's local footprint |
 | Left click | Select a local cell and place the active building there |
 | `,` / `.` | Cycle the active building definition |
-| Del / Backspace | Remove the installation under the selection (or cursor) |
-| `C` | Clear installations in this site only |
-| Esc | Back to the region or colony view |
+| `Tab` | Toggle filled installation footprints on the site surface |
+| `Delete` | Remove the selected or hovered installation and refund its full construction cost |
+| `Backspace` | Back to the region or colony view |
 
 Region and colony views are **inspectors**: they draw one aggregate marker per
 occupied fine hex with a count and the most urgent status. All placement and
@@ -294,8 +295,9 @@ route is derived from H3 neighbours and movement costs and is never stored in th
 save. Cargo is persisted and shown in the fleet screen; transfer rules belong to
 a later content step.
 
-A session starts at 1×. `Space` pauses/resumes the clock in every view; the pause
-menu also has direct Pause / 1× / 2× / 4× buttons. At 1× one real second is one
+A session starts at 1×. `Space` pauses or resumes the clock. Keys `1` through
+`5` select Pause, 1×, 2×, 4× and 8× in gameplay or in the pause menu.
+At 1× one real second is one
 game hour; steps are 0.25 h. The bottom-left HUD shows the day/hour, speed and credits, plus power
 supply/demand, idle count and the first status reason when a region is open.
 The bottom-right HUD shows the current save status. Saving is immediate on every
@@ -353,7 +355,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`) |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign |
 | `--nosave` | Disable persistence for this run |
-| `--time=<0\|1\|2\|4>` | Starting speed (default `1×`; `0` pauses) |
+| `--time=<0\|1\|2\|4\|8>` | Starting speed (default `1×`; `0` pauses) |
 | `--advance=<hours>` | Tick loaded regions immediately, save, then continue |
 | `--shot=<png>` | Render a few frames, save a screenshot, quit |
 | `--frame-budget=<ms>` | Run the p95 frame-time gate (12 warmup frames, exit 1 on failure) |

@@ -144,14 +144,22 @@ public class CampaignTests
     }
 
     [Fact]
-    public void TryRemove_RemovesInstallationByLocalCell()
+    public void TryRemove_RefundsCreditsAndMaterialsOncePerInstallation()
     {
         using var fixture = new CampaignFixture();
         using var world = fixture.Open();
         var tile = world.GetRegion((ulong)fixture.Region);
-        var campaign = fixture.CreateCampaign(world);
-        campaign.TryPlace(fixture.SingleDef, tile, fixture.CenterOrdinal, new LocalCell(0, 0));
-        campaign.TryPlace(fixture.SingleDef, tile, fixture.CenterOrdinal, new LocalCell(1, 0));
+        var def = fixture.SingleDef with
+        {
+            Cost = new Dictionary<string, double> { ["credits"] = 100, ["metals"] = 3 },
+        };
+        var campaign = new CampaignState(world, new BuildingRegistry([def]), Config);
+        campaign.Meta.Stockpile["metals"] = 10;
+        var initialCredits = campaign.Meta.Credits;
+        Assert.True(campaign.TryPlace(def, tile, fixture.CenterOrdinal, new LocalCell(0, 0)).Success);
+        Assert.True(campaign.TryPlace(def, tile, fixture.CenterOrdinal, new LocalCell(1, 0)).Success);
+        Assert.Equal(initialCredits - 200, campaign.Meta.Credits);
+        Assert.Equal(4, campaign.Meta.Stockpile["metals"]);
 
         var removed = campaign.TryRemove(tile, fixture.CenterOrdinal, new LocalCell(1, 0), out var building);
 
@@ -161,10 +169,15 @@ public class CampaignTests
         var site = Assert.Single(campaign.Sites((ulong)fixture.Region).Values);
         Assert.Single(site.Installations);
         Assert.False(site.TryGetAt(new LocalCell(1, 0), out _));
+        Assert.False(campaign.TryRemove(tile, fixture.CenterOrdinal, new LocalCell(1, 0), out _));
+        Assert.Equal(initialCredits - 100, campaign.Meta.Credits);
+        Assert.Equal(7, campaign.Meta.Stockpile["metals"]);
 
         Assert.True(campaign.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
         Assert.Empty(campaign.Sites((ulong)fixture.Region));
         Assert.Empty(campaign.Buildings((ulong)fixture.Region));
+        Assert.Equal(initialCredits, campaign.Meta.Credits);
+        Assert.Equal(10, campaign.Meta.Stockpile["metals"]);
     }
 
     [Fact]

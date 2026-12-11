@@ -844,12 +844,6 @@ public partial class AreaView : Node2D
                 HandleMouseMotion(motion);
                 break;
 
-            case InputEventKey key when key.Pressed && key.Keycode == Key.Escape
-                                               && SelectedRoverId is not null:
-                GetViewport().SetInputAsHandled();
-                SelectedRoverId = null;
-                QueueRedraw();
-                break;
         }
     }
 
@@ -1309,7 +1303,7 @@ public partial class AreaView : Node2D
             : string.Empty;
         var marker = SelectedRoverId is null
             ? "LMB opens region · RMB recentres window · click a rover to dispatch"
-            : "LMB dispatches selected rover · Esc cancels";
+            : "LMB dispatches selected rover · Backspace exits area";
         return $"region {area.Index} · {biome.DisplayName}{water} · {tile.HexCount} hexes · {marker}";
     }
 

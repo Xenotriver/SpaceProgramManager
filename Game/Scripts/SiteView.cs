@@ -277,7 +277,8 @@ public partial class SiteView : Node2D
             return false;
 
         if (_campaign.TryGetAt(_tile, _hexOrdinal, cell, out var selected)
-            && selected?.DefId == EngineFactoryState.BuildingId && _campaign.Factory(selected.Id) is not null)
+            && selected?.DefId == EngineFactoryState.BuildingId
+            && _campaign.Factory(selected.Id) is { Queue.Count: > 0 })
         {
             EmitSignal(SignalName.PlacementFeedback, false, "Cancel this factory's orders in Hardware → Factories before removing it.");
             return false;
@@ -292,7 +293,7 @@ public partial class SiteView : Node2D
         RefreshInstallations();
         UpdateGhost();
         EmitSignal(SignalName.BuildingsChanged, _installations.Count);
-        EmitSignal(SignalName.PlacementFeedback, true, $"Removed {building.DefId} at {cell}");
+        EmitSignal(SignalName.PlacementFeedback, true, $"Removed {building.DefId} at {cell} · construction cost refunded");
         QueueRedraw();
         return true;
     }
@@ -304,45 +305,12 @@ public partial class SiteView : Node2D
         return index >= 0 && index < _cells.Length && RemoveAt(_cells[index].Q, _cells[index].R);
     }
 
-    /// <summary>Removes every installation in this site, leaving other sites alone.</summary>
-    public int ClearInstallations()
+    public bool ShowsFootprints { get; private set; }
+
+    public void ToggleFootprintOverlay()
     {
-        if (_campaign is null || _tile is null)
-            return 0;
-
-        var snapshot = _campaign.Sites(_tile.Entry.Index)
-            .Values
-            .Where(site => (ulong)site.ParentHex == (ulong)_tile.Cells[_hexOrdinal])
-            .SelectMany(site => site.Installations)
-            .ToArray();
-
-        if (snapshot.Any(building => building.DefId == EngineFactoryState.BuildingId && _campaign.Factory(building.Id) is not null))
-        {
-            EmitSignal(SignalName.PlacementFeedback, false, "Cancel the factory orders in Hardware → Factories before clearing.");
-            return 0;
-        }
-
-        var removed = 0;
-        foreach (var installation in snapshot)
-        {
-            if (_campaign.TryRemove(_tile, _hexOrdinal, installation.LocalCenter, out _))
-                removed++;
-        }
-
-        if (removed > 0)
-        {
-            RefreshInstallations();
-            UpdateGhost();
-            EmitSignal(SignalName.BuildingsChanged, _installations.Count);
-            EmitSignal(SignalName.PlacementFeedback, true, $"Cleared {removed} installation(s) from this site");
-            QueueRedraw();
-        }
-        else
-        {
-            EmitSignal(SignalName.PlacementFeedback, false, "No installations in this site");
-        }
-
-        return removed;
+        ShowsFootprints = !ShowsFootprints;
+        QueueRedraw();
     }
 
     /// <summary>Selects the previous/next building definition.</summary>
@@ -685,7 +653,8 @@ public partial class SiteView : Node2D
             var footprint = new Color(color.R, color.G, color.B, 0.45f);
 
             foreach (var cell in building.LocalFootprint)
-                DrawCellOutline(cell, footprint, 1.5f, scale);
+                DrawCellOutline(cell, footprint, 1.5f, scale,
+                    ShowsFootprints ? new Color(color.R, color.G, color.B, 0.32f) : null);
 
             var center = IsoProjection.Project(AxialToPlane(building.LocalCenter), 0f);
             var screen = ToScreen(center, scale);

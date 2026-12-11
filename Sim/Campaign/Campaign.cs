@@ -487,7 +487,7 @@ public sealed partial class CampaignState
         return true;
     }
 
-    /// <summary>Removes the installation occupying a local cell of a site.</summary>
+    /// <summary>Removes the installation occupying a local cell and returns its construction cost.</summary>
     public bool TryRemove(RegionTile tile, int hexOrdinal, LocalCell localCell, out BuildingInstance? removed)
     {
         ArgumentNullException.ThrowIfNull(tile);
@@ -511,6 +511,15 @@ public sealed partial class CampaignState
         state.Remove(removed);
         if (removed.DefId == EngineFactoryState.BuildingId)
             Meta.EngineFactories.Remove(removed.Id);
+        if (_registry.TryGet(removed.DefId, out var definition) && definition is not null)
+        {
+            foreach (var (resource, amount) in definition.Cost)
+            {
+                if (amount <= 0) continue;
+                if (resource == "credits") Meta.Credits += amount;
+                else Meta.Stockpile[resource] = Meta.Stockpile.GetValueOrDefault(resource) + amount;
+            }
+        }
         Touch(regionIndex);
         return true;
     }

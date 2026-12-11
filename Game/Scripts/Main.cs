@@ -38,15 +38,15 @@ public partial class Main : Node2D
     private const string GlobeStatus =
         "Drag to rotate · wheel zoom · right-drag pan · Tab surface/biome · click a region · / search · M map · T tech · H hardware · Esc pause";
     private const string RegionStatus =
-        "Wheel zoom · right-drag pan · Tab overlay · 1-5 mode · LMB buildable hex opens site · Enter site · G colony · M map · T tech · H hardware · Esc back";
+        "Wheel zoom · right-drag pan · Tab overlay · LMB or Enter opens site · G colony · Backspace back · Esc menu";
     private const string ManagementStatus =
-        "Wheel zoom · right-drag pan · Q/E rotate 60° · 1-5 overlay · Tab cycle · [ ] relief · Enter site · M map · T tech · H hardware · Esc back";
+        "Wheel zoom · right-drag pan · Q/E rotate 60° · Tab overlay · [ ] relief · Enter site · Backspace back · Esc menu";
     private const string SiteStatus =
-        "Wheel zoom · right-drag pan · click cell to place · , / . building · Del remove · C clear · M map · T tech · H hardware · Esc back";
+        "Wheel zoom · right-drag pan · click cell to place · , / . building · Tab overlay · Del remove · Backspace back · Esc menu";
     private const string AreaStatus =
-        "wheel zoom · right-drag pan · G isometric · 1-5 overlay · Tab cycle · LMB region → region · RMB recentre · V move · M map · T tech · H hardware · Esc globe";
+        "Wheel zoom · right-drag pan · G isometric · Tab overlay · LMB opens region · RMB recentres · V move · Backspace back · Esc menu";
     private const string AreaIsoStatus =
-        "wheel zoom · right-drag pan · G flat · Q/E yaw · [ ] relief · 1-5 overlay · Tab cycle · LMB region → region · RMB recentre · V move · M map · T tech · H hardware · Esc globe";
+        "Wheel zoom · right-drag pan · G flat · Q/E yaw · [ ] relief · Tab overlay · V move · Backspace back · Esc menu";
     private const string LodStatus =
         "LOD · wheel zoom · right-drag pan · click tile to open area · zoom out for globe · decorative detail only";
 
@@ -120,6 +120,7 @@ public partial class Main : Node2D
     private int _selectedHex = -1;
     private int _siteParentOrdinal = -1;
     private Mode _returnMode = Mode.Region;
+    private ulong? _returnAreaRegion;
     private bool _globeLodActive;
     private bool _globeLodForced;
     private float _globeLodFade;
@@ -633,7 +634,8 @@ public partial class Main : Node2D
             <= 0.0 => 0,
             < 2.0 => 1,
             < 4.0 => 2,
-            _ => 4,
+            < 8.0 => 4,
+            _ => 8,
         });
 
         RefreshMarkers();
@@ -1362,13 +1364,14 @@ public partial class Main : Node2D
             case ShellCommand.Speed1:
             case ShellCommand.Speed2:
             case ShellCommand.Speed4:
+            case ShellCommand.Speed8:
                 ApplyTimeSpeed(command switch
                 {
                     ShellCommand.Speed2 => 2,
                     ShellCommand.Speed4 => 4,
+                    ShellCommand.Speed8 => 8,
                     _ => 1,
                 });
-                _shell.Close();
                 return;
 
             case ShellCommand.Search:
@@ -1407,7 +1410,7 @@ public partial class Main : Node2D
                     ? _areaView.CenterRegion
                     : _campaign.Meta.ActiveRegionIndex ?? _world.Regions[0].Index);
                 _areaView.SelectRover(payload);
-                _status = $"destination mode · {payload} · LMB a region to move · Esc cancels";
+                _status = $"destination mode · {payload} · LMB a region to move · Backspace exits area";
                 QueueRedraw();
                 return;
 
@@ -2403,6 +2406,14 @@ public partial class Main : Node2D
         if (@event is not InputEventKey { Pressed: true, Echo: false } key)
             return;
 
+        if (!key.CtrlPressed && !key.AltPressed && !key.ShiftPressed
+            && ShellOverlay.TimeCommandFor(key.Keycode) is var timeCommand && timeCommand != ShellCommand.None)
+        {
+            OnShellCommand(timeCommand, null);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         switch (key.Keycode)
         {
             case Key.F12:
@@ -2437,26 +2448,6 @@ public partial class Main : Node2D
                 ShowRegion(CurrentRegionIndex());
                 break;
 
-            case Key.Key1 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.Biome);
-                break;
-
-            case Key.Key2 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.Terrain);
-                break;
-
-            case Key.Key3 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.SiteScore);
-                break;
-
-            case Key.Key4 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.Buildings);
-                break;
-
-            case Key.Key5 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.Imagery);
-                break;
-
             case Key.Tab when _mode == Mode.Globe && _imagery is not null:
                 _globe.SetImageryOverlay(!_globe.UsesImagery);
                 _activeOverlay = _globe.UsesImagery ? RegionViewMode.Imagery : RegionViewMode.Biome;
@@ -2479,6 +2470,12 @@ public partial class Main : Node2D
 
             case Key.Tab when _mode == Mode.Management:
                 _managementView.CycleOverlay();
+                break;
+
+            case Key.Tab when _mode == Mode.Site:
+                _siteView.ToggleFootprintOverlay();
+                _status = _siteView.ShowsFootprints ? "site · building footprints · Tab for surface" : SiteStatus;
+                QueueRedraw();
                 break;
 
             case Key.Q when _mode is Mode.Management or Mode.Area:
@@ -2561,31 +2558,28 @@ public partial class Main : Node2D
                 _siteView.CycleActiveBuilding(1);
                 break;
 
-            case Key.C when _mode == Mode.Site && !key.CtrlPressed:
-                _siteView.ClearInstallations();
-                break;
-
             case Key.Delete when _mode == Mode.Site:
-            case Key.Backspace when _mode == Mode.Site:
                 _siteView.RemoveSelected();
                 break;
 
-            case Key.Escape when _mode == Mode.Site:
+            case Key.Backspace when _mode == Mode.Site:
                 if (_returnMode == Mode.Management)
                     ShowManagement();
                 else
                     ShowRegion(_regionView.RegionIndex);
                 break;
 
-            case Key.Escape when _mode == Mode.Management:
+            case Key.Backspace when _mode == Mode.Management:
                 ShowRegion(_regionView.RegionIndex);
                 break;
 
-            case Key.Escape when _mode == Mode.Region:
-                ShowGlobe();
+            case Key.Backspace when _mode == Mode.Region:
+                if (_returnAreaRegion is { } area) ShowArea(area);
+                else ShowGlobe();
                 break;
 
-            case Key.Escape when _mode == Mode.Area:
+            case Key.Backspace when _mode == Mode.Area:
+                _areaView.ClearSelection();
                 ShowGlobe();
                 break;
 
@@ -2603,6 +2597,8 @@ public partial class Main : Node2D
             return;
         }
 
+        if (_mode is Mode.Globe or Mode.Area)
+            _returnAreaRegion = _mode == Mode.Area ? _areaView.CenterRegion : null;
         ExitLodForView();
 
         // Stored buildings must be installed before the view reads the region.
@@ -3136,9 +3132,9 @@ public partial class Main : Node2D
             }
             : overlay switch
             {
-                RegionViewMode.Terrain => "terrain overlay · Tab to cycle · 1-5 mode",
+                RegionViewMode.Terrain => "terrain overlay · Tab to cycle",
                 RegionViewMode.SiteScore => "site-score heatmap (7-hex footprint) · Tab to cycle",
-                RegionViewMode.Buildings => "sites overlay · Enter opens selected site · 1-5 mode",
+                RegionViewMode.Buildings => "sites overlay · Enter opens selected site · Tab to cycle",
                 RegionViewMode.Imagery => $"surface imagery · {_imagery?.SourceName ?? "unavailable"} · Tab to cycle",
                 _ => RegionStatus,
             };
@@ -3204,8 +3200,8 @@ public partial class Main : Node2D
         _areaView.SetRotation(_yawSteps);
 
         _status = updateAreaStatus
-            ? $"area camera {_yawSteps * 60}° · Q/E rotate · [ ] relief · Esc globe"
-            : $"camera {_yawSteps * 60}° · Q/E rotate · [ ] relief · Esc back";
+            ? $"area camera {_yawSteps * 60}° · Q/E rotate · [ ] relief · Backspace back"
+            : $"camera {_yawSteps * 60}° · Q/E rotate · [ ] relief · Backspace back";
         QueueRedraw();
     }
 
@@ -3335,7 +3331,7 @@ public partial class Main : Node2D
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
             $"H3 {new H3Index(_regionView.RegionIndex)}", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
-            $"overlay: {ModeName(mode)} · Tab / 1-5", HorizontalAlignment.Left, -1, 12,
+            $"overlay: {ModeName(mode)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.55f, 0.85f, 1f));
 
         if (_selectedHex >= 0)
@@ -3417,7 +3413,7 @@ public partial class Main : Node2D
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Esc back to globe · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Backspace back · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private void DrawAreaPanel()
@@ -3446,7 +3442,7 @@ public partial class Main : Node2D
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
             $"H3 {new H3Index(_areaView.CenterRegion)}", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
-            $"overlay: {ModeName(mode)} · Tab / 1-5", HorizontalAlignment.Left, -1, 12,
+            $"overlay: {ModeName(mode)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.55f, 0.85f, 1f));
 
         if (_areaView.UsesIsometric)
@@ -3523,7 +3519,7 @@ public partial class Main : Node2D
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Esc back to globe · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Backspace back · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private void DrawSitePanel()
@@ -3584,7 +3580,7 @@ public partial class Main : Node2D
         else
         {
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 166),
-                "click cell · Del remove · C clear this site", HorizontalAlignment.Left, -1, 11, MutedText);
+                "click cell · Del remove and refund", HorizontalAlignment.Left, -1, 11, MutedText);
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 190), "installations",
@@ -3618,7 +3614,7 @@ public partial class Main : Node2D
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Enter/Esc navigate · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Tab overlay · Backspace back · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private string LunarSiteStatus(ulong hex)
@@ -3661,7 +3657,7 @@ public partial class Main : Node2D
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
             $"H3 {new H3Index(_managementView.RegionIndex)}", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
-            $"overlay: {ModeName(overlay)} · Tab / 1-5", HorizontalAlignment.Left, -1, 12,
+            $"overlay: {ModeName(overlay)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.95f, 0.8f, 0.55f));
 
         if (_selectedHex >= 0)
@@ -3732,7 +3728,7 @@ public partial class Main : Node2D
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Esc back · Q/E rotate · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Backspace back · Q/E rotate · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private string ManagementLegendTitle()

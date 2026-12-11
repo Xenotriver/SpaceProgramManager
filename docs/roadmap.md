@@ -532,6 +532,11 @@ Contract programs fund lunar reconnaissance, landing and relay deployment.
 Local orbital launches, Earth recovery, multi-launch constellations and
 operational coverage are available in the mission loop.
 
+Playtesting controls now use keys 1–5 for pause and clock speed through 8×.
+Tab cycles map overlays and toggles site footprints. Escape handles menus,
+Backspace returns to the preceding world view, and Delete refunds the full
+construction cost of the removed installation.
+
 The local delivery gate passed the solution build, 335 C# tests and 22 Python
 tests. Godot frame p95 measured 6.67 ms on the Earth authorization and reload
 smoke, and 6.94 ms on each orbital map on Moon and Mars. The C# suite verifies

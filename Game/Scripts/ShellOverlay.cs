@@ -27,6 +27,7 @@ public enum ShellCommand
     Speed1,
     Speed2,
     Speed4,
+    Speed8,
     SwitchBody,
     UnlockTech,
     PurchaseRover,
@@ -101,10 +102,20 @@ public partial class ShellOverlay : Node2D
     private const float FooterHeight = 58f;
     private const float ToastLifetime = 4.5f;
 
-    private static readonly int[] TimeSpeeds = { 0, 1, 2, 4 };
+    private static readonly int[] TimeSpeeds = { 0, 1, 2, 4, 8 };
     private static readonly ShellCommand[] TimeCommands =
     {
-        ShellCommand.PauseTime, ShellCommand.Speed1, ShellCommand.Speed2, ShellCommand.Speed4,
+        ShellCommand.PauseTime, ShellCommand.Speed1, ShellCommand.Speed2, ShellCommand.Speed4, ShellCommand.Speed8,
+    };
+
+    internal static ShellCommand TimeCommandFor(Key key) => key switch
+    {
+        Key.Key1 => ShellCommand.PauseTime,
+        Key.Key2 => ShellCommand.Speed1,
+        Key.Key3 => ShellCommand.Speed2,
+        Key.Key4 => ShellCommand.Speed4,
+        Key.Key5 => ShellCommand.Speed8,
+        _ => ShellCommand.None,
     };
 
     private static readonly Color PanelColor = new(0.045f, 0.055f, 0.075f, 0.97f);
@@ -363,7 +374,7 @@ public partial class ShellOverlay : Node2D
     /// <summary>Updates the highlighted time button.</summary>
     public void SetTimeSpeed(int speed)
     {
-        TimeSpeed = speed is 1 or 2 or 4 ? speed : 0;
+        TimeSpeed = SimulationClock.Speeds.Contains(speed) ? speed : 0;
         QueueRedraw();
     }
 
@@ -1103,6 +1114,12 @@ public partial class ShellOverlay : Node2D
 
     private void HandleKey(InputEventKey key)
     {
+        if (_screen == Screen.Pause && !key.CtrlPressed && !key.AltPressed && !key.ShiftPressed
+            && TimeCommandFor(key.Keycode) is var timeCommand && timeCommand != ShellCommand.None)
+        {
+            Command?.Invoke(timeCommand, null);
+            return;
+        }
         if (_screen is Screen.ResourceAmount or Screen.MissionOrbitElement)
         {
             var missionElement = _screen == Screen.MissionOrbitElement;
@@ -1238,17 +1255,6 @@ public partial class ShellOverlay : Node2D
                 Command?.Invoke(ShellCommand.SaveNow, null);
                 return;
 
-            case Key.Key1 when _screen == Screen.Pause:
-                Command?.Invoke(ShellCommand.Speed1, null);
-                return;
-
-            case Key.Key2 when _screen == Screen.Pause:
-                Command?.Invoke(ShellCommand.Speed2, null);
-                return;
-
-            case Key.Key4 when _screen == Screen.Pause:
-                Command?.Invoke(ShellCommand.Speed4, null);
-                return;
         }
     }
 
@@ -1293,7 +1299,6 @@ public partial class ShellOverlay : Node2D
                     if (slot is not null)
                     {
                         _pendingDelete = slot;
-                        _returnScreen = _screen;
                         _screen = Screen.ConfirmDelete;
                         _selected = 0;
                         QueueRedraw();
@@ -1798,7 +1803,7 @@ public partial class ShellOverlay : Node2D
         {
             case Screen.ConfirmDelete:
                 _pendingDelete = null;
-                _screen = _returnScreen;
+                _screen = Screen.Slots;
                 break;
 
             case Screen.Slots:
@@ -1972,7 +1977,7 @@ public partial class ShellOverlay : Node2D
                     }
                 }
 
-                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "screen:main"));
+                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
                 break;
 
             case Screen.Settings:
@@ -1992,14 +1997,14 @@ public partial class ShellOverlay : Node2D
                     VisualLodEnabled ? "ON" : "OFF",
                     true, ShellCommand.ToggleVisualLod, null));
                 specs.Add(new RowSpec("Keybinds",
-                    "F5 save · Esc pause/back · / search · M system map · T tech · C missions · X maintenance · H hardware · A area · R fleet · V move · G colony/iso · Q/E iso yaw · Home active region", null,
+                    "1–5 time · Tab overlays · Esc menu · Backspace previous view · Del remove · F5 save", null,
                     false, ShellCommand.None, null));
-                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "screen:main"));
+                specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
                 break;
 
             case Screen.Pause:
                 title = "PAUSED";
-                subtitle = "The simulation clock arrives in M1";
+                subtitle = "Choose a time speed for when you resume";
                 hint = "Esc resume · F5 save";
                 specs.Add(new RowSpec("Resume", null, "Esc", true, ShellCommand.None, "close"));
                 specs.Add(new RowSpec("Save now", "Campaign is also autosaved on every change", "F5",
@@ -3041,13 +3046,12 @@ public partial class ShellOverlay : Node2D
         var startX = panel.Position.X + 28f;
         var y = panel.End.Y - FooterHeight - 42f;
 
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < TimeSpeeds.Length; i++)
             yield return new Rect2(startX + i * (buttonWidth + gap), y, buttonWidth, 30f);
     }
 
     private void DrawTimeControls(Rect2 panel)
     {
-        var labels = new[] { "Pause", "1×", "2×", "4×" };
         var index = 0;
 
         foreach (var rect in TimeButtonRects(panel))
@@ -3057,7 +3061,8 @@ public partial class ShellOverlay : Node2D
             DrawRect(rect, fill);
             DrawRect(rect, active ? new Color(0.35f, 1f, 0.6f, 0.9f) : InfoColor,
                 filled: false, width: active ? 1.5f : 1f);
-            DrawString(_font, new Vector2(rect.Position.X + 12f, rect.Position.Y + 20f), labels[index],
+            var label = TimeSpeeds[index] == 0 ? "Pause" : $"{TimeSpeeds[index]}×";
+            DrawString(_font, new Vector2(rect.Position.X + 10f, rect.Position.Y + 20f), $"{index + 1} · {label}",
                 HorizontalAlignment.Left, -1, 13, active ? new Color(0.7f, 1f, 0.8f) : AccentText);
             index++;
         }
@@ -3065,7 +3070,7 @@ public partial class ShellOverlay : Node2D
         var detail = TimeSpeed == 0
             ? "time paused · space resumes at 1×"
             : $"1 real s = {TimeSpeed} game h · build times advance";
-        DrawString(_font, new Vector2(panel.Position.X + 28f + 4f * 84f + 12f, panel.End.Y - FooterHeight - 20f),
+        DrawString(_font, new Vector2(panel.Position.X + 28f + TimeSpeeds.Length * 84f + 12f, panel.End.Y - FooterHeight - 20f),
             detail, HorizontalAlignment.Left, -1, 11, WarmColor);
     }
 
