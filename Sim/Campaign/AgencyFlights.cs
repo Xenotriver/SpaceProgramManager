@@ -30,7 +30,8 @@ public sealed partial class AgencyCampaign
     public bool TryLaunchLunar(Guid launcherId, LunarMissionGoal goal, OrbitTarget parking,
         LunarWindow window, TranslunarResult approach, double launchLatitudeDeg,
         double launchLongitudeDeg, double diameterM, bool operationalPad,
-        bool overridePrediction, out LunarFlightRecord? flight, out string reason)
+        bool overridePrediction, out LunarFlightRecord? flight, out string reason,
+        Func<DateTimeOffset, string?>? waitForWindow = null)
     {
         flight = null;
         if (!Bodies.TryGetValue(KnownBodies.Earth, out var earth)
@@ -115,7 +116,12 @@ public sealed partial class AgencyCampaign
             outcome = insertion is null ? LunarFlightOutcome.NoCaptureFuel : LunarFlightOutcome.Orbit;
             if (insertion is not null) insertionPoint = closest;
         }
-        var launchDelayHours = (window.LaunchUtc - CurrentDateUtc).TotalHours;
+        if (waitForWindow?.Invoke(window.LaunchUtc) is { } interruption)
+        {
+            reason = interruption;
+            return false;
+        }
+        var launchDelayHours = Math.Max(0, (window.LaunchUtc - CurrentDateUtc).TotalHours);
         AdvanceProduction(launchDelayHours, key => Bodies[key].PartFactoryOperational);
         var arrivalHours = outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
             ? Math.Ceiling(ascent.DurationSeconds / 3600)

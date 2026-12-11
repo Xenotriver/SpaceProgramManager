@@ -167,7 +167,9 @@ the screen on the main thread; `--moon-window` stays synchronous for automation.
 
 On the real Earth bake, a disposable fixture for the authorization smoke can
 be created in one run. Use the Windows console Godot executable for headless
-output. The smoke accepts a recorded flight failure as an outcome and fails
+output. The smoke sets an immediate departure window to isolate authorization
+from the game events that can interrupt a future launch wait. It accepts a
+recorded flight failure as an outcome and fails
 if the click does not dispatch, the save differs, or replay writes to the save.
 
 ```powershell

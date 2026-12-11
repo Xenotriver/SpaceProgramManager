@@ -18,8 +18,9 @@ where it agrees with the current res-6 fine hex / res-3 region bake.
 4. Add selected-hex lunar descent, fuel use, outcome and surface payload.
 5. Finish Flight Control targets, margins, risk and blocking reasons.
 6. Lunar ascent and transfer telemetry replay after saving, ending with the
-   insertion or flyby outcome. Add descent playback and stop the advance to
-   the launch window for decisions and failures.
+   insertion or flyby outcome. The wait to a launch window advances normal
+   simulation steps and stops for pending decisions or installation failures.
+   Add descent playback with landing.
 7. Finish modular pads, engine-family development, quality control and
    delegated production, while retaining player launch approval.
 8. Complete three-body orbital goals, Earth recovery, constellation campaigns,

@@ -131,7 +131,11 @@ and burns the required impulse from the remaining stages. The resulting fuel,
 mass and active stage are saved with the flight. A close passage
 means entering the Moon's approximate sphere of influence; the actual perilune
 may differ from the requested altitude. After saving, the shell replays ascent
-and transfer samples and shows the insertion result. Landing remains open.
+and transfer samples and shows the insertion result. Before committing a
+future departure, Godot advances the loaded campaign in its usual quarter-hour
+steps, synchronizing agency production each step. A pending decision, new
+installation failure or unavailable pad stops the wait before launch.
+Landing remains open.
 Flight Control's orbital map projects the active body's baked region imagery
 (or biome colours) to an equirectangular texture on demand. It draws satellite
 ground tracks from persisted orbital slots and the selected satellite's

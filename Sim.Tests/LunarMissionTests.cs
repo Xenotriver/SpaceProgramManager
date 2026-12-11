@@ -231,6 +231,16 @@ public class LunarMissionTests
         var approach = new TranslunarResult(true, 3_000, 0, 1_000, 800, 72,
             100, [new TranslunarSample(72, 380_000, 1_837.4, 1_000,
                 new Vector3d(1_837.4, 0, 0), new Vector3d(0, 1, 0))]);
+        Assert.False(agency.TryLaunchLunar(launcher.Id, LunarMissionGoal.Flyby,
+            parking, window, approach, 28.5, -80.6, 1.8,
+            true, true, out _, out var interrupted, waitForWindow: utc =>
+            {
+                Assert.Equal(launchUtc, utc);
+                return "Campaign decision";
+            }));
+        Assert.Equal("Campaign decision", interrupted);
+        Assert.False(agency.Body("earth").Launchers[0].Launched);
+        Assert.Empty(agency.LunarFlights);
         Assert.True(agency.TryLaunchLunar(launcher.Id, LunarMissionGoal.Flyby,
             parking, window, approach, 28.5, -80.6, 1.8,
             true, true, out var flight, out var reason), reason);

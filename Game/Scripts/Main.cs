@@ -411,7 +411,7 @@ public partial class Main : Node2D
                 return;
             }
             var before = _agency?.LunarFlights.Count ?? 0;
-            HandleMissionCommand(ShellCommand.FindMoonWindow, null);
+            PrepareImmediateLunarSmokeWindow();
             if (_agencyStore is null || _agency is null
                 || !_shell.ClickLunarAuthorizationForSmoke(LunarMissionGoal.Orbit)
                 || _agency.LunarFlights.Count != before + 1)
@@ -784,8 +784,7 @@ public partial class Main : Node2D
             ? HexGrid.ToLatLon(new H3Index(index)) : (0.0, 0.0);
         var buildings = region is { } active
             ? _campaign.Buildings(active) : Array.Empty<BuildingInstance>();
-        var hasPad = buildings.Any(building => building.DefId is "landing_pad" or "offshore_pad"
-            && building.Status == BuildingStatus.Operational && !building.Paused);
+        var hasPad = HasOperationalLaunchPad(region);
         var hasFactory = buildings.Any(building => building.DefId == EngineFactoryState.BuildingId
             && building.Status == BuildingStatus.Operational && !building.Paused);
         var body = _agency?.Body(_world.BodyKey);
@@ -808,6 +807,11 @@ public partial class Main : Node2D
             _agency is null ? DateTimeOffset.UnixEpoch
                 : ScenarioCalendar.AtGameHour(_agency.EpochUtc, _campaign.Meta.GameTimeHours));
     }
+
+    private bool HasOperationalLaunchPad(ulong? region)
+        => region is { } index && _campaign.Buildings(index).Any(building =>
+            building.DefId is "landing_pad" or "offshore_pad"
+            && building.Status == BuildingStatus.Operational && !building.Paused);
 
     private void ApplyRocketAutomation()
     {
@@ -1546,7 +1550,12 @@ public partial class Main : Node2D
                 var launched = _agency.TryLaunchLunar(launcherId, goal, _moonParking,
                     _moonWindow, _moonApproach, view.LaunchLatitudeDeg,
                     view.LaunchLongitudeDeg, diameter, view.HasPad, overridePrediction,
-                    out var lunarFlight, out var reason);
+                    out var lunarFlight, out var reason, launchUtc =>
+                    {
+                        var interruption = WaitForLunarWindow(launchUtc, view.LaunchRegion);
+                        startHour = _agency.GameTimeHours;
+                        return interruption;
+                    });
                 if (launched && lunarFlight is not null)
                 {
                     _campaign.Tick(_agency.GameTimeHours - startHour);
@@ -1630,6 +1639,48 @@ public partial class Main : Node2D
                 return;
             }
         }
+    }
+
+    private void PrepareImmediateLunarSmokeWindow()
+    {
+        SyncAgencyFromActiveBody(_campaign.Meta);
+        var view = CurrentMissionControlView();
+        _moonParking = MissionProfiles.Target(KnownBodies.Earth, 0, view.LaunchLatitudeDeg);
+        _moonWindow = MoonWindowFinder.Evaluate(_moonParking,
+            view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, view.CurrentUtc, 0.8);
+        _moonApproach = TranslunarTrajectory.Solve(_moonWindow, _moonParking,
+            view.LaunchLatitudeDeg, view.LaunchLongitudeDeg);
+        _moonLaunchRegion = view.LaunchRegion;
+    }
+
+    private string? WaitForLunarWindow(DateTimeOffset launchUtc, ulong? region)
+    {
+        var launchHour = (launchUtc - _agency!.EpochUtc).TotalHours;
+        if (_campaign.Meta.GameTimeHours + 1e-8 >= launchHour)
+            return null;
+        if (_campaign.Meta.PendingEvents.Count > 0)
+            return "Resolve the pending campaign event before waiting for launch.";
+
+        var damaged = _campaign.DamagedInstallations.Select(item => item.Building.Id).ToHashSet();
+        while (_campaign.Meta.GameTimeHours + 1e-8 < launchHour)
+        {
+            _campaign.Tick(Math.Min(CampaignState.MaxTickHours, launchHour - _campaign.Meta.GameTimeHours));
+            SyncAgencyFromActiveBody(_campaign.Meta);
+            if (_campaign.Meta.PendingEvents.Count > 0)
+                return InterruptLunarWait("Launch wait stopped for a campaign decision.");
+            if (_campaign.DamagedInstallations.Any(item => !damaged.Contains(item.Building.Id))
+                || !HasOperationalLaunchPad(region))
+                return InterruptLunarWait("Launch wait stopped for an installation failure or pad outage.");
+        }
+        return null;
+    }
+
+    private string InterruptLunarWait(string reason)
+    {
+        _clock.Reset(_campaign.Meta.GameTimeHours);
+        ApplyTimeSpeed(0);
+        RefreshMarkers();
+        return reason;
     }
 
     private void SaveAfterMissionAction()
