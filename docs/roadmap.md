@@ -659,6 +659,10 @@ stays `Accurate`.
 
 ### M6.5 — Earth biomes and body-aware site/movement scoring (in progress)
 
+**#6, 2026-12-12** — [Earth audit and proposed geography provider](planetary-navigation.md).
+Keep the Res6 bake. Mixed coastal cells need additional display geometry.
+Runtime navigation, relief and benchmarks remain open.
+
 **2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
 taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds
 buildable salt flats. Two full bakes agreed byte for byte on tiles, with 22

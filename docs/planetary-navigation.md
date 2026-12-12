@@ -1,0 +1,74 @@
+# Planetary navigation (#6)
+
+## Earth data audit, 2026-12-12
+
+**Decision: keep the authoritative bake.** The installed Res6 cells support
+navigation and simulation. Faithful rendering of narrow islands requires
+additional coastline geometry. Generating that presentation layer is pending.
+Changing zoom or re-running the current centroid bake cannot recover it.
+
+Run `pipeline/.venv/Scripts/python pipeline/audit_earth_coast.py` from the repo
+root with the real Earth cache present. The command reads local files only.
+Use `--root` for another Earth folder and `--cache` for the source directory.
+The check intentionally targets the #1 desert and salt flat baseline.
+
+- Fingerprint: `earth`, region Res3, fine Res6, 41,162 regions,
+  `generatedUtc=2026-12-12T12:55:33+00:00`. All 14,117,882 children are
+  accounted for by unique parents, H3 child counts, offsets and tile headers.
+- `fine.bin` SHA-256: `8C018828F2D6F4947A418F284013A33E8C6CE49143A964BDAD4409E0A10BE7B6`.
+  The audit checks both sidecars against their metadata and all seven input
+  archives against the size and SHA-256 pins in `pipeline/spm/fetch.py`.
+  See [reproduction and licences](development.md#verify-earth-biomes-issue-1).
+- Natural Earth 1:10m land, lakes, rivers and playas and RESOLVE 2017 zones
+  are rasterised at 60 pixels/degree. ETOPO1 ice surface (one arcminute)
+  and Blue Marble December 2004 colour are sampled at 16 pixels/degree
+  for classification. Each H3 record stores just one biome and elevation.
+  Inland water elevations are clamped to at most −5 m by the current pipeline.
+
+### Florida controls
+
+Coverage is the approximate planar area of the cell inside the source land
+polygon, before subtracting lakes and rivers. It diagnoses mixed cells and
+must never become a placement threshold. Coordinates live in the audit script.
+
+| Site | Res3 / child ordinal | Baked biome | Metres | Land cover |
+|---|---|---|---:|---:|
+| Orlando | 591179502147600383 / 1 | Forest | 31 | 100% |
+| Okeechobee | 591179708306030591 / 182 | Lake | −5 | 100% |
+| Cape Canaveral, both points | 591179639586553855 / 197 | Ocean | 7 | 22.3% |
+| Kennedy Space Center | 591179639586553855 / 204 | Shore | 5 | 94.6% |
+| Key Largo | 591179227269693439 / 97 | Ocean | 1 | 12.4% |
+| Marathon | 591169400384520191 / 124 | Ocean | 0 | 12.0% |
+| Key West | 591169400384520191 / 288 | Ocean | −9 | 18.0% |
+| Atlantic | 591179639586553855 / 311 | Ocean | −206 | 0% |
+
+At 28.46°N, the source contains 80.54°W on land and 80.53°W at sea in the
+same cell. All three Keys points lie on mapped land with offshore centroids.
+The positive ocean sample and negative island sample rule out elevation sign
+as a land mask. AreaView currently includes bathymetry in the relief range
+and sends water to the window minimum. That can exaggerate coastal cliffs.
+
+## Proposed provider contract and verification order
+
+1. A read-only Sim provider backed by `BodyWorld` resolves a focus to its H3
+   parent, child ordinal, biome, water kind and stored elevation. Res4/5
+   summaries aggregate actual Res6 descendants. Finer display detail keeps
+   the Res6 identity. A window query takes a focus and a region selection
+   policy, returns unique parent IDs in stable order and permits a later M7
+   jurisdiction policy. No campaign mutations or settlement logic.
+2. Globe and LOD share the focus. A click selects it. Only an explicit open
+   action passes the same selection to Area/Diorama. Future landing, settlement
+   and orbital planning tools can query the same authoritative coordinates.
+3. Generate a separate render asset from pinned Natural Earth land polygons,
+   clipped in regional batches with shared edge coordinates. Include mixed
+   ocean cells. Bind its metadata to the bake fingerprint, tile and source
+   hashes, format version and payload checksum. Ignore missing or mismatched
+   assets and fall back to Res6. Do not rewrite the manifest or saves.
+4. Render ocean at 0 m, exclude seafloor depths from relief scaling, preserve
+   low coasts and use flat lake surfaces and river strokes. Never feed display
+   heights or outlines back into movement, scoring or placement. A visible
+   island in an ocean-class cell still cannot host a land building.
+5. Before acceptance, test synthetic mixed cells, compare both Cape points
+   and all three Keys against the rendered mask, check inland water and time
+   real and synthetic zoom, focus and area transitions. These runtime tests
+   and benchmarks remain open. The audit only establishes the data baseline.
