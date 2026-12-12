@@ -1,5 +1,8 @@
 # Planetary navigation (#6)
 
+Accepted on 2026-12-12 at implementation commit `18f60e9` on
+`codex/m65-planetary-navigation`.
+
 ## Earth data audit, 2026-12-12
 
 **Decision: keep the authoritative bake.** The installed Res6 cells support

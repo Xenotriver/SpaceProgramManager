@@ -659,7 +659,7 @@ stays `Accurate`.
 
 ### M6.5 — Earth biomes and body-aware site/movement scoring (in progress)
 
-**#6, implemented 2026-12-12** — [Planetary navigation and Earth audit](planetary-navigation.md).
+**#6, completed and accepted 2026-12-12** — [Planetary navigation and Earth audit](planetary-navigation.md).
 Optional Natural Earth geometry adds detailed shorelines within mixed Res6
 cells while preserving the original tile bake and placement rules.
 Coastal relief passed manual visual inspection on 2026-12-12. The geography
