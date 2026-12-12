@@ -24,7 +24,7 @@ public enum AreaProjectionMode
 }
 
 /// <summary>
-/// Multi-region operations view. It shows the active region and two rings of H3
+/// Multi-region operations view. It shows the active region and one to three rings of H3
 /// neighbours, with rover tracks and location markers. The same tiles can be
 /// presented as a flat tangent-plane map or as one isometric faceted diorama,
 /// and both projections share the five region overlays.
@@ -272,6 +272,8 @@ public partial class AreaView : Node2D
 
     /// <summary>Binds the optional presentation-only fluid sidecar.</summary>
     public void SetFluid(FluidOverlay? fluid) => _fluid = fluid;
+    public CoastGeometry? Coast { get; init; }
+    private CoastWindow _coast = new();
 
     /// <summary>True when fluid strokes are available for this body.</summary>
     public bool HasFluid => _fluid is not null;
@@ -293,7 +295,6 @@ public partial class AreaView : Node2D
         GetViewport().SizeChanged += OnViewportResized;
         SetProcessUnhandledInput(true);
     }
-
 
     /// <summary>Render the same geography window that the campaign installed.</summary>
     public void Load(BodyWorld world, CampaignState campaign, IReadOnlyList<ulong> regionIndices)
@@ -346,6 +347,8 @@ public partial class AreaView : Node2D
         var min = new Vector2(float.MaxValue, float.MaxValue);
         var max = new Vector2(float.MinValue, float.MinValue);
         var surface = new ReliefMath.SurfaceRange();
+        _coast = new CoastWindow();
+        Func<Vector3, Vector2> project = unit => Project(unit, east, north);
 
         foreach (var tile in window)
         {
@@ -406,8 +409,9 @@ public partial class AreaView : Node2D
 
                 var elevation = tile.ElevationM(ordinal);
                 elevations.Add(elevation);
-                water.Add(biome.IsWater);
-                surface.Include(elevation, biome.WaterKind);
+                var mixed = _coast.Add(globalIndex, Coast?.Project((ulong)cell, biome.WaterKind, project));
+                water.Add(biome.IsWater || mixed);
+                surface.Include(elevation, mixed ? WaterKind.Ocean : biome.WaterKind);
 
                 for (var v = 0; v < polygon.Length; v++)
                 {
@@ -451,7 +455,7 @@ public partial class AreaView : Node2D
         _terrainFills = elevations
             .Select((elevation, i) => water[i]
                 ? _biomeFills[i]
-                : TerrainPalette.For(surface.HeightAboveBase(elevation, false) / elevationSpan))
+                : TerrainPalette.For(surface.HeightAboveBase(elevation, false) / elevationSpan, world.BodyKey))
             .ToArray();
         _siteFills = Array.Empty<Color>();
         _siteScoreMin = 0.0;
@@ -495,7 +499,7 @@ public partial class AreaView : Node2D
         }
 
         GD.Print($"area: {_areas.Count} regions · {_centers.Length} hexes · " +
-                 $"surface {TerrainMinM}..{TerrainMaxM} m · relief {relief:F2}");
+                 $"surface {TerrainMinM}..{TerrainMaxM} m · relief {relief:F2} · coast triangles {_coast.VertexCount / 3}");
 
         _origin = -((min + max) * 0.5f);
         _span = max - min;
@@ -508,7 +512,7 @@ public partial class AreaView : Node2D
         UpdateFills();
 
         _diorama = new AreaDiorama(_centers, _corners, _cornerKeys, _heights,
-            _cornerHeights, _fills);
+            _cornerHeights, _fills, CoastWindow.Show(_overlay) ? _coast : null);
         _diorama.Rotate(_yawSteps);
         FitIso();
 
@@ -658,7 +662,7 @@ public partial class AreaView : Node2D
             RegionViewMode.Imagery when HasImagery => _imageryFills,
             _ => _biomeFills,
         };
-        _diorama?.SetFills(_fills);
+        _diorama?.SetFills(_fills, CoastWindow.Show(_overlay) ? _coast : null);
     }
 
     /// <summary>Scores every visible cell once and caches the area-wide ramp.</summary>
@@ -1022,7 +1026,8 @@ public partial class AreaView : Node2D
 
     private void BuildFillMesh()
     {
-        var vertexCount = 0;
+        var coast = CoastWindow.Show(_overlay) ? _coast : null;
+        var vertexCount = coast?.VertexCount ?? 0;
         foreach (var polygon in _corners)
             vertexCount += polygon.Length * 3;
 
@@ -1038,6 +1043,7 @@ public partial class AreaView : Node2D
             var center = _centers[i];
             var polygon = _corners[i];
             var color = terrain ? _terrainFills[i] : _fills[i];
+            color = coast?.Base(i, color) ?? color;
             var baseLuma = Mathf.Max(1e-4f, color.R + color.G + color.B);
 
             for (var v = 0; v < polygon.Length; v++)
@@ -1062,6 +1068,7 @@ public partial class AreaView : Node2D
                 vertices[index] = polygon[next];
                 colors[index++] = facetColor;
             }
+            coast?.Append(i, vertices, colors, ref index);
         }
 
         if (terrain)

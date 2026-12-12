@@ -82,6 +82,7 @@ public partial class LodProbe : Node2D
     }
 
     private BodyWorld _world = null!;
+    public CoastGeometry? Coast { get; init; }
     private H3Index _anchor;
     private Vector3 _center;
     private Vector3 _east;
@@ -93,6 +94,7 @@ public partial class LodProbe : Node2D
     private readonly HashSet<(H3Index, int)> _queued = new();
     private readonly List<ulong> _underlayIds = new();
     private MeshInstance2D? _underlayNode;
+    private ShaderMaterial? _backdrop;
     private ArrayMesh? _underlayMesh;
     private int _underlayBuilds;
     private ulong _clock;
@@ -137,7 +139,10 @@ public partial class LodProbe : Node2D
     public int CurrentTier => _focusTier;
 
     /// <summary>H3 resolution drawn at the focus.</summary>
-    public int CurrentResolution => TierResolutions[_focusTier];
+    public int CurrentResolution => ResolutionFor(_focusTier);
+
+    private int ResolutionFor(int tier) => Coast is null
+        ? TierResolutions[tier] : Math.Min(TierResolutions[tier], _world.FineResolution);
 
     /// <summary>Current logarithmic camera zoom.</summary>
     public float Zoom => _zoom;
@@ -149,7 +154,7 @@ public partial class LodProbe : Node2D
     public int PendingBuilds => _buildQueue.Count;
 
     /// <summary>Unit vector of the current focus, for handover to the globe camera.</summary>
-    public Vector3 FocusUnit => ToUnitVector(_focus.ToLatLng());
+    public Vector3 FocusUnit => CameraGround();
 
     /// <summary>Shows or hides the preview and toggles its input/process work.</summary>
     public void SetActive(bool active)
@@ -163,6 +168,8 @@ public partial class LodProbe : Node2D
     /// <summary>Binds the probe to one region and builds the initial focus neighbourhood.</summary>
     public void Initialize(
         BodyWorld world,
+        ArrayMesh globeMesh,
+        Vector3? cameraCenter,
         ulong parentIndex,
         float zoom,
         float sweepSeconds,
@@ -184,9 +191,22 @@ public partial class LodProbe : Node2D
         _pressMoved = false;
 
         BuildBasis(_anchor);
+        if (cameraCenter is { } unit)
+        {
+            var point = Project(unit);
+            var size = GetViewportRect().Size;
+            _pan -= new Vector2(point.X, -point.Y) * (Mathf.Min(size.X, size.Y) * 0.42f * _zoom);
+        }
         _focus = CellFor(CameraGround());
         _focusTier = TierForZoom(_zoom, -1);
         BuildWhiteTexture();
+        if (_backdrop is null)
+        {
+            _backdrop = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/GlobeCells.gdshader") };
+            _backdrop.SetShaderParameter("local_map", true);
+            AddChild(new MeshInstance2D { Mesh = globeMesh, Material = _backdrop, ZIndex = 8 });
+            GetViewport().SizeChanged += ApplyTransforms;
+        }
         RefreshTiles(immediate: true);
         ApplyTransforms();
         TrackMemory();
@@ -261,24 +281,6 @@ public partial class LodProbe : Node2D
 
         if (fading)
             QueueRedraw();
-    }
-
-    public override void _Draw()
-    {
-        var size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.02f, 0.03f, 0.05f, 1f));
-
-        var focus = _tiles[_focus];
-        var resolution = TierResolutions[_focusTier];
-        var text = $"VISUAL LOD · focus {_focus} · Res {resolution} · " +
-                   $"{focus.Tiers[_focusTier]?.Cells ?? 0} cells · radius {ParentRadii[_focusTier]} · " +
-                   $"{_tiles.Count} parents · queue {_buildQueue.Count} · zoom {_zoom:F1} · " +
-                   $"loads {_loads} / evictions {_evictions} / max {_maxLoadMs} ms · " +
-                   "baked geography · click to lock · Enter opens area";
-        if (focus.FromTier != focus.CurrentTier && focus.FadeElapsed < CrossfadeSeconds)
-            text += $" · crossfade {focus.FromTier}→{focus.CurrentTier}";
-
-        DrawString(ThemeDB.FallbackFont, new Vector2(18f, 30f), text, fontSize: 15);
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -359,8 +361,12 @@ public partial class LodProbe : Node2D
         var origin = size * 0.5f + _pan;
         var projected = (screen - origin) / new Vector2(radius * _zoom, -radius * _zoom);
         var unit = (_center + _east * projected.X + _north * projected.Y).Normalized();
-        var hit = CellFor(unit, CurrentResolution);
-        var cell = HexGrid.Region(hit, _world.RegionResolution);
+        var cell = CellFor(unit, _world.RegionResolution);
+        if (_tiles.TryGetValue(cell, out var tile) && tile.Wanted && tile.CurrentTier >= 0)
+        {
+            var hit = CellFor(unit, ResolutionFor(VisibleTier(tile)));
+            cell = HexGrid.Region(hit, _world.RegionResolution);
+        }
 
         if (!_world.TryGetRegionEntry((ulong)cell, out var entry))
             return false;
@@ -378,6 +384,7 @@ public partial class LodProbe : Node2D
             return;
 
         var tier = TierForZoom(next, _focusTier);
+        _pan *= next / _zoom;
         _zoom = next;
         if (tier != _focusTier)
             GD.Print($"lod tier: {_focusTier}->{tier} at zoom {_zoom:F2} · " +
@@ -413,8 +420,8 @@ public partial class LodProbe : Node2D
         return thresholds;
     }
 
-    private static string TierChain()
-        => string.Join("/", TierResolutions);
+    private string TierChain()
+        => string.Join("/", Enumerable.Range(0, TierResolutions.Length).Select(ResolutionFor));
 
     private void UpdateFocus()
     {
@@ -651,7 +658,7 @@ public partial class LodProbe : Node2D
         ApplyTileAppearance(tile);
         if (tile.Index == _focus)
             GD.Print($"lod crossfade: focus {from}->{target} " +
-                     $"cells={tile.Tiers[target]?.Cells ?? 0} res={TierResolutions[target]}");
+                     $"cells={tile.Tiers[target]?.Cells ?? 0} res={ResolutionFor(target)}");
     }
 
     private static int VisibleTier(ParentTile tile)
@@ -673,10 +680,13 @@ public partial class LodProbe : Node2D
             return;
 
         var stopwatch = Stopwatch.StartNew();
+        // A finer H3 boundary would cut across the Res6 coastline triangles.
+        // Keep their exact footprint while the camera continues to zoom.
+        var resolution = ResolutionFor(tier);
         var cells = tier == 0
             ? new[] { tile.Index }
-            : tile.Index.GetChildrenForResolution(TierResolutions[tier]).ToArray();
-        var mesh = BuildMesh(cells, tile, TierResolutions[tier]);
+            : tile.Index.GetChildrenForResolution(resolution).ToArray();
+        var mesh = BuildMesh(cells, tile, resolution);
         var node = new MeshInstance2D
         {
             Mesh = mesh,
@@ -697,7 +707,7 @@ public partial class LodProbe : Node2D
         _lastLoadMs = stopwatch.ElapsedMilliseconds;
         _maxLoadMs = Math.Max(_maxLoadMs, _lastLoadMs);
         if (tier > 0 || _lastLoadMs >= 5 || _loads <= 7)
-            GD.Print($"lod load: parent={tile.Index} tier={tier} res={TierResolutions[tier]} " +
+            GD.Print($"lod load: parent={tile.Index} tier={tier} res={resolution} " +
                      $"cells={cells.Length} ms={_lastLoadMs}");
     }
 
@@ -786,6 +796,7 @@ public partial class LodProbe : Node2D
     {
         var vertices = new List<Vector3>(cells.Length * 18);
         var colors = new List<Color>(cells.Length * 18);
+        Func<Vector3, Vector2> project = Project;
         var codes = resolution > _world.RegionResolution &&
                     _world.TryGetRegionEntry((ulong)tile.Index, out _)
             ? _world.Geography.Biomes((ulong)tile.Index, resolution)
@@ -802,7 +813,11 @@ public partial class LodProbe : Node2D
             var key = resolution > _world.FineResolution
                 ? HexGrid.Region(cells[i], _world.FineResolution)
                 : cells[i];
-            var fill = codes is null ? tile.BaseColor : BiomePalette.For(_world.Biomes[codes[(ulong)key]].Id);
+            var biome = codes is null ? null : _world.Biomes[codes[(ulong)key]];
+            var land = resolution == _world.FineResolution && biome is not null
+                ? Coast?.Project((ulong)key, biome.WaterKind, project) : null;
+            var fill = land is not null ? CoastWindow.Sea :
+                biome is null ? tile.BaseColor : BiomePalette.For(biome.Id);
 
             for (var v = 0; v < boundary.Count; v++)
             {
@@ -810,6 +825,9 @@ public partial class LodProbe : Node2D
                 WriteVertex(Project(ToUnitVector(boundary[v])), fill, vertices, colors);
                 WriteVertex(Project(ToUnitVector(boundary[(v + 1) % boundary.Count])), fill, vertices, colors);
             }
+            if (land is not null)
+                foreach (var vertex in land)
+                    WriteVertex(vertex, CoastWindow.Land, vertices, colors);
         }
 
         var arrays = new Godot.Collections.Array();
@@ -834,7 +852,7 @@ public partial class LodProbe : Node2D
             _selection = new Line2D { Closed = true, Width = 2f, DefaultColor = Colors.White, ZIndex = 20 };
             AddChild(_selection);
         }
-        if (_selectedRegion is not ulong id || !_tiles.TryGetValue(new H3Index(id), out var tile) || !tile.Wanted)
+        if (_selectedRegion is not ulong id || ToUnitVector(new H3Index(id).ToLatLng()).Dot(_center) <= 0.2f)
         {
             _selection.Visible = false;
             return;
@@ -842,7 +860,7 @@ public partial class LodProbe : Node2D
         var size = GetViewportRect().Size;
         var radius = Mathf.Min(size.X, size.Y) * 0.42f * _zoom;
         var scale = new Vector2(radius, -radius);
-        _selection.Points = tile.Index.GetCellBoundaryVertices()
+        _selection.Points = new H3Index(id).GetCellBoundaryVertices()
             .Select(v => size * 0.5f + _pan + Project(ToUnitVector(v)) * scale).ToArray();
         _selection.Visible = true;
     }
@@ -923,6 +941,11 @@ public partial class LodProbe : Node2D
         var radius = Mathf.Min(size.X, size.Y) * 0.42f;
         var scale = new Vector2(radius * _zoom, -radius * _zoom);
         var origin = size * 0.5f + _pan;
+        _backdrop?.SetShaderParameter("map_center", _center);
+        _backdrop?.SetShaderParameter("map_east", _east);
+        _backdrop?.SetShaderParameter("map_north", _north);
+        _backdrop?.SetShaderParameter("globe_center", origin);
+        _backdrop?.SetShaderParameter("globe_scale", scale.X);
 
         if (_underlayNode is not null)
         {
@@ -993,7 +1016,7 @@ public partial class LodProbe : Node2D
         _holdFade = true;
         ApplyTileAppearance(tile);
         GD.Print($"lod hold crossfade: parent={tile.Index} {from}->{to} " +
-                 $"res={TierResolutions[from]}->{TierResolutions[to]} at {fraction:F2}");
+                 $"res={ResolutionFor(from)}->{ResolutionFor(to)} at {fraction:F2}");
     }
 
     private void TrackMemory()

@@ -178,6 +178,8 @@ public partial class RegionView : Node2D
 
     /// <summary>Binds the optional presentation-only fluid sidecar.</summary>
     public void SetFluid(FluidOverlay? fluid) => _fluid = fluid;
+    public CoastGeometry? Coast { get; init; }
+    private CoastWindow _coast = new();
 
     /// <summary>True when fluid strokes are available for this body.</summary>
     public bool HasFluid => _fluid is not null;
@@ -274,6 +276,8 @@ public partial class RegionView : Node2D
         var biomesPresent = new List<string>();
         var borderPointCount = 0;
         var surface = new ReliefMath.SurfaceRange();
+        _coast = new CoastWindow();
+        Func<Vector3, Vector2> project = p => Project(p, regionCenter, east, north);
 
         for (var i = 0; i < count; i++)
         {
@@ -285,7 +289,8 @@ public partial class RegionView : Node2D
             _elevations[i] = record.ElevationM;
             _craters[i] = record.Crater;
             _water[i] = biome.IsWater;
-            surface.Include(record.ElevationM, biome.WaterKind);
+            var mixed = _coast.Add(i, Coast?.Project((ulong)cells[i], biome.WaterKind, project));
+            surface.Include(record.ElevationM, mixed ? WaterKind.Ocean : biome.WaterKind);
             _buildable[i] = biome.Buildable;
 
             if (!biomesPresent.Contains(biome.Id))
@@ -321,7 +326,7 @@ public partial class RegionView : Node2D
         {
             _terrainFills[i] = _water[i]
                 ? _biomeFills[i]
-                : TerrainPalette.For(surface.HeightAboveBase(_elevations[i], false) / elevationSpan);
+                : TerrainPalette.For(surface.HeightAboveBase(_elevations[i], false) / elevationSpan, world.BodyKey);
 
             var biomeFill = _biomeFills[i];
             _buildingFills[i] = new Color(biomeFill.R * 0.32f, biomeFill.G * 0.32f, biomeFill.B * 0.32f, 1f);
@@ -459,7 +464,8 @@ public partial class RegionView : Node2D
 
     private void BuildFillMesh(Color[] fills)
     {
-        var vertexCount = 0;
+        var coast = CoastWindow.Show(ViewMode) ? _coast : null;
+        var vertexCount = coast?.VertexCount ?? 0;
         for (var i = 0; i < _corners.Length; i++)
             vertexCount += _corners[i].Length * 3;
 
@@ -471,7 +477,7 @@ public partial class RegionView : Node2D
         {
             var center = _centers[i];
             var corners = _corners[i];
-            var color = fills[i];
+            var color = coast?.Base(i, fills[i]) ?? fills[i];
 
             for (var v = 0; v < corners.Length; v++)
             {
@@ -484,6 +490,7 @@ public partial class RegionView : Node2D
                 vertices[index] = corners[(v + 1) % corners.Length];
                 colors[index++] = color;
             }
+            coast?.Append(i, vertices, colors, ref index);
         }
 
         var arrays = new Godot.Collections.Array();

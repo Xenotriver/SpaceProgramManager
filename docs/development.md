@@ -362,10 +362,13 @@ pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16
 pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16 --jobs 4
 
 # Earth bakes real geography: Natural Earth and RESOLVE vectors + NOAA ETOPO1 relief +
-# NASA Blue Marble colour. Run the three stages in order after any source change.
+# NASA Blue Marble colour. Regenerate optional layers after changing the tile bake.
 pipeline/.venv/Scripts/python pipeline/bake_earth.py
 pipeline/.venv/Scripts/python pipeline/bake_imagery.py --body=earth --ppd=16
 pipeline/.venv/Scripts/python pipeline/bake_fluid.py --body=earth
+# Optional coast geometry for real Earth only (Shapely >= 2.1, GEOS >= 3.10).
+# Run this step alone to add coastlines to an existing real bake.
+pipeline/.venv/Scripts/python pipeline/bake_coast.py
 
 # The deterministic CI fixture stays available and byte-identical (D45).
 pipeline/.venv/Scripts/python pipeline/bake_earth.py --synthetic --out _ci/earth

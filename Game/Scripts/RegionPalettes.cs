@@ -18,8 +18,15 @@ public static class TerrainPalette
         Color.FromHtml("#e8e2d2"),
     };
 
-    /// <summary>Colour for an elevation normalised to 0..1 within the region.</summary>
-    public static Color For(double t) => PaletteRamp.Sample(Stops, t);
+    // Keep near-sea-level land legible next to ocean blue.
+    private static readonly Color[] EarthStops =
+    {
+        Color.FromHtml("#729465"), Color.FromHtml("#96a86c"), Color.FromHtml("#ad9d70"),
+        Color.FromHtml("#aa8869"), Color.FromHtml("#b6a79b"), Color.FromHtml("#eeeae2"),
+    };
+
+    public static Color For(double t, string bodyKey) =>
+        PaletteRamp.Sample(bodyKey == Sim.World.KnownBodies.Earth ? EarthStops : Stops, t);
 }
 
 /// <summary>

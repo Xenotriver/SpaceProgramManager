@@ -8,7 +8,7 @@ pandas
 rasterio
 geopandas
 pyproj
-shapely
+shapely>=2.1
 
 # Data acquisition
 requests

@@ -69,6 +69,7 @@ public partial class Main : Node2D
 
     private BodyWorld _world = null!;
     private SurfaceImagery? _imagery;
+    private CoastGeometry? _coast;
     private Texture2D? _orbitalMapTexture;
     private string? _orbitalMapBodyKey;
     private FluidOverlay? _fluid;
@@ -184,6 +185,7 @@ public partial class Main : Node2D
         _world = OpenBody(bodyKey);
         _fingerprints = AvailableFingerprints(_world);
         _imagery = SurfaceImagery.TryLoad(_world);
+        _coast = CoastGeometry.TryLoad(_world);
         if (_imagery is not null)
         {
             GD.Print($"surface imagery: {_imagery.SourceName} " +
@@ -208,7 +210,7 @@ public partial class Main : Node2D
         _globe.RegionHovered += OnRegionHovered;
         _globe.RegionSelected += OnRegionSelected;
 
-        _regionView = new RegionView { Visible = false };
+        _regionView = new RegionView { Visible = false, Coast = _coast };
         _regionView.SetImagery(_imagery);
         _regionView.SetFluid(_fluid);
         _worldLayer.AddChild(_regionView);
@@ -221,7 +223,7 @@ public partial class Main : Node2D
         _regionView.ViewModeChanged += OnViewModeChanged;
         _regionView.BaseSpeedKmh = FloatArgument("--speed", (float)CampaignDefaults.DefaultRoverSpeedKmh);
 
-        _areaView = new AreaView { Visible = false };
+        _areaView = new AreaView { Visible = false, Coast = _coast };
         _areaView.SetImagery(_imagery);
         _areaView.SetFluid(_fluid);
         _worldLayer.AddChild(_areaView);
@@ -236,7 +238,7 @@ public partial class Main : Node2D
             pair => pair.Value.DisplayName,
             StringComparer.Ordinal);
 
-        _managementView = new ManagementView { Visible = false };
+        _managementView = new ManagementView { Visible = false, Coast = _coast };
         _managementView.SetImagery(_imagery);
         _managementView.SetFluid(_fluid);
         _worldLayer.AddChild(_managementView);
@@ -2943,6 +2945,7 @@ public partial class Main : Node2D
 
         _lodProbe = new LodProbe
         {
+            Coast = _coast,
             Visible = false,
             ProcessMode = ProcessModeEnum.Disabled,
         };
@@ -2958,19 +2961,7 @@ public partial class Main : Node2D
 
         // Automation keeps the deterministic zoom-1 start; normal play carries
         // the globe camera's current zoom into the LOD view.
-        return _globeLodForced ? 1f : MapZoom(_globe.Zoom, 0.6f, 12f);
-    }
-
-    private static float MapZoom(float value, float sourceMin, float sourceMax)
-    {
-        var progress = Math.Clamp((value - sourceMin) / (sourceMax - sourceMin), 0f, 1f);
-        return Mathf.Pow(128f, progress);
-    }
-
-    private static float GlobeZoomForLod(float lodZoom)
-    {
-        var progress = (float)Math.Log(Math.Max(1f, lodZoom), 128f);
-        return 0.6f + (12f - 0.6f) * Math.Clamp(progress, 0f, 1f);
+        return _globeLodForced ? 1f : _globe.Zoom;
     }
 
     private ulong ForcedLodRegionIndex()
@@ -3056,7 +3047,7 @@ public partial class Main : Node2D
         }
 
         if (!_globeLodForced && _lodProbe is not null
-            && GlobeZoomForLod(_lodProbe.Zoom) < GlobeLodExitZoom)
+            && _lodProbe.Zoom < GlobeLodExitZoom)
         {
             ExitGlobeLod();
         }
@@ -3077,6 +3068,8 @@ public partial class Main : Node2D
         _lodProbe.SelectedRegion = _globe.SelectedRegion;
         _lodProbe.Initialize(
             _world,
+            _globe.BiomeMesh,
+            _globeLodForced ? null : _globe.CameraFocusUnit,
             _globeLodForced ? ForcedLodRegionIndex() : GlobeFocusRegionIndex(),
             LodStartZoom(),
             FloatArgument("--lod-sweep", 0f),
@@ -3109,7 +3102,7 @@ public partial class Main : Node2D
             _globe.SetView(
                 Mathf.RadToDeg(yaw),
                 Mathf.RadToDeg(pitch),
-                GlobeZoomForLod(_lodProbe.Zoom));
+                _lodProbe.Zoom);
         }
 
         _globeLodActive = false;
@@ -3470,10 +3463,10 @@ public partial class Main : Node2D
             $"focus {new H3Index(LodFocusRegionIndex())} · Res {_lodProbe?.CurrentResolution ?? _world.RegionResolution} · zoom {_lodProbe?.Zoom ?? 1f:F1}",
             HorizontalAlignment.Left, -1, 12, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 78),
-            $"Baked Res {_world.FineResolution} biomes · coarser tiers show the local majority",
+            $"Res {_world.FineResolution} biomes · zoom out for regional data",
             HorizontalAlignment.Left, -1, 12, AccentText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 100),
-            _globe.SelectedRegion is ulong locked ? $"Locked {new H3Index(locked)} · Enter/A opens area" : "Click to lock a region · Enter/A opens area",
+            _globe.SelectedRegion is ulong locked ? $"Locked {new H3Index(locked)} · Enter/A" : "Click to lock · Enter/A opens area",
             HorizontalAlignment.Left, -1, 12, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 124),
             "Zoom out or Settings to return · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
@@ -3610,7 +3603,7 @@ public partial class Main : Node2D
                 break;
 
             case RegionViewMode.Terrain:
-                DrawRamp(TerrainPalette.For, y);
+                DrawRamp(t => TerrainPalette.For(t, _world.BodyKey), y);
                 break;
 
             case RegionViewMode.SiteScore:
@@ -3654,7 +3647,7 @@ public partial class Main : Node2D
             $"{_areaView.RegionCount} regions · {_areaView.HexCount} hexes · res {_world.FineResolution}",
             HorizontalAlignment.Left, -1, 12, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
-            $"H3 {new H3Index(_areaView.CenterRegion)} · {_areaRings} rings · , / . resize", HorizontalAlignment.Left, -1, 11, MutedText);
+            $"H3 {new H3Index(_areaView.CenterRegion)} · radius {_areaRings} · , / . resize", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
             $"overlay: {ModeName(mode)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.55f, 0.85f, 1f));
@@ -3684,7 +3677,7 @@ public partial class Main : Node2D
                     : mode == RegionViewMode.Buildings
                         ? $"{_areaView.BuildingCount} installation(s) across the area"
                         : mode == RegionViewMode.Imagery && _areaView.HasImagery
-                            ? _imagery?.SourceName ?? "surface imagery"
+                            ? FitText(_imagery?.SourceName ?? "surface imagery", 40)
                             : "area-wide legend",
             HorizontalAlignment.Left, -1, 11, MutedText);
 
@@ -3716,7 +3709,7 @@ public partial class Main : Node2D
                 break;
 
             case RegionViewMode.Terrain:
-                DrawRamp(TerrainPalette.For, y);
+                DrawRamp(t => TerrainPalette.For(t, _world.BodyKey), y);
                 break;
 
             case RegionViewMode.SiteScore:
@@ -3920,7 +3913,7 @@ public partial class Main : Node2D
                 break;
 
             case RegionViewMode.Terrain:
-                DrawRamp(TerrainPalette.For, y);
+                DrawRamp(t => TerrainPalette.For(t, _world.BodyKey), y);
                 break;
 
             case RegionViewMode.SiteScore:

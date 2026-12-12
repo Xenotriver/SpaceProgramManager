@@ -5,11 +5,11 @@ using System.Linq;
 using Godot;
 
 /// <summary>
-/// Isometric presentation of the seven-region <see cref="AreaView"/> mosaic.
+/// Isometric presentation of the current <see cref="AreaView"/> mosaic.
 ///
 /// The geometry mirrors the colony diorama: every fine hex is a six-triangle fan
 /// from its own elevation to corner heights averaged across the hexes that meet
-/// there, with a skirt only on the outer edge of the seven-tile slab. The result
+/// there, with a skirt only on the outer edge of the slab. The result
 /// is one <see cref="ArrayMesh"/> so the whole area costs a single draw call.
 ///
 /// Corner heights and the palette are recomputed when relief, orbit or overlay
@@ -44,6 +44,7 @@ public sealed class AreaDiorama
     private float[] _heights;
     private int[] _order;
     private Color[] _fills;
+    private CoastWindow? _coast;
     private Rect2 _bounds;
 
     private int _yawSteps;
@@ -59,12 +60,14 @@ public sealed class AreaDiorama
         string[][] cornerKeys,
         float[] baseHeights,
         float[][] baseCornerHeights,
-        Color[] fills)
+        Color[] fills,
+        CoastWindow? coast)
     {
         _centers = centers;
         _corners = corners;
         _baseHeights = baseHeights;
         _baseCornerHeights = baseCornerHeights;
+        _coast = coast;
         _fills = fills;
 
         var cornerIdsByKey = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -107,7 +110,7 @@ public sealed class AreaDiorama
             var boundary = new bool[ids.Length];
             for (var v = 0; v < ids.Length; v++)
             {
-                // Only the rim of the seven-tile mosaic is a boundary; internal
+                // Only the rim of the mosaic is a boundary; internal
                 // region joints are shared by two hexes and get no skirt.
                 boundary[v] = edgeCounts[EdgeKey(ids[v], ids[(v + 1) % ids.Length])] == 1;
                 if (boundary[v])
@@ -199,8 +202,9 @@ public sealed class AreaDiorama
     }
 
     /// <summary>Swaps the palette used by the next mesh rebuild.</summary>
-    public void SetFills(Color[] fills)
+    public void SetFills(Color[] fills, CoastWindow? coast)
     {
+        _coast = coast;
         _fills = fills;
         _meshDirty = true;
     }
@@ -254,7 +258,10 @@ public sealed class AreaDiorama
 
     private void BuildMesh()
     {
-        var topVertices = _corners.Sum(polygon => polygon.Length * 3);
+        var topVertices = _corners.Sum(polygon => polygon.Length * 3) + (_coast?.VertexCount ?? 0);
+        var cos = Mathf.Cos(_yaw);
+        var sin = Mathf.Sin(_yaw);
+        Func<Vector2, Vector2> project = p => IsoProjection.Project(IsoProjection.Rotate(p, _homePivot, cos, sin), 0);
         var skirtVertices = _boundaryEdges.Sum(edges => edges.Count(boundary => boundary) * 6);
         var vertices = new Vector2[topVertices + skirtVertices];
         var colors = new Color[topVertices + skirtVertices];
@@ -268,7 +275,7 @@ public sealed class AreaDiorama
             var plane = _rotatedCorners[i];
             var center = _rotatedCenters[i];
             var isoCorners = _isoCorners[i];
-            var fill = _fills[i];
+            var fill = _coast?.Base(i, _fills[i]) ?? _fills[i];
             var height = _heights[i];
             var n = plane.Length;
             var baseLuma = Mathf.Max(1e-4f, fill.R + fill.G + fill.B);
@@ -289,6 +296,7 @@ public sealed class AreaDiorama
                 vertices[index] = isoCorners[next];
                 colors[index++] = facet;
             }
+            _coast?.Append(i, vertices, colors, ref index, project);
 
             for (var v = 0; v < n; v++)
             {

@@ -659,12 +659,13 @@ stays `Accurate`.
 
 ### M6.5 — Earth biomes and body-aware site/movement scoring (in progress)
 
-**#6, 2026-12-12** — [Earth audit and proposed geography provider](planetary-navigation.md).
-Keep the Res6 bake. Mixed coastal cells need additional display geometry.
+**#6, implemented 2026-12-12** — [Planetary navigation and Earth audit](planetary-navigation.md).
+Optional Natural Earth geometry adds detailed shorelines within mixed Res6
+cells while preserving the original tile bake and placement rules.
 Coastal relief passed manual visual inspection on 2026-12-12. The geography
 provider now supplies LOD biome aggregation and one to three area rings.
 Globe and LOD clicks lock focus before explicit entry. Real and synthetic
-navigation smokes passed. Detailed coastline work remains open.
+navigation smokes passed.
 
 **2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
 taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds

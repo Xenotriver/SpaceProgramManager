@@ -10,6 +10,10 @@ uniform float yaw = 0.0;
 uniform float pitch = 0.0;
 uniform vec2 globe_center = vec2(0.0, 0.0);
 uniform float globe_scale = 300.0;
+uniform bool local_map = false;
+uniform vec3 map_center;
+uniform vec3 map_east;
+uniform vec3 map_north;
 
 varying vec4 cell_color;
 varying float front_z;
@@ -33,7 +37,15 @@ void vertex() {
     // VERTEX carries sphere X/Y and UV.x carries sphere Z. Both are baked in
     // BodyWorld/RegionTileScoring-independent H3 coordinates, so every body
     // uses the same shader without per-body data or pipeline changes.
-    vec3 rotated = rotate_sphere(vec3(VERTEX.x, VERTEX.y, UV.x));
+    vec3 unit = vec3(VERTEX.x, VERTEX.y, UV.x);
+    vec3 rotated = rotate_sphere(unit);
+    if (local_map) {
+        // Same gnomonic basis as LodProbe.Project. Keep the unrefined world
+        // visible outside the bounded high-detail window.
+        float depth = dot(unit, map_center);
+        vec2 plane = vec2(dot(unit, map_east), dot(unit, map_north)) / max(0.2, depth);
+        rotated = vec3(plane, depth);
+    }
 
     VERTEX = globe_center + vec2(rotated.x, -rotated.y) * globe_scale;
     front_z = rotated.z;

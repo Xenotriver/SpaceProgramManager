@@ -4,7 +4,7 @@
 
 **Decision: keep the authoritative bake.** The installed Res6 cells support
 navigation and simulation. Faithful rendering of narrow islands requires
-additional coastline geometry. Generating that presentation layer is pending.
+additional coastline geometry, now available as an optional presentation layer.
 Changing zoom or re-running the current centroid bake cannot recover it.
 
 Run `pipeline/.venv/Scripts/python pipeline/audit_earth_coast.py` from the repo
@@ -71,9 +71,9 @@ samples with the displayed surface in metres.
 | 591169400384520191 | Management | −1033…0 | 0…0 | 6.94 ms |
 
 The coastal relief fix (`c15f47b`) passed manual visual inspection on
-2026-12-12. Detailed island and peninsula outlines remain separate work.
+2026-12-12. The optional geometry below adds island and peninsula outlines.
 
-## Geography provider contract and remaining work
+## Geography provider and coastline rendering
 
 1. `BodyWorld.Geography.Resolve` returns the parent, ordinal and stored
    record. Look up water kind through `BodyWorld.Biomes[record.BiomeCode]`.
@@ -85,16 +85,31 @@ The coastal relief fix (`c15f47b`) passed manual visual inspection on
 2. Globe and LOD share the focus. A click selects it. Only an explicit open
    action passes the same selection to Area/Diorama. Future landing, settlement
    and orbital planning tools can query the same authoritative coordinates.
-3. Generate a separate render asset from pinned Natural Earth land polygons,
-   clipped in regional batches with shared edge coordinates. Include mixed
-   ocean cells. Bind its metadata to the bake fingerprint, tile and source
-   hashes, format version and payload checksum. Ignore missing or mismatched
-   assets and fall back to Res6. Do not rewrite the manifest or saves.
-4. Preserve the implemented coastal relief when adding detailed shorelines.
-   Never feed display heights or outlines back into movement, scoring or placement. A visible
-   island in an ocean-class cell still cannot host a land building.
-5. Before acceptance, compare both Cape points and all three Keys against
-   rendered land triangles and verify inland water exclusions.
+3. The local map projects the globe's Res3 mesh behind the detailed window.
+   The closest zoom band retains Res6 with coastline geometry loaded.
+   Otherwise Res7 children inherit the Res6 biome.
+
+Run `pipeline/.venv/Scripts/python pipeline/bake_coast.py` against an existing
+real Earth bake. It clips pinned Natural Earth 1:10m land polygons to nonpolar
+Res6 cells in two-degree batches. Each little-endian record in `coast.bin`
+contains a uint64 H3 ID, a uint32 triangle count and three float32 longitude,
+latitude pairs in degrees per triangle. Two runs produced 119,421 mixed cells
+and 18,354,036 bytes with identical SHA-256
+`34AA978875810DE79F867C7483E42EADD7DEA262CBD5E4DF9AEB58A2B755FB03`.
+The original tile hash above stayed unchanged. Godot checks the version,
+bake fingerprint and source, tile and payload hashes in `coast.json`.
+Missing or mismatched geometry falls back to the baked map.
+
+Biome, Terrain and Imagery show sandy land over flat sea in mixed cells.
+Lake and river cells keep their inland treatment. Buildings and Site Score
+retain the authoritative cells. A visible island in an ocean-class cell
+still cannot host a land building.
+
+With `$env:SPM_REAL_EARTH='data/earth'`, run
+`pipeline/.venv/Scripts/python -m unittest discover -s pipeline/tests`.
+The real geometry test distinguishes both Cape points in one hex, finds
+all three Keys and Kennedy on land, and checks that Orlando, Okeechobee
+and the Atlantic control have no patches.
 
 ## Navigation checks
 
@@ -112,13 +127,13 @@ $common = @('--body=earth','--nosave','--region=591179639586553855','--frame-bud
 The click must leave campaign selection unchanged until Enter. The area must
 match the provider's 7/19/37-region windows at the Cape and switch to isometric.
 The sweep traverses all five tiers. Each run gates p95 at 20 ms after 12 warmup
-frames. Initial measurements on 2026-12-12, before coastline detail, in ms:
+frames. Measurements on 2026-12-12 in ms, with coastline detail on real Earth:
 
 | Input | Globe → Area p95 | LOD → Area p95 | Zoom sweep p95 |
 |---|---:|---:|---:|
-| Real | 6.94 | 7.58 | 14.55 |
-| Synthetic | 8.33 | 7.41 | 12.98 |
+| Real | 6.90 | 6.94 | 8.33 |
+| Synthetic | 6.94 | 6.94 | 11.98 |
 
 These headless frame times exclude synchronous setup. Click plus hover took
-20–32 ms, opening the preloaded window 4–8 ms and the three consecutive
-resizes together 536–740 ms. These timings do not establish GPU performance.
+20–22 ms, opening the preloaded window 4–6 ms and the three consecutive
+resizes together 502–546 ms. These timings do not establish GPU performance.

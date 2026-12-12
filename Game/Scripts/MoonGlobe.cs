@@ -45,7 +45,8 @@ public partial class MoonGlobe : Node2D
     private RegionShape[] _regions = Array.Empty<RegionShape>();
     private SurfaceImagery? _imagery;
     private bool _imageryEnabled;
-    private ArrayMesh _cellMesh = null!;
+    private ArrayMesh? _biomeMesh;
+    public ArrayMesh BiomeMesh => _biomeMesh ??= BuildCellMesh(false);
     private MeshInstance2D _cells = null!;
     private ShaderMaterial _material = null!;
     private Color[] _vertexColors = Array.Empty<Color>();
@@ -86,10 +87,20 @@ public partial class MoonGlobe : Node2D
     public float Zoom => _zoom;
 
     /// <summary>Unit vector at the centre of the current camera view.</summary>
-    public Vector3 CameraFocusUnit => new(
-        -Mathf.Sin(_yaw) * Mathf.Cos(_pitch),
-        Mathf.Sin(_pitch),
-        Mathf.Cos(_yaw) * Mathf.Cos(_pitch));
+    public Vector3 CameraFocusUnit
+    {
+        get
+        {
+            var center = new Vector3(-Mathf.Sin(_yaw) * Mathf.Cos(_pitch),
+                Mathf.Sin(_pitch), Mathf.Cos(_yaw) * Mathf.Cos(_pitch));
+            var offset = _pan / (_radius * _zoom);
+            if (offset.LengthSquared() >= 1f) return center;
+            var east = center.Cross(Vector3.Up).Normalized();
+            var north = east.Cross(center);
+            return (center * Mathf.Sqrt(1f - offset.LengthSquared()) -
+                    east * offset.X + north * offset.Y).Normalized();
+        }
+    }
 
     /// <summary>Clamp applied to pitch when handing the camera back from the LOD view.</summary>
     public float MaxPitchRadians => MaxPitch;
@@ -122,6 +133,7 @@ public partial class MoonGlobe : Node2D
             return;
 
         var centroid = _regions[index].Centroid;
+        _pan = Vector2.Zero;
         _yaw = Mathf.Atan2(-centroid.X, centroid.Z);
         _pitch = Mathf.Clamp(
             Mathf.Asin(Mathf.Clamp(centroid.Y, -1f, 1f)), -MaxPitch, MaxPitch);
@@ -135,6 +147,7 @@ public partial class MoonGlobe : Node2D
     /// <summary>Dev/demo camera: set the view for repeatable screenshots.</summary>
     public void SetView(float yawDegrees, float pitchDegrees, float zoom)
     {
+        _pan = Vector2.Zero;
         _yaw = Mathf.DegToRad(yawDegrees);
         _pitch = Mathf.DegToRad(pitchDegrees);
         _zoom = Mathf.Clamp(zoom, MinZoom, MaxZoom);
@@ -576,16 +589,15 @@ public partial class MoonGlobe : Node2D
         if (_cells is null)
             return;
 
-        var previous = _cellMesh;
+        var previous = _cells.Mesh;
         var source = UsesImagery ? "imagery" : "biome";
-        _cellMesh = BuildCellMesh();
-        _cells.Mesh = _cellMesh;
+        _cells.Mesh = UsesImagery ? BuildCellMesh(true) : BiomeMesh;
         _cells.QueueRedraw();
-        previous?.Dispose();
+        if (previous != _biomeMesh) previous?.Dispose();
         GD.Print($"globe cell colours: {source} · {_vertexColors.Length} vertices");
     }
 
-    private ArrayMesh BuildCellMesh()
+    private ArrayMesh BuildCellMesh(bool imagery)
     {
         var vertexCount = 0;
         foreach (var region in _regions)
@@ -599,7 +611,7 @@ public partial class MoonGlobe : Node2D
         for (var i = 0; i < _regions.Length; i++)
         {
             var region = _regions[i];
-            var color = UsesImagery ? region.ImageryColor : region.BiomeColor;
+            var color = imagery ? region.ImageryColor : region.BiomeColor;
             var boundary = region.Boundary;
 
             for (var v = 0; v < boundary.Length; v++)

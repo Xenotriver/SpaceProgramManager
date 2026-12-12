@@ -410,6 +410,7 @@ pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16
 pipeline/.venv/Scripts/python pipeline/bake_earth.py
 pipeline/.venv/Scripts/python pipeline/bake_imagery.py --body=earth --ppd=16
 pipeline/.venv/Scripts/python pipeline/bake_fluid.py --body=earth
+pipeline/.venv/Scripts/python pipeline/bake_coast.py
 
 # deterministic no-download fixtures (used by CI)
 pipeline/.venv/Scripts/python pipeline/bake_moon.py --synthetic --out _ci/moon
@@ -451,7 +452,9 @@ and never change `manifest.json`, `fine.bin` or a save. See
 ## Surface imagery
 
 Earth terrain views keep the ocean at sea level. The renderer excludes
-seafloor depths from coastal relief. See [Florida checks](docs/planetary-navigation.md).
+seafloor depths from coastal relief. Optional `coast.bin` and `coast.json`
+show narrow islands and peninsulas within mixed Res6 cells. The baked biome
+still determines buildability. See [Florida checks](docs/planetary-navigation.md).
 
 `bake_imagery.py` writes two optional files beside an existing tile bake:
 
