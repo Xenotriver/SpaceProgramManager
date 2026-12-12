@@ -7,6 +7,7 @@ using H3;
 using H3.Algorithms;
 using H3.Extensions;
 using H3.Model;
+using Sim.Hex;
 using Sim.World;
 
 /// <summary>
@@ -112,6 +113,17 @@ public partial class LodProbe : Node2D
     private bool _pressActive;
     private bool _pressMoved;
     private ulong _hoverRegion;
+    private Line2D? _selection;
+    private ulong? _selectedRegion;
+    public ulong? SelectedRegion
+    {
+        get => _selectedRegion;
+        set
+        {
+            _selectedRegion = value;
+            if (_tiles.Count > 0) UpdateSelection();
+        }
+    }
     private bool _holdFade;
 
     private int _loads;
@@ -262,7 +274,7 @@ public partial class LodProbe : Node2D
                    $"{focus.Tiers[_focusTier]?.Cells ?? 0} cells · radius {ParentRadii[_focusTier]} · " +
                    $"{_tiles.Count} parents · queue {_buildQueue.Count} · zoom {_zoom:F1} · " +
                    $"loads {_loads} / evictions {_evictions} / max {_maxLoadMs} ms · " +
-                   "decorative density · wheel zoom, right-drag pan, click to open area";
+                   "baked geography · click to lock · Enter opens area";
         if (focus.FromTier != focus.CurrentTier && focus.FadeElapsed < CrossfadeSeconds)
             text += $" · crossfade {focus.FromTier}→{focus.CurrentTier}";
 
@@ -347,7 +359,8 @@ public partial class LodProbe : Node2D
         var origin = size * 0.5f + _pan;
         var projected = (screen - origin) / new Vector2(radius * _zoom, -radius * _zoom);
         var unit = (_center + _east * projected.X + _north * projected.Y).Normalized();
-        var cell = CellFor(unit, _world.RegionResolution);
+        var hit = CellFor(unit, CurrentResolution);
+        var cell = HexGrid.Region(hit, _world.RegionResolution);
 
         if (!_world.TryGetRegionEntry((ulong)cell, out var entry))
             return false;
@@ -518,10 +531,15 @@ public partial class LodProbe : Node2D
             tile.LastUsed = ++_clock;
             tile.DesiredTier = tier;
 
-            if (tile.CurrentTier >= 0 && tile.CurrentTier != tier)
-                QueueTierBuild(tile, tile.CurrentTier);
-            QueueTierBuild(tile, tier);
+            if (tile.Tiers[tier] is null)
+                QueueTierBuild(tile, tier);
+            else
+                MaybeStartFade(tile);
         }
+
+        // Cached meshes outside the window must not cover the current tiers.
+        foreach (var tile in _tiles.Values)
+            ApplyTileAppearance(tile);
 
         // Keep recently used parents around so a short pan-back is a cache hit.
         // Only overflow eviction is needed; wanted parents are never victims.
@@ -569,7 +587,8 @@ public partial class LodProbe : Node2D
             var request = _buildQueue.Dequeue();
             _queued.Remove((request.Tile.Index, request.Tier));
 
-            if (!request.Tile.Wanted || !_tiles.ContainsKey(request.Tile.Index))
+            if (!request.Tile.Wanted || !_tiles.TryGetValue(request.Tile.Index, out var current)
+                || !ReferenceEquals(current, request.Tile))
                 continue;
             if (request.Tier != request.Tile.DesiredTier && request.Tier != request.Tile.CurrentTier)
                 continue;
@@ -657,7 +676,7 @@ public partial class LodProbe : Node2D
         var cells = tier == 0
             ? new[] { tile.Index }
             : tile.Index.GetChildrenForResolution(TierResolutions[tier]).ToArray();
-        var mesh = BuildMesh(cells, tier, tile.BaseColor);
+        var mesh = BuildMesh(cells, tile, TierResolutions[tier]);
         var node = new MeshInstance2D
         {
             Mesh = mesh,
@@ -763,10 +782,14 @@ public partial class LodProbe : Node2D
             GD.Print($"lod underlay: enabled · {parents.Length} parents · {vertices.Count} vertices");
     }
 
-    private ArrayMesh BuildMesh(H3Index[] cells, int tier, Color baseColor)
+    private ArrayMesh BuildMesh(H3Index[] cells, ParentTile tile, int resolution)
     {
         var vertices = new List<Vector3>(cells.Length * 18);
         var colors = new List<Color>(cells.Length * 18);
+        var codes = resolution > _world.RegionResolution &&
+                    _world.TryGetRegionEntry((ulong)tile.Index, out _)
+            ? _world.Geography.Biomes((ulong)tile.Index, resolution)
+            : null;
 
         for (var i = 0; i < cells.Length; i++)
         {
@@ -776,7 +799,10 @@ public partial class LodProbe : Node2D
                 sum += ToUnitVector(vertex);
 
             var origin = Project(sum.Normalized());
-            var fill = TierColor(baseColor, tier, i);
+            var key = resolution > _world.FineResolution
+                ? HexGrid.Region(cells[i], _world.FineResolution)
+                : cells[i];
+            var fill = codes is null ? tile.BaseColor : BiomePalette.For(_world.Biomes[codes[(ulong)key]].Id);
 
             for (var v = 0; v < boundary.Count; v++)
             {
@@ -796,32 +822,29 @@ public partial class LodProbe : Node2D
         return mesh;
     }
 
-    private Color ColorFor(H3Index cell)
+    private Color ColorFor(H3Index cell) =>
+        _world.TryGetRegionEntry((ulong)cell, out var entry)
+            ? BiomePalette.For(_world.Biomes[entry.DominantBiomeCode].Id)
+            : Colors.Gray;
+
+    private void UpdateSelection()
     {
-        foreach (var entry in _world.Regions)
+        if (_selection is null)
         {
-            if (new H3Index(entry.Index) == cell)
-                return BiomePalette.For(_world.Biomes[entry.DominantBiomeCode].Id);
+            _selection = new Line2D { Closed = true, Width = 2f, DefaultColor = Colors.White, ZIndex = 20 };
+            AddChild(_selection);
         }
-
-        return Colors.Gray;
-    }
-
-    private static Color TierColor(Color baseColor, int tier, int index)
-    {
-        // Tier 0 is the authoritative parent colour. Finer tiers only carry a
-        // small deterministic brightness variation so they stay readable
-        // without pretending we have Res 4-7 biome samples.
-        if (tier == 0)
-            return baseColor;
-
-        var hash = (uint)(index * 2654435761u + tier * 2246822519u);
-        var factor = 0.95f + (hash & 0xFF) / 255f * 0.10f;
-        return new Color(
-            Mathf.Min(1f, baseColor.R * factor),
-            Mathf.Min(1f, baseColor.G * factor),
-            Mathf.Min(1f, baseColor.B * factor),
-            1f);
+        if (_selectedRegion is not ulong id || !_tiles.TryGetValue(new H3Index(id), out var tile) || !tile.Wanted)
+        {
+            _selection.Visible = false;
+            return;
+        }
+        var size = GetViewportRect().Size;
+        var radius = Mathf.Min(size.X, size.Y) * 0.42f * _zoom;
+        var scale = new Vector2(radius, -radius);
+        _selection.Points = tile.Index.GetCellBoundaryVertices()
+            .Select(v => size * 0.5f + _pan + Project(ToUnitVector(v)) * scale).ToArray();
+        _selection.Visible = true;
     }
 
     private void BuildBasis(H3Index anchor)
@@ -895,6 +918,7 @@ public partial class LodProbe : Node2D
 
     private void ApplyTransforms()
     {
+        UpdateSelection();
         var size = GetViewportRect().Size;
         var radius = Mathf.Min(size.X, size.Y) * 0.42f;
         var scale = new Vector2(radius * _zoom, -radius * _zoom);
@@ -945,7 +969,7 @@ public partial class LodProbe : Node2D
             else
                 alpha = 0f;
 
-            tier.Node.Visible = alpha > 0.001f;
+            tier.Node.Visible = tile.Wanted && alpha > 0.001f;
             tier.Node.Modulate = new Color(1f, 1f, 1f, alpha);
         }
     }

@@ -2017,7 +2017,7 @@ public partial class ShellOverlay : Node2D
                 specs.Add(new RowSpec(
                     "Visual LOD preview",
                     VisualLodEnabled
-                        ? "Fine tiers are decorative density, not sampled geography"
+                        ? "Explore baked biomes · click to lock focus · Enter opens area"
                         : "Keeps the normal globe, area and region views unchanged",
                     VisualLodEnabled ? "ON" : "OFF",
                     true, ShellCommand.ToggleVisualLod, null));

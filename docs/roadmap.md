@@ -85,7 +85,7 @@ every region and colony overlay.
 The player cannot: rename a campaign, build historical Earth scenarios, or
 design hardware (M6). Local Earth play uses the pinned real bake from D46; CI
 keeps the synthetic fixture. Seamless H3 LOD was folded into the globe by D53
-and is parked; further LOD work is out of scope until explicitly requested.
+and extended with sampled geography in M6.5 #6.
 
 ### Naming (locked)
 
@@ -661,9 +661,10 @@ stays `Accurate`.
 
 **#6, 2026-12-12** — [Earth audit and proposed geography provider](planetary-navigation.md).
 Keep the Res6 bake. Mixed coastal cells need additional display geometry.
-Coastal relief excludes bathymetry and keeps water edges flat. It passed
-manual visual inspection on 2026-12-12. Navigation, detailed coastlines and
-the full benchmark suite remain open.
+Coastal relief passed manual visual inspection on 2026-12-12. The geography
+provider now supplies LOD biome aggregation and one to three area rings.
+Globe and LOD clicks lock focus before explicit entry. Real and synthetic
+navigation smokes passed. Detailed coastline work remains open.
 
 **2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
 taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds

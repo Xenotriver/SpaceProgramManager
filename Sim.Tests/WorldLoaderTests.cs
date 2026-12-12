@@ -30,6 +30,60 @@ public class WorldLoaderTests
     private static readonly H3Index PentagonRegion = H3Index.GetPentagons(RegionResolution).First();
 
     [Fact]
+    public void Geography_UsesActualDescendantsAndPreservesFineIdentity()
+    {
+        using var fixture = new BakedFixture();
+        using var world = BodyWorld.Open(fixture.BodyKey, fixture.Root);
+        foreach (var region in world.Regions)
+        {
+            var tile = world.GetRegion(region.Index);
+            Assert.Equal(new[] { region.Index }, world.Geography.Window(region.Index, 2));
+            for (var resolution = 4; resolution <= 6; resolution++)
+            {
+                var codes = world.Geography.Biomes(region.Index, resolution);
+                var groups = Enumerable.Range(0, tile.HexCount)
+                    .GroupBy(i => (ulong)HexGrid.Region(tile.Cells[i], resolution));
+                Assert.Equal(groups.Count(), codes.Count);
+                foreach (var group in groups)
+                {
+                    var expected = group.GroupBy(tile.BiomeCode)
+                        .OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;
+                    Assert.Equal(expected, codes[group.Key]);
+                }
+            }
+            var fine = tile.Cells[^1];
+            var child = HexGrid.FineHexesInRegion(fine, 7).Last();
+            var expectedRecord = (region.Index, tile.HexCount - 1, tile[tile.HexCount - 1]);
+            Assert.Equal(expectedRecord, world.Geography.Resolve(fine));
+            Assert.Equal(expectedRecord, world.Geography.Resolve(child));
+            Assert.Equal(expectedRecord.Item3.BiomeCode,
+                world.Geography.Biomes(region.Index, 7)[(ulong)fine]);
+        }
+        Assert.Throws<ArgumentException>(() => world.Geography.Resolve(NormalRegion));
+        Assert.Empty(world.Geography.Window(0, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => world.Geography.Window(0, -1));
+    }
+
+    [Fact]
+    public void RealBake_Earth_WindowExpandsInStableRingsAndHonoursPolicy()
+    {
+        var root = TryFindRealDataRoot("earth");
+        if (root is null) return;
+        using var world = BodyWorld.Open("earth", root);
+        const ulong cape = 591179639586553855;
+        var geography = world.Geography;
+        var inner = geography.Window(cape, 1);
+        var outer = geography.Window(cape, 3);
+        Assert.Equal(cape, outer[0]);
+        Assert.Equal(7, inner.Count);
+        Assert.Equal(19, geography.Window(cape, 2).Count);
+        Assert.Equal(37, outer.Distinct().Count());
+        Assert.Equal(inner, outer.Take(7));
+        Assert.Equal(inner, geography.Window(cape, 3, inner.Contains));
+        Assert.Equal(6, geography.Window((ulong)PentagonRegion, 1).Count);
+    }
+
+    [Fact]
     public void Open_ReadsManifestAndBiomeTable()
     {
         using var fixture = new BakedFixture();

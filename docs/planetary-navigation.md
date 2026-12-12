@@ -73,11 +73,12 @@ samples with the displayed surface in metres.
 The coastal relief fix (`c15f47b`) passed manual visual inspection on
 2026-12-12. Detailed island and peninsula outlines remain separate work.
 
-## Proposed provider contract and verification order
+## Geography provider contract and remaining work
 
-1. A read-only Sim provider backed by `BodyWorld` resolves a focus to its H3
-   parent, child ordinal, biome, water kind and stored elevation. Res4/5
-   summaries aggregate actual Res6 descendants. Finer display detail keeps
+1. `BodyWorld.Geography.Resolve` returns the parent, ordinal and stored
+   record. Look up water kind through `BodyWorld.Biomes[record.BiomeCode]`.
+   `Biomes` counts Res6 descendants for Res4/5 and breaks ties by lowest
+   code. Res3 uses the manifest. Finer display detail keeps
    the Res6 identity. A window query takes a focus and a region selection
    policy, returns unique parent IDs in stable order and permits a later M7
    jurisdiction policy. No campaign mutations or settlement logic.
@@ -92,7 +93,32 @@ The coastal relief fix (`c15f47b`) passed manual visual inspection on
 4. Preserve the implemented coastal relief when adding detailed shorelines.
    Never feed display heights or outlines back into movement, scoring or placement. A visible
    island in an ocean-class cell still cannot host a land building.
-5. Before acceptance, test synthetic mixed cells, compare both Cape points
-   and all three Keys against the rendered mask, check inland water and time
-   real and synthetic zoom, focus and area transitions. These runtime tests
-   and benchmarks remain open. The audit only establishes the data baseline.
+5. Before acceptance, compare both Cape points and all three Keys against
+   rendered land triangles and verify inland water exclusions.
+
+## Navigation checks
+
+From the repo root, set `$godot` as in [development](development.md).
+Run once with real data and again with `SPM_DATA` pointing to the parent
+of a synthetic Earth bake. Optional imagery and fluid files may be absent.
+
+```powershell
+$common = @('--body=earth','--nosave','--region=591179639586553855','--frame-budget=20','--frames=180')
+& $godot --headless --path Game -- @common --view=globe --smoke-navigation
+& $godot --headless --path Game -- @common --lod --lod-zoom=32 --smoke-navigation
+& $godot --headless --path Game -- @common --lod --lod-zoom=8 --lod-sweep=1.5
+```
+
+The click must leave campaign selection unchanged until Enter. The area must
+match the provider's 7/19/37-region windows at the Cape and switch to isometric.
+The sweep traverses all five tiers. Each run gates p95 at 20 ms after 12 warmup
+frames. Initial measurements on 2026-12-12, before coastline detail, in ms:
+
+| Input | Globe → Area p95 | LOD → Area p95 | Zoom sweep p95 |
+|---|---:|---:|---:|
+| Real | 6.94 | 7.58 | 14.55 |
+| Synthetic | 8.33 | 7.41 | 12.98 |
+
+These headless frame times exclude synchronous setup. Click plus hover took
+20–32 ms, opening the preloaded window 4–8 ms and the three consecutive
+resizes together 536–740 ms. These timings do not establish GPU performance.

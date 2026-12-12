@@ -35,7 +35,7 @@ See the development guide for verification commands.
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
 | Failures and repairs | **Done (M5 C4)** — static failure causes, severity-scaled repair bills, timed repairs, hazard and event-linked damage, `X`/`--maintenance` screen; D42 |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
-| Area-first navigation | **Done** — globe click/`--region` opens the 19-tile area window; LMB opens the true region view, RMB recentres, RMB drag pans, `Enter` also drills in; `G` toggles a two-ring isometric diorama with all five overlays; D40/D54 |
+| Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
 | Site view (per-hex grid) | **Done (M3)** — 37-cell radius-3 local grid; multiple installations per fine hex |
 | Multi-body | **v7 shared agency** — Moon + Mars + Earth in one slot, with local physical inventory and bake fingerprint checks |
@@ -161,7 +161,8 @@ save its apogee. See [model limits and historical targets](docs/hardware-calibra
 | Left drag | Rotate the active body |
 | Wheel | Zoom |
 | Right drag | Pan |
-| Left click | Open the area around the region under the cursor |
+| Left click | Lock the region under the cursor. Hovering elsewhere keeps the selection. |
+| `Enter` / `A` | Open the locked area, or the camera focus if nothing is selected |
 | `Tab` | Toggle surface imagery / biome colours (when a sidecar is available) |
 | `/` | Jump to an H3 index |
 | `Home` | Focus the active region |
@@ -235,9 +236,10 @@ operational local pad is still required to authorize a flight.
 | Hover | Shade a region outline and describe the rover or region under the cursor |
 | Left click a rover | Select it as the source of the next dispatch |
 | Left click a region | Open the true region view, or dispatch the selected rover to its centre |
-| Right click a region | Recentre the 19-tile window on that region (right-drag still pans) |
+| Right click a region | Recentre the window on that region (right-drag still pans) |
+| `,` / `.` | Shrink / expand the area from one to three rings (two by default) |
 | `Enter` | Open the centred region's region view |
-| `G` | Toggle flat tangent-plane map ↔ isometric 19-tile diorama |
+| `G` | Toggle flat tangent-plane map ↔ isometric diorama |
 | `Tab` | Cycle biome, terrain, site score, buildings and colour overlays |
 | `Q` / `E` | Rotate the shared isometric yaw in 60° steps (also used by colony view) |
 | `[` / `]` | Decrease / increase isometric relief |
@@ -245,9 +247,10 @@ operational local pad is still required to authorize a flight.
 | `V` | Open the Move screen to choose a rover/barge before clicking a region |
 | `Backspace` | Clear the selected rover and return to the globe |
 
-The navigation order is **globe → area → region → site**: clicking a region on
-the globe or starting with `--region` lands in the two-ring area window (centre
-plus 6 plus 12 neighbours, up to 6,517 fine hexes). In that window LMB opens the
+The navigation order is **globe → area → region → site**. Enable Visual LOD
+preview in Settings to explore baked biomes at high zoom. Click and press
+`Enter`, or start with `--region`, to open an area. The default two rings
+include up to 6,517 fine hexes. In that window LMB opens the
 clicked region's true region view, RMB recentres on it, `Enter` opens the
 centred region, and `G` toggles the flat map and the isometric diorama. Colony
 view is reached from the region view (or with `--view=management`). Both

@@ -107,6 +107,14 @@ public partial class MoonGlobe : Node2D
         QueueRedraw();
     }
 
+    public ulong? SelectedRegion => _selected < 0 ? null : _regions[_selected].Index;
+
+    public void SelectRegion(ulong? region)
+    {
+        _selected = region is ulong id && _indexLookup.TryGetValue(id, out var index) ? index : -1;
+        QueueRedraw();
+    }
+
     /// <summary>Centres the camera on a region and selects it.</summary>
     public void FocusRegion(ulong regionIndex)
     {
@@ -261,7 +269,10 @@ public partial class MoonGlobe : Node2D
                 {
                     _dragging = false;
                     if (button.Position.DistanceTo(_dragStart) <= DragThresholdPixels)
+                    {
+                        UpdateHover(button.Position);
                         SelectHovered();
+                    }
                 }
 
                 break;

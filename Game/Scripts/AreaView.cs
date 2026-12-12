@@ -233,7 +233,7 @@ public partial class AreaView : Node2D
     /// <summary>Number of loaded region tiles (normally nineteen).</summary>
     public int RegionCount => _areas.Count;
 
-    /// <summary>Region indices in the current two-ring window, centre first.</summary>
+    /// <summary>Region indices in the current window, centre first.</summary>
     public IReadOnlyList<ulong> RegionIndices => _regionIndices;
 
     /// <summary>Number of fine hexes across all loaded tiles.</summary>
@@ -294,56 +294,20 @@ public partial class AreaView : Node2D
         SetProcessUnhandledInput(true);
     }
 
-    /// <summary>
-    /// Region indices in the two-ring window: centre, first ring, second ring.
-    /// Missing bake entries are skipped, so pentagon edges yield fewer tiles.
-    /// </summary>
-    public static IReadOnlyList<ulong> RegionIndicesFor(BodyWorld world, ulong centerRegion)
-    {
-        ArgumentNullException.ThrowIfNull(world);
 
-        if (!world.TryGetRegionEntry(centerRegion, out _))
-            return Array.Empty<ulong>();
-
-        var ordered = new List<ulong> { centerRegion };
-        var seen = new HashSet<ulong> { centerRegion };
-        var frontier = new[] { centerRegion };
-
-        for (var ring = 0; ring < 2; ring++)
-        {
-            var next = new List<ulong>();
-            foreach (var index in frontier)
-            {
-                foreach (var neighbour in HexGrid.Neighbors(new H3Index(index)))
-                {
-                    var candidate = (ulong)neighbour;
-                    if (!seen.Add(candidate) || !world.TryGetRegionEntry(candidate, out _))
-                        continue;
-
-                    ordered.Add(candidate);
-                    next.Add(candidate);
-                }
-            }
-
-            frontier = next.ToArray();
-        }
-
-        return ordered;
-    }
-
-    /// <summary>Loads the active region plus two rings of present H3 neighbours.</summary>
-    public void Load(BodyWorld world, CampaignState campaign, ulong centerRegion)
+    /// <summary>Render the same geography window that the campaign installed.</summary>
+    public void Load(BodyWorld world, CampaignState campaign, IReadOnlyList<ulong> regionIndices)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(campaign);
 
-        var regionIndices = RegionIndicesFor(world, centerRegion);
         if (regionIndices.Count == 0)
         {
             _regionIndices = Array.Empty<ulong>();
             return;
         }
 
+        var centerRegion = regionIndices[0];
         _world = world;
         _campaign = campaign;
         _centerRegion = centerRegion;
@@ -366,7 +330,8 @@ public partial class AreaView : Node2D
         var regionCenter = ToUnitVector(center);
         var (east, north) = TangentBasis(regionCenter);
 
-        var totalCells = regionIndices.Sum(index => world.GetRegion(index).HexCount);
+        var window = regionIndices.Select(world.GetRegion).ToArray();
+        var totalCells = window.Sum(tile => tile.HexCount);
         var centers = new List<Vector2>(totalCells);
         var corners = new List<Vector2[]>(totalCells);
         var biomeFills = new List<Color>(totalCells);
@@ -382,9 +347,9 @@ public partial class AreaView : Node2D
         var max = new Vector2(float.MinValue, float.MinValue);
         var surface = new ReliefMath.SurfaceRange();
 
-        foreach (var regionIndex in regionIndices)
+        foreach (var tile in window)
         {
-            var tile = world.GetRegion(regionIndex);
+            var regionIndex = tile.Entry.Index;
             var regionUnit = ToUnitVector(new H3Index(regionIndex).ToLatLng());
             var cells = new List<int>();
             var regionBorder = new List<Vector2>();

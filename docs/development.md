@@ -122,7 +122,9 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--region=<h3>` | Open the two-ring area window around a region by H3 index. Without it the last active region is restored. |
 | `--view=globe\|region\|management\|site\|area` | Select the active view; `--iso` aliases `management`. |
 | `--hex=<ordinal>` | Fine-hex ordinal whose site opens with `--view=site` (default `0`). |
-| `--overlay=biome\|terrain\|score\|buildings\|color` | Overlay for area/region/colony views; area ramps are normalised across the whole 19-tile window (up to 6,517 fine hexes). `color`/`colour`/`imagery`/`surface` also drive the globe surface/biome toggle. |
+| `--area-rings=1..3` | Initial area radius. Two rings by default. Change it with comma and period. |
+| `--smoke-navigation` | Exercise click, hover, explicit entry and resizing. Requires `--nosave`, `--region`, default two rings and a frame budget. See [benchmarks](planetary-navigation.md#navigation-checks). |
+| `--overlay=biome\|terrain\|score\|buildings\|color` | Area ramps are normalised across the current window. `color`/`colour`/`imagery`/`surface` also drive the globe surface/biome toggle. |
 | `--slope` | Toggle the area terrain overlay (terrain ↔ biome); `Tab` cycles all five area overlays. |
 | `--projection=flat\|iso` | Select the area projection (`iso` or `isometric`); `G` toggles it at runtime. |
 | `--rot=<deg>` | Persistent isometric yaw shared by colony and area views, quantised to the nearest 60°. Flat views store it without drawing it. |
@@ -255,11 +257,12 @@ Notes:
   the effective `camera: <n>°` / `area camera: <n>°` afterwards. That is expected.
 - `M` toggles the Solar System Map from any view; `C`, `X`, `R`, `V` and `H` open
   the missions, maintenance, fleet, move and hardware-designer screens, and `A`
-  opens the area view from any gameplay view. Globe clicks and `--region` open the area view by
-  default. In area view, LMB opens the true region view unless a mover is armed,
-  RMB recentres the 19-tile window on the clicked region, and RMB drag still
+  opens the area view from any gameplay view. Globe and LOD clicks select a
+  region. Enter opens it. `--region` still opens the area by default.
+  In area view, LMB opens the true region view unless a mover is armed,
+  RMB recentres the window on the clicked region, and RMB drag still
   pans. `G` toggles the area between its flat tangent-plane map and the same
-  two-ring window drawn as an isometric diorama; colony view is entered from
+  window drawn as an isometric diorama. Colony view is entered from
   region view. In region view, LMB enters a buildable fine hex directly;
   non-buildable biome clicks show a status message instead.
 - In the hardware designer, `↑`/`↓` selects a control, `←`/`→` steps or cycles
