@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 from h3.api import basic_int as h3
 
 PIPELINE_DIR = Path(__file__).resolve().parents[1]
@@ -36,6 +37,19 @@ def tiny_grid(region_ids: list[int], counts: list[int]) -> hexify.Grid:
 
 
 class ImageryTests(unittest.TestCase):
+    def test_lod_texture_preserves_north_and_longitude_registration(self) -> None:
+        rgb = np.zeros((16, 32, 3), dtype=np.uint8)
+        rgb[:8, :16] = (255, 0, 0)
+        rgb[8:, 16:] = (0, 255, 0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lod.jpg"
+            meta = imagery.write_lod_texture(rgb, path.parent)
+            self.assertEqual(meta["sha256"], hashlib.sha256(path.read_bytes()).hexdigest().upper())
+            with Image.open(path) as texture:
+                self.assertEqual(texture.size, (meta["width"], meta["height"]))
+                np.testing.assert_allclose(texture.getpixel((4, 4)), (255, 0, 0), atol=3)
+                np.testing.assert_allclose(texture.getpixel((24, 12)), (0, 255, 0), atol=3)
+
     def test_align_rgb_rolls_minus_180_180_onto_zero_360(self) -> None:
         src = np.zeros((2, 4, 3), dtype=np.uint8)
         src[:, 0] = (255, 0, 0)  # -180E

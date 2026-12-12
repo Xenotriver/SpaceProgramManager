@@ -574,7 +574,8 @@ public class BuildingTests
         Assert.Equal(
             new[]
             {
-                "earth.plains", "earth.forest", "earth.taiga", "earth.shore",
+                "earth.plains", "earth.desert", "earth.salt_flat", "earth.forest", "earth.taiga",
+                "earth.shore",
                 "earth.hills", "earth.mountains", "earth.tundra",
             },
             byId["solar_array_small"].AllowedBiomeIds);

@@ -108,6 +108,7 @@ public partial class ManagementView : Node2D
     private Vector2[] _isoCenters = Array.Empty<Vector2>();
     private float[] _elevations = Array.Empty<float>();
     private bool[] _water = Array.Empty<bool>();
+    private ReliefMath.SurfaceRange _surface;
     private float[] _heights = Array.Empty<float>();
     private Color[] _biomeFills = Array.Empty<Color>();
     private Color[] _terrainFills = Array.Empty<Color>();
@@ -210,6 +211,8 @@ public partial class ManagementView : Node2D
 
     /// <summary>Binds the optional presentation-only fluid sidecar.</summary>
     public void SetFluid(FluidOverlay? fluid) => _fluid = fluid;
+    public CoastGeometry? Coast { get; init; }
+    private CoastWindow _coast = new();
 
     /// <summary>True when fluid strokes are available for this body.</summary>
     public bool HasFluid => _fluid is not null;
@@ -294,8 +297,9 @@ public partial class ManagementView : Node2D
 
         var min = new Vector2(float.MaxValue, float.MaxValue);
         var max = new Vector2(float.MinValue, float.MinValue);
-        var minElevation = short.MaxValue;
-        var maxElevation = short.MinValue;
+        _surface = new ReliefMath.SurfaceRange();
+        _coast = new CoastWindow();
+        Func<Vector3, Vector2> project = p => Project(p, regionCenter, east, north);
         var biomesPresent = new List<string>();
         var cornerIdsByKey = new Dictionary<string, int>(StringComparer.Ordinal);
 
@@ -305,15 +309,15 @@ public partial class ManagementView : Node2D
             var biome = world.Biomes[record.BiomeCode];
 
             _biomeIds[i] = biome.Id;
-            _water[i] = biome.IsWater;
+            var mixed = _coast.Add(i, Coast?.Project((ulong)cells[i], biome.WaterKind, project));
+            _water[i] = biome.IsWater || mixed;
             _biomeFills[i] = BiomePalette.For(biome.Id);
 
             if (!biomesPresent.Contains(biome.Id))
                 biomesPresent.Add(biome.Id);
 
             _elevations[i] = record.ElevationM;
-            minElevation = Math.Min(minElevation, record.ElevationM);
-            maxElevation = Math.Max(maxElevation, record.ElevationM);
+            _surface.Include(record.ElevationM, mixed ? WaterKind.Ocean : biome.WaterKind);
             _ordinalByIndex[(ulong)cells[i]] = i;
 
             var boundary = cells[i].GetCellBoundaryVertices().ToList();
@@ -363,13 +367,13 @@ public partial class ManagementView : Node2D
             _boundaryEdges[i] = boundary;
         }
 
-        TerrainMinM = (short)minElevation;
-        TerrainMaxM = (short)maxElevation;
+        TerrainMinM = _surface.Min;
+        TerrainMaxM = _surface.Max;
         BiomesPresent = biomesPresent;
         _homePivot = (min + max) * 0.5f;
 
         var elevationSpan = ReliefMath.EffectiveSpan(
-            maxElevation - minElevation, _world.Manifest.Body.Key);
+            TerrainMaxM - TerrainMinM, _world.Manifest.Body.Key);
         var spanPlane = Mathf.Max(max.X - min.X, max.Y - min.Y);
         var elevationSpanPlane = (double)elevationSpan / (_radiusKm * 1000.0);
 
@@ -380,10 +384,10 @@ public partial class ManagementView : Node2D
 
         for (var i = 0; i < count; i++)
         {
-            var t = (_elevations[i] - minElevation) / (double)elevationSpan;
+            var t = _surface.HeightAboveBase(_elevations[i], _water[i]) / elevationSpan;
             _terrainFills[i] = _water[i]
                 ? _biomeFills[i]
-                : TerrainPalette.For(t);
+                : TerrainPalette.For(t, world.BodyKey);
 
             var biomeFill = _biomeFills[i];
             _buildingFills[i] = new Color(biomeFill.R * 0.32f, biomeFill.G * 0.32f, biomeFill.B * 0.32f, 1f);
@@ -404,7 +408,7 @@ public partial class ManagementView : Node2D
                  $"{_boundaryEdges.Sum(edges => edges.Count(boundary => boundary))} skirt edges · " +
                  $"span {spanPlane:F4} · elev {TerrainMinM}..{TerrainMaxM} m · " +
                  $"auto relief {_autoRelief:F2} · slab {_slab:F5} · fit {_pixelsPerRadian:F0} px/unit · " +
-                 $"camera {CameraDegrees}°");
+                 $"camera {CameraDegrees}° · coast triangles {_coast.VertexCount / 3}");
 
         Visible = true;
         EmitSignal(SignalName.ViewModeChanged, (int)Overlay);
@@ -760,19 +764,17 @@ public partial class ManagementView : Node2D
         for (var i = 0; i < _heights.Length; i++)
         {
             // Water is rendered as a flat surface; bathymetry remains in the tile.
-            var visualElevation = _water[i] ? TerrainMinM : _elevations[i];
-            _heights[i] = (float)((visualElevation - TerrainMinM) / radiusMetres * _autoRelief * ReliefScale);
+            var rise = _surface.HeightAboveBase(_elevations[i], _water[i]);
+            _heights[i] = (float)(rise / radiusMetres * _autoRelief * ReliefScale);
         }
 
-        var cornerSums = new float[_cornerCount];
-        var cornerCounts = new int[_cornerCount];
+        var cornerSums = new ReliefMath.Corner[_cornerCount];
         for (var i = 0; i < _heights.Length; i++)
         {
             for (var v = 0; v < _cornerIds[i].Length; v++)
             {
                 var id = _cornerIds[i][v];
-                cornerSums[id] += _heights[i];
-                cornerCounts[id]++;
+                cornerSums[id].Include(_heights[i], _water[i]);
             }
         }
 
@@ -781,9 +783,7 @@ public partial class ManagementView : Node2D
             for (var v = 0; v < _cornerIds[i].Length; v++)
             {
                 var id = _cornerIds[i][v];
-                _cornerHeights[i][v] = cornerCounts[id] > 0
-                    ? cornerSums[id] / cornerCounts[id]
-                    : _heights[i];
+                _cornerHeights[i][v] = cornerSums[id].Height;
             }
         }
 
@@ -819,7 +819,11 @@ public partial class ManagementView : Node2D
 
     private void BuildMesh()
     {
-        var topVertices = _corners.Sum(corners => corners.Length * 3);
+        var coast = CoastWindow.Show(Overlay) ? _coast : null;
+        var topVertices = _corners.Sum(corners => corners.Length * 3) + (coast?.VertexCount ?? 0);
+        var cos = Mathf.Cos(_yaw);
+        var sin = Mathf.Sin(_yaw);
+        Func<Vector2, Vector2> project = p => IsoProjection.Project(IsoProjection.Rotate(p, _pivot, cos, sin), 0);
         var skirtVertices = _boundaryEdges.Sum(edges => edges.Count(boundary => boundary) * 6);
         var vertices = new Vector2[topVertices + skirtVertices];
         var colors = new Color[topVertices + skirtVertices];
@@ -831,7 +835,7 @@ public partial class ManagementView : Node2D
             var center = _rotatedCenters[i];
             var isoCenter = _isoCenters[i];
             var isoCorners = _isoCorners[i];
-            var fill = _fills[i];
+            var fill = coast?.Base(i, _fills[i]) ?? _fills[i];
             var height = _heights[i];
             var n = plane.Length;
 
@@ -850,6 +854,8 @@ public partial class ManagementView : Node2D
                 vertices[index] = isoCorners[next];
                 colors[index++] = facet;
             }
+
+            coast?.Append(i, vertices, colors, ref index, project);
 
             // Only the region rim gets a skirt, keeping the diorama slice look.
             for (var v = 0; v < n; v++)

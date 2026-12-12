@@ -31,12 +31,14 @@ public sealed class BodyWorld : IDisposable
             _byIndex.Add(region.Index, region);
 
         Biomes = new BiomeRegistry(manifest.Biomes);
+        Geography = new GeographyProvider(this);
     }
 
     public BodyManifest Manifest { get; }
 
     /// <summary>Per-body biome table (code → biome).</summary>
     public BiomeRegistry Biomes { get; }
+    public GeographyProvider Geography { get; }
 
     /// <summary>Regions in tile-file order.</summary>
     public IReadOnlyList<RegionEntry> Regions => Manifest.Regions;

@@ -199,6 +199,8 @@ EARTH_BIOMES: tuple[BiomeDef, ...] = (
     BiomeDef("earth.pole_north", "North Pole", 1),
     BiomeDef("earth.pole_south", "South Pole", 1),
     BiomeDef("earth.volcanic", "Volcanic", 4, buildable=False),
+    BiomeDef("earth.desert", "Desert", 2),
+    BiomeDef("earth.salt_flat", "Salt Flat", 2),
 )
 
 EARTH = BodyDef(

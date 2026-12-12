@@ -4,7 +4,7 @@
     python bake_earth.py --synthetic                    # CI fixture, no network
     python bake_earth.py --out data/earth --force       # re-download sources
 
-Real bakes use pinned Natural Earth vectors, NOAA ETOPO relief and NASA Blue
+Real bakes use pinned Natural Earth and RESOLVE vectors, NOAA ETOPO relief and NASA Blue
 Marble colour.  Every source is checksum-verified and cached under
 ``pipeline/.cache/earth``; ``--synthetic`` keeps the deterministic CI fixture's
 tile and colour bytes unchanged.

@@ -1,3 +1,5 @@
+using System;
+using Sim.Biomes;
 using Sim.World;
 
 /// <summary>
@@ -11,6 +13,51 @@ using Sim.World;
 /// </summary>
 public static class ReliefMath
 {
+    /// <summary>Visual datum for one window. Inland water has no reliable surface
+    /// elevation in the bake, so it follows the lowest visible land or sea level.</summary>
+    public struct SurfaceRange
+    {
+        private bool _hasLand;
+        private bool _hasOcean;
+        private short _low;
+        private short _high;
+
+        public readonly short Min => _hasOcean ? (short)0 : _low;
+        public readonly short Max => _hasOcean && _high < 0 ? (short)0 : _high;
+
+        public void Include(short elevation, WaterKind water)
+        {
+            if (water == WaterKind.Ocean)
+                _hasOcean = true;
+            if (water != WaterKind.None)
+                return;
+
+            if (!_hasLand || elevation < _low) _low = elevation;
+            if (!_hasLand || elevation > _high) _high = elevation;
+            _hasLand = true;
+        }
+
+        public readonly float HeightAboveBase(float elevation, bool water) =>
+            water ? 0f : Math.Max(0f, elevation - Min);
+    }
+
+    /// <summary>Every face incident to a wet vertex shares the flat water edge.</summary>
+    public struct Corner
+    {
+        private double _sum;
+        private int _count;
+        private bool _wet;
+
+        public void Include(float height, bool water)
+        {
+            _wet |= water;
+            _sum += height;
+            _count++;
+        }
+
+        public readonly float Height => _wet || _count == 0 ? 0f : (float)(_sum / _count);
+    }
+
     /// <summary>Minimum span used for Earth's broad, gently rolling surface.</summary>
     private const double EarthMinSpanM = 2500.0;
 

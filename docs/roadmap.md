@@ -13,7 +13,7 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 |---|---|---|
 | Moon data pipeline | **Done** | `data/moon`: 41,162 regions, 14,117,882 fine hexes, 343 hexes/region, 10 biomes, `fine.bin` 54.6 MB; bake fingerprint unchanged |
 | Mars data pipeline | **Done (M4)** | `data/mars`: 41,162 regions, 7 biomes, MOLA elevation, USGS geology and Robbins & Hynek craters; `generatedUtc=2026-11-18T19:35:34+00:00` |
-| Earth data pipeline | **Done (D46; D45 fixture remains for CI)** | `data/earth`: 41,162 regions, 13 land/water biomes, real Natural Earth coasts/water, ETOPO1 relief and Blue Marble colour; synthetic fixture still byte-identical for CI |
+| Earth data pipeline | **Done (D46 and M6.5 biome extension)** | `data/earth` has 41,162 regions and 15 land/water biomes including deserts and dry salt flats. Synthetic tile bytes remain unchanged. |
 | Sim core | **Done** | H3, biomes, water placement, movement, terrain-aware routing, world loader, site scoring, per-body building catalogues, local grid, sites, campaign, save store, slot catalogue; coastal centre scoring fixed in D47 |
 | Godot runtime | **Done** | Seam-free globe from real H3 boundaries and map-correct east/west orientation (D47/D48), region/colony inspectors, direct fine-hex site entry, shared isometric yaw, body selection, system map, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** | Main menu, multi-slot saves, Continue, manual save, toasts, pause, search, settings, per-body last slots |
@@ -85,7 +85,7 @@ every region and colony overlay.
 The player cannot: rename a campaign, build historical Earth scenarios, or
 design hardware (M6). Local Earth play uses the pinned real bake from D46; CI
 keeps the synthetic fixture. Seamless H3 LOD was folded into the globe by D53
-and is parked; further LOD work is out of scope until explicitly requested.
+and extended with sampled geography in M6.5 #6.
 
 ### Naming (locked)
 
@@ -657,18 +657,33 @@ higher-pass simulation becomes too slow, consult the player before reducing
 fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.
 
-### M6.5 — Earth biomes and body-aware site/movement scoring (planned)
+### M6.5 — Earth biomes and body-aware site/movement scoring (in progress)
+
+**#6, completed and accepted 2026-12-12** — [Planetary navigation and Earth audit](planetary-navigation.md).
+Optional Natural Earth geometry adds detailed shorelines within mixed Res6
+cells while preserving the original tile bake and placement rules.
+Coastal relief passed manual visual inspection on 2026-12-12. The geography
+provider now supplies LOD biome aggregation and one to three area rings.
+Globe and LOD clicks lock focus before explicit entry. Real and synthetic
+navigation smokes passed. The LOD window now covers the full viewport
+at a single detail level and preloads 16% beyond each edge for panning.
+Earth, Mars and the Moon share continuous imagery between globe and LOD.
+Only the hovered region is outlined in imagery mode. Tab toggles layers
+while preserving focus. Cold biome builds prioritise the centre of the viewport.
+
+**2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
+taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds
+buildable salt flats. Two full bakes agreed byte for byte on tiles, with 22
+global sample checks. [Rebake instructions](development.md#verify-earth-biomes-issue-1).
 
 **Implementation update (2026-12-06):** rover route cost now uses sampled
 fine-hex elevation difference divided by leg distance, including region
 crossings. Site scoring averages daylight across the day and seasonal cycle,
 using the selected body's tilt; the old polar 100%-light shortcut is removed.
-Terrain horizon, current solar output, batteries, satellite-aware comms and
-WorldCover/Köppen Earth rebake are still pending.
+Terrain horizon, current solar output, batteries and satellite-aware comms
+are still pending.
 
-After M6, replace Earth latitude-only taiga/tundra classification with
-verified global land-cover/climate data and test representative regions on
-multiple continents. Fix sunlight scoring's polar 100%-light shortcut and
+Fix sunlight scoring's polar 100%-light shortcut and
 missing day/night cycle, including lunar terrain horizon and per-body tilt;
 replace Moon-only static-Earth comms with body-aware visibility; and use
 fine-hex elevation differences plus distance for rover grades rather than

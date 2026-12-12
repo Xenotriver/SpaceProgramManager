@@ -134,6 +134,22 @@ SOURCES: dict[str, Source] = {
         29868040,
         "3006C58B1272362DB0A8C2DF02DC07CEA4B12DFE820B7DC4A159A075CAF5D4D4",
     ),
+    # RESOLVE Ecoregions 2017, Dinerstein et al. (CC BY 4.0), ecoregions.world
+    "earth_ecoregions": Source(
+        "earth_ecoregions",
+        "https://storage.googleapis.com/teow2016/Ecoregions2017.zip",
+        "Ecoregions2017.zip",
+        149248653,
+        "BE36D6209E443038D02E309F0447C6E7F2A62F5FE60C605FFE90D064952F2A60",
+    ),
+    # Natural Earth 1:10m Playas v5.0.0 (public domain).
+    "earth_playas": Source(
+        "earth_playas",
+        "https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_playas.zip",
+        "ne_10m_playas.zip",
+        101634,
+        "74E366D0042ECFA742BF787475A78442B44AE554DFCD3366CFA35254959E873C",
+    ),
     # Real Earth coastlines, lakes, rivers and relief.  All four are public
     # domain and pinned by SHA-256 so a re-bake is reproducible.
     "earth_land": Source(

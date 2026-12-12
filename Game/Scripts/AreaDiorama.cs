@@ -5,11 +5,11 @@ using System.Linq;
 using Godot;
 
 /// <summary>
-/// Isometric presentation of the seven-region <see cref="AreaView"/> mosaic.
+/// Isometric presentation of the current <see cref="AreaView"/> mosaic.
 ///
 /// The geometry mirrors the colony diorama: every fine hex is a six-triangle fan
 /// from its own elevation to corner heights averaged across the hexes that meet
-/// there, with a skirt only on the outer edge of the seven-tile slab. The result
+/// there, with a skirt only on the outer edge of the slab. The result
 /// is one <see cref="ArrayMesh"/> so the whole area costs a single draw call.
 ///
 /// Corner heights and the palette are recomputed when relief, orbit or overlay
@@ -20,8 +20,6 @@ public sealed class AreaDiorama
     /// <summary>Number of 60° orbit steps.</summary>
     public const int RotationStepCount = 6;
 
-    /// <summary>Fraction of the plane span the full elevation range should rise.</summary>
-    private const float ReliefFraction = 0.18f;
 
     /// <summary>Fraction of the plane span used for the outer slab wall.</summary>
     private const float SlabFraction = 0.03f;
@@ -30,15 +28,12 @@ public sealed class AreaDiorama
 
     private readonly Vector2[] _centers;
     private readonly Vector2[][] _corners;
-    private readonly float[] _elevations;
+    private readonly float[] _baseHeights;
+    private readonly float[][] _baseCornerHeights;
     private readonly int[][] _cornerIds;
     private readonly bool[][] _boundaryEdges;
     private readonly int _cornerCount;
-    private readonly double _radiusMetres;
-    private readonly float _autoRelief;
     private readonly float _slab;
-    private readonly float _minElevation;
-    private readonly float _elevationSpan;
     private readonly Vector2 _homePivot;
 
     private Vector2[][] _rotatedCorners;
@@ -49,6 +44,7 @@ public sealed class AreaDiorama
     private float[] _heights;
     private int[] _order;
     private Color[] _fills;
+    private CoastWindow? _coast;
     private Rect2 _bounds;
 
     private int _yawSteps;
@@ -62,18 +58,16 @@ public sealed class AreaDiorama
         Vector2[] centers,
         Vector2[][] corners,
         string[][] cornerKeys,
-        float[] elevations,
-        float minElevation,
-        float elevationSpan,
-        double radiusMetres,
-        Color[] fills)
+        float[] baseHeights,
+        float[][] baseCornerHeights,
+        Color[] fills,
+        CoastWindow? coast)
     {
         _centers = centers;
         _corners = corners;
-        _elevations = elevations;
-        _minElevation = minElevation;
-        _elevationSpan = Mathf.Max(1e-6f, elevationSpan);
-        _radiusMetres = Math.Max(1.0, radiusMetres);
+        _baseHeights = baseHeights;
+        _baseCornerHeights = baseCornerHeights;
+        _coast = coast;
         _fills = fills;
 
         var cornerIdsByKey = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -116,7 +110,7 @@ public sealed class AreaDiorama
             var boundary = new bool[ids.Length];
             for (var v = 0; v < ids.Length; v++)
             {
-                // Only the rim of the seven-tile mosaic is a boundary; internal
+                // Only the rim of the mosaic is a boundary; internal
                 // region joints are shared by two hexes and get no skirt.
                 boundary[v] = edgeCounts[EdgeKey(ids[v], ids[(v + 1) % ids.Length])] == 1;
                 if (boundary[v])
@@ -139,10 +133,6 @@ public sealed class AreaDiorama
 
         _homePivot = (min + max) * 0.5f;
         var spanPlane = Mathf.Max(max.X - min.X, max.Y - min.Y);
-        var elevationSpanPlane = _elevationSpan / _radiusMetres;
-        _autoRelief = elevationSpanPlane > 1e-9
-            ? ReliefFraction * spanPlane / (float)elevationSpanPlane
-            : 0f;
         _slab = SlabFraction * spanPlane;
 
         _rotatedCorners = new Vector2[corners.Length][];
@@ -155,7 +145,7 @@ public sealed class AreaDiorama
 
         RebuildGeometry();
         GD.Print($"area diorama: {centers.Length} hexes · {_cornerCount} shared corners · " +
-                 $"{skirtEdges} skirt edges · auto relief {_autoRelief:F2} · slab {_slab:F5}");
+                 $"{skirtEdges} skirt edges · slab {_slab:F5}");
     }
 
     /// <summary>Current orbit angle in degrees (0, 60, … 300).</summary>
@@ -212,8 +202,9 @@ public sealed class AreaDiorama
     }
 
     /// <summary>Swaps the palette used by the next mesh rebuild.</summary>
-    public void SetFills(Color[] fills)
+    public void SetFills(Color[] fills, CoastWindow? coast)
     {
+        _coast = coast;
         _fills = fills;
         _meshDirty = true;
     }
@@ -226,35 +217,12 @@ public sealed class AreaDiorama
 
         for (var i = 0; i < _heights.Length; i++)
         {
-            // Same presentation-only smoothstep as the flat slope mesh: ordering
-            // and endpoints survive, broad ramps gain readable facet contrast.
-            var normalized = (float)((_elevations[i] - _minElevation) / _elevationSpan);
-            _heights[i] = (float)(AreaView.ReliefCurve(normalized)
-                * (_elevationSpan / _radiusMetres) * _autoRelief * _reliefScale);
-        }
-
-        var cornerSums = new float[_cornerCount];
-        var cornerCounts = new int[_cornerCount];
-        for (var i = 0; i < _heights.Length; i++)
-        {
-            var ids = _cornerIds[i];
-            for (var v = 0; v < ids.Length; v++)
-            {
-                cornerSums[ids[v]] += _heights[i];
-                cornerCounts[ids[v]]++;
-            }
-        }
-
-        for (var i = 0; i < _heights.Length; i++)
-        {
-            var ids = _cornerIds[i];
-            _cornerHeights[i] = new float[ids.Length];
-            for (var v = 0; v < ids.Length; v++)
-            {
-                _cornerHeights[i][v] = cornerCounts[ids[v]] > 0
-                    ? cornerSums[ids[v]] / cornerCounts[ids[v]]
-                    : _heights[i];
-            }
+            // Use the flat view's surface, including its shared waterline.
+            _heights[i] = _baseHeights[i] * _reliefScale;
+            var corners = _baseCornerHeights[i];
+            _cornerHeights[i] ??= new float[corners.Length];
+            for (var v = 0; v < corners.Length; v++)
+                _cornerHeights[i][v] = corners[v] * _reliefScale;
         }
 
         var min = new Vector2(float.MaxValue, float.MaxValue);
@@ -290,7 +258,10 @@ public sealed class AreaDiorama
 
     private void BuildMesh()
     {
-        var topVertices = _corners.Sum(polygon => polygon.Length * 3);
+        var topVertices = _corners.Sum(polygon => polygon.Length * 3) + (_coast?.VertexCount ?? 0);
+        var cos = Mathf.Cos(_yaw);
+        var sin = Mathf.Sin(_yaw);
+        Func<Vector2, Vector2> project = p => IsoProjection.Project(IsoProjection.Rotate(p, _homePivot, cos, sin), 0);
         var skirtVertices = _boundaryEdges.Sum(edges => edges.Count(boundary => boundary) * 6);
         var vertices = new Vector2[topVertices + skirtVertices];
         var colors = new Color[topVertices + skirtVertices];
@@ -304,7 +275,7 @@ public sealed class AreaDiorama
             var plane = _rotatedCorners[i];
             var center = _rotatedCenters[i];
             var isoCorners = _isoCorners[i];
-            var fill = _fills[i];
+            var fill = _coast?.Base(i, _fills[i]) ?? _fills[i];
             var height = _heights[i];
             var n = plane.Length;
             var baseLuma = Mathf.Max(1e-4f, fill.R + fill.G + fill.B);
@@ -325,6 +296,7 @@ public sealed class AreaDiorama
                 vertices[index] = isoCorners[next];
                 colors[index++] = facet;
             }
+            _coast?.Append(i, vertices, colors, ref index, project);
 
             for (var v = 0; v < n; v++)
             {

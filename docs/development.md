@@ -122,7 +122,9 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--region=<h3>` | Open the two-ring area window around a region by H3 index. Without it the last active region is restored. |
 | `--view=globe\|region\|management\|site\|area` | Select the active view; `--iso` aliases `management`. |
 | `--hex=<ordinal>` | Fine-hex ordinal whose site opens with `--view=site` (default `0`). |
-| `--overlay=biome\|terrain\|score\|buildings\|color` | Overlay for area/region/colony views; area ramps are normalised across the whole 19-tile window (up to 6,517 fine hexes). `color`/`colour`/`imagery`/`surface` also drive the globe surface/biome toggle. |
+| `--area-rings=1..3` | Initial area radius. Two rings by default. Change it with comma and period. |
+| `--smoke-navigation` | Exercise click, hover, explicit entry and resizing. Requires `--nosave`, `--region`, default two rings and a frame budget. See [benchmarks](planetary-navigation.md#navigation-checks). |
+| `--overlay=biome\|terrain\|score\|buildings\|color` | Area ramps are normalised across the current window. `color`/`colour`/`imagery`/`surface` also drive the globe surface/biome toggle. |
 | `--slope` | Toggle the area terrain overlay (terrain ↔ biome); `Tab` cycles all five area overlays. |
 | `--projection=flat\|iso` | Select the area projection (`iso` or `isometric`); `G` toggles it at runtime. |
 | `--rot=<deg>` | Persistent isometric yaw shared by colony and area views, quantised to the nearest 60°. Flat views store it without drawing it. |
@@ -255,11 +257,12 @@ Notes:
   the effective `camera: <n>°` / `area camera: <n>°` afterwards. That is expected.
 - `M` toggles the Solar System Map from any view; `C`, `X`, `R`, `V` and `H` open
   the missions, maintenance, fleet, move and hardware-designer screens, and `A`
-  opens the area view from any gameplay view. Globe clicks and `--region` open the area view by
-  default. In area view, LMB opens the true region view unless a mover is armed,
-  RMB recentres the 19-tile window on the clicked region, and RMB drag still
+  opens the area view from any gameplay view. Globe and LOD clicks select a
+  region. Enter opens it. `--region` still opens the area by default.
+  In area view, LMB opens the true region view unless a mover is armed,
+  RMB recentres the window on the clicked region, and RMB drag still
   pans. `G` toggles the area between its flat tangent-plane map and the same
-  two-ring window drawn as an isometric diorama; colony view is entered from
+  window drawn as an isometric diorama. Colony view is entered from
   region view. In region view, LMB enters a buildable fine hex directly;
   non-buildable biome clicks show a status message instead.
 - In the hardware designer, `↑`/`↓` selects a control, `←`/`→` steps or cycles
@@ -358,11 +361,14 @@ pipeline/.venv/Scripts/python pipeline/bake_moon.py --dem 64 --jobs 4
 pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16
 pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16 --jobs 4
 
-# Earth bakes real geography: Natural Earth vectors + NOAA ETOPO1 relief +
-# NASA Blue Marble colour. Run the three stages in order after any source change.
+# Earth bakes real geography: Natural Earth and RESOLVE vectors + NOAA ETOPO1 relief +
+# NASA Blue Marble colour. Regenerate optional layers after changing the tile bake.
 pipeline/.venv/Scripts/python pipeline/bake_earth.py
 pipeline/.venv/Scripts/python pipeline/bake_imagery.py --body=earth --ppd=16
 pipeline/.venv/Scripts/python pipeline/bake_fluid.py --body=earth
+# Optional coast geometry for real Earth only (Shapely >= 2.1, GEOS >= 3.10).
+# Run this step alone to add coastlines to an existing real bake.
+pipeline/.venv/Scripts/python pipeline/bake_coast.py
 
 # The deterministic CI fixture stays available and byte-identical (D45).
 pipeline/.venv/Scripts/python pipeline/bake_earth.py --synthetic --out _ci/earth
@@ -414,6 +420,7 @@ data/moon/            # or data/mars/ or data/earth/
 ├─ fine.bin           # 54.6 MB: 4-byte record per fine hex, region tiles concatenated
 ├─ color.bin          # optional 42.4 MB: 3 RGB bytes per fine hex, same child order
 ├─ imagery.json       # optional provenance + validation metadata
+├─ lod.jpg            # optional continuous globe and LOD texture from real imagery
 ├─ fluid.bin          # optional 14.1 MB for Earth: 1 flow byte per fine hex
 ├─ fluid.json         # optional provenance + validation metadata
 └─ preview_*.png      # optional equirectangular previews
@@ -424,7 +431,12 @@ data/moon/            # or data/mars/ or data/earth/
 existing manifest, refuses a body/resolution/region-count mismatch and never
 writes `manifest.json` or `fine.bin`. The runtime validates the body key,
 resolutions, hex count, file length and `colorSha256`; any failure logs a warning
-and falls back to biome colours. `bake_fluid.py` takes `--body`, `--out` and `--synthetic`. Without `--synthetic`
+and falls back to biome colours. Re-run just the imagery step to add continuous
+globe and LOD rendering to an older bake. The default 16 ppd Earth bake samples the map
+separately at 22 ppd. The optional `lodTexture` metadata stores dimensions and
+SHA-256 for `lod.jpg`. A missing or invalid map leaves per-hex colours intact.
+
+`bake_fluid.py` takes `--body`, `--out` and `--synthetic`. Without `--synthetic`
 it derives flow directions and widths from the authoritative `earth.river`
 biome byte for a real Earth bake, and fails closed for other bodies. It writes
 `fluid.bin`/`fluid.json` with the same validation shape and never changes the
@@ -449,6 +461,57 @@ current Mars bake was regenerated after the empty-hex elevation fix
 intentionally incompatible. The real Earth bake likewise changes Earth's
 `generatedUtc` fingerprint; existing Earth slots are refused and left untouched,
 and fresh slots must be created.
+
+### Verify Earth biomes (issue #1)
+
+The real bake adapts [RESOLVE Ecoregions 2017](https://ecoregions.world/)
+([Dinerstein et al.](https://doi.org/10.1093/biosci/bix014),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Retain the
+attribution and modification notice in `manifest.json` when distributing tiles.
+The [source archive](https://storage.googleapis.com/teow2016/Ecoregions2017.zip)
+is 149,248,653 bytes. The local SHA-256 pin in `spm/fetch.py` is
+`BE36D6209E443038D02E309F0447C6E7F2A62F5FE60C605FFE90D064952F2A60`.
+
+We rasterise the ecological zones `Boreal Forests/Taiga`, `Tundra` and
+`Deserts & Xeric Shrublands` at 60 pixels per degree and sample the pixel
+at each fine H3 centroid. Matching names excludes Rock and Ice, which shares
+number 11 with tundra. Natural Earth water and shores, ETOPO1 mountains above
+950 m and the existing polar caps from ±66.5° take precedence. Elsewhere,
+including gaps, Blue Marble greenness and relief still select forest, hills
+or plains.
+
+[Natural Earth Playas](https://www.naturalearthdata.com/downloads/10m-physical-vectors/)
+1:10m v5.0.0 (public domain, 101,634 bytes, SHA-256
+`74E366D0042ECFA742BF787475A78442B44AE554DFCD3366CFA35254959E873C`)
+maps salt pans and intermittent lakes. The game models their dry phase as
+buildable `earth.salt_flat` even above 950 m, preserving ETOPO1 elevation.
+Water, shores and polar caps still win. Standing saline lakes remain water.
+The global layer omits smaller playas such as Rogers and Groom. Both
+`earth.desert` and `earth.salt_flat` use the same building rules as plains.
+Inspect Bonneville with `--body=earth --nosave --region=590687676852600831
+--view=site --hex=231` or Uyuni with region `593123576144461823`, hex `149`.
+
+Run this isolated check from the repository root before replacing playable data.
+The first bake downloads missing inputs. The tests read the exported bytes at
+22 sites listed in `pipeline/tests/test_earth_real.py`, including Canadian taiga
+at 64°N 110°W and tundra at 64°N 105°W.
+
+```powershell
+$env:SPM_REAL_EARTH = 'pipeline/.cache/check-earth'
+pipeline/.venv/Scripts/python pipeline/bake_earth.py --out $env:SPM_REAL_EARTH
+pipeline/.venv/Scripts/python -m unittest discover -s pipeline/tests
+pipeline/.venv/Scripts/python pipeline/bake_earth.py --out pipeline/.cache/repeat-earth
+Get-FileHash pipeline/.cache/check-earth/fine.bin, pipeline/.cache/repeat-earth/fine.bin
+Remove-Item Env:SPM_REAL_EARTH
+```
+
+Both default-resolution runs produced SHA-256
+`8C018828F2D6F4947A418F284013A33E8C6CE49143A964BDAD4409E0A10BE7B6`.
+Only `generatedUtc` differed between manifests. To install, preserve the old
+Earth bake if needed for existing saves, then run all three Earth stages above
+and start a new Earth slot.
+
+### H3 compatibility
 
 The pipeline's H3 (`h3==4.5.0`) and the runtime's (`pocketken.H3 4.5.0.1`) must
 stay on the same H3 major version — the child-order test guards the tile layout,

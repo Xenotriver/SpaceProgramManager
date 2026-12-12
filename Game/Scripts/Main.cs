@@ -36,7 +36,7 @@ public partial class Main : Node2D
     private const int MaximumBenchmarkFrames = 3600;
 
     private const string GlobeStatus =
-        "Drag to rotate · wheel zoom · right-drag pan · Tab surface/biome · click a region · / search · M map · T tech · H hardware · Esc pause";
+        "Drag to rotate · wheel zoom · click to lock focus · Enter/A open area · Tab surface/biome · / search · M map · Esc pause";
     private const string RegionStatus =
         "Wheel zoom · right-drag pan · Tab overlay · LMB or Enter opens site · G colony · Backspace back · Esc menu";
     private const string ManagementStatus =
@@ -48,7 +48,7 @@ public partial class Main : Node2D
     private const string AreaIsoStatus =
         "Wheel zoom · right-drag pan · G flat · Q/E yaw · [ ] relief · Tab overlay · V move · Backspace back · Esc menu";
     private const string LodStatus =
-        "LOD · wheel zoom · right-drag pan · click tile to open area · zoom out for globe · decorative detail only";
+        "LOD · wheel zoom · right-drag pan · click to lock focus · Enter/A open area · zoom out for globe";
 
     private const float GlobeLodEntryZoom = 4.5f;
     private const float GlobeLodExitZoom = 4.25f;
@@ -69,6 +69,7 @@ public partial class Main : Node2D
 
     private BodyWorld _world = null!;
     private SurfaceImagery? _imagery;
+    private CoastGeometry? _coast;
     private Texture2D? _orbitalMapTexture;
     private string? _orbitalMapBodyKey;
     private FluidOverlay? _fluid;
@@ -114,6 +115,7 @@ public partial class Main : Node2D
     private string _status = GlobeStatus;
 
     private ulong _hoverRegion;
+    private int _areaRings = 2;
     private string _hoverBiome = string.Empty;
     private int _hoverHexes;
 
@@ -183,6 +185,7 @@ public partial class Main : Node2D
         _world = OpenBody(bodyKey);
         _fingerprints = AvailableFingerprints(_world);
         _imagery = SurfaceImagery.TryLoad(_world);
+        _coast = CoastGeometry.TryLoad(_world);
         if (_imagery is not null)
         {
             GD.Print($"surface imagery: {_imagery.SourceName} " +
@@ -207,7 +210,7 @@ public partial class Main : Node2D
         _globe.RegionHovered += OnRegionHovered;
         _globe.RegionSelected += OnRegionSelected;
 
-        _regionView = new RegionView { Visible = false };
+        _regionView = new RegionView { Visible = false, Coast = _coast };
         _regionView.SetImagery(_imagery);
         _regionView.SetFluid(_fluid);
         _worldLayer.AddChild(_regionView);
@@ -220,7 +223,7 @@ public partial class Main : Node2D
         _regionView.ViewModeChanged += OnViewModeChanged;
         _regionView.BaseSpeedKmh = FloatArgument("--speed", (float)CampaignDefaults.DefaultRoverSpeedKmh);
 
-        _areaView = new AreaView { Visible = false };
+        _areaView = new AreaView { Visible = false, Coast = _coast };
         _areaView.SetImagery(_imagery);
         _areaView.SetFluid(_fluid);
         _worldLayer.AddChild(_areaView);
@@ -235,7 +238,7 @@ public partial class Main : Node2D
             pair => pair.Value.DisplayName,
             StringComparer.Ordinal);
 
-        _managementView = new ManagementView { Visible = false };
+        _managementView = new ManagementView { Visible = false, Coast = _coast };
         _managementView.SetImagery(_imagery);
         _managementView.SetFluid(_fluid);
         _worldLayer.AddChild(_managementView);
@@ -354,6 +357,16 @@ public partial class Main : Node2D
         // The setting is the normal user path; --lod remains an automation
         // override and deliberately does not change the persisted preference.
         ApplyStartupLod();
+
+        if (!skipCli && HasArgument("--smoke-navigation"))
+        {
+            if (!HasArgument("--nosave") || !_frameBudgetEnabled || !SmokeNavigation())
+            {
+                GD.PushError("navigation smoke failed (requires --nosave and --frame-budget)");
+                GetTree().Quit(1);
+                return;
+            }
+        }
 
         if (HasArgument("--map"))
             _shell.ToggleSystemMap();
@@ -698,7 +711,9 @@ public partial class Main : Node2D
         var region = cliRegion != 0 ? cliRegion : _campaign.Meta.ActiveRegionIndex ?? 0UL;
 
         var areaRegion = region != 0 ? region : _world.Regions[0].Index;
-        _areaView.Load(_world, _campaign, areaRegion);
+        _areaRings = skipCliView ? 2 : Math.Clamp(IntArgument("--area-rings", 2), 1, 3);
+        _globe.SelectRegion(null);
+        _areaView.Load(_world, _campaign, _world.Geography.Window(areaRegion, _areaRings));
 
         // Area is the default drill-in from the globe; region is one step smaller.
         if (region != 0)
@@ -1539,9 +1554,7 @@ public partial class Main : Node2D
 
             case ShellCommand.OpenArea:
                 _shell.Close();
-                ShowArea(_areaView.IsLoaded
-                    ? _areaView.CenterRegion
-                    : _campaign.Meta.ActiveRegionIndex ?? _world.Regions[0].Index);
+                OpenFocusedArea();
                 return;
 
             case ShellCommand.AcceptContract:
@@ -2558,8 +2571,14 @@ public partial class Main : Node2D
                 break;
 
             case Key.Home when _mode == Mode.Globe && _campaign?.Meta.ActiveRegionIndex is { } home:
+                ExitLodForView();
                 _globe.FocusRegion(home);
                 RefreshMarkers();
+                break;
+
+            case Key.Enter when _mode == Mode.Globe && !_shell.IsOpen:
+            case Key.KpEnter when _mode == Mode.Globe && !_shell.IsOpen:
+                OpenFocusedArea();
                 break;
 
             case Key.Enter when _mode is Mode.Region or Mode.Management:
@@ -2574,6 +2593,7 @@ public partial class Main : Node2D
 
             case Key.Tab when _mode == Mode.Globe && _imagery is not null:
                 _globe.SetImageryOverlay(!_globe.UsesImagery);
+                if (_globeLodActive) _lodProbe!.SyncOverlay();
                 _activeOverlay = _globe.UsesImagery ? RegionViewMode.Imagery : RegionViewMode.Biome;
                 _status = _globe.UsesImagery
                     ? $"surface imagery · {_imagery.SourceName} · Tab for biome"
@@ -2661,9 +2681,20 @@ public partial class Main : Node2D
                 break;
 
             case Key.A when !_shell.IsOpen:
-                ShowArea(_areaView.IsLoaded
-                    ? _areaView.CenterRegion
-                    : _campaign.Meta.ActiveRegionIndex ?? _world.Regions[0].Index);
+                OpenFocusedArea();
+                break;
+
+            case Key.Comma or Key.Period when _mode == Mode.Area && !_shell.IsOpen:
+                var rings = Math.Clamp(_areaRings + (key.Keycode == Key.Comma ? -1 : 1), 1, 3);
+                if (rings != _areaRings)
+                {
+                    _areaRings = rings;
+                    var relief = _areaView.ReliefScale;
+                    var mover = _areaView.SelectedRoverId;
+                    ShowArea(_areaView.CenterRegion);
+                    _areaView.SetRelief(relief);
+                    if (mover is not null) _areaView.SelectRover(mover);
+                }
                 break;
 
             case Key.R when !_shell.IsOpen:
@@ -2744,6 +2775,78 @@ public partial class Main : Node2D
         QueueRedraw();
     }
 
+    // Exercise the same handlers as a pointer click and explicit keyboard entry.
+    private bool SmokeNavigation()
+    {
+        var target = UlongArgument("--region");
+        if (!_world.TryGetRegionEntry(target, out _) || _areaRings != 2)
+            return false;
+        var lod = _globeLodActive;
+        if (!lod)
+        {
+            ShowGlobe();
+            _globe.FocusRegion(target);
+        }
+        _globe.SelectRegion(null);
+        var before = _campaign.Meta.ActiveRegionIndex;
+        var center = GetViewportRect().Size * 0.5f;
+        Node2D map = lod ? _lodProbe! : _globe;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var pressed in new[] { true, false })
+        {
+            using var click = new InputEventMouseButton
+                { ButtonIndex = MouseButton.Left, Pressed = pressed, Position = center };
+            map._UnhandledInput(click);
+        }
+        using var motion = new InputEventMouseMotion { Position = center + new Vector2(150, 0) };
+        map._UnhandledInput(motion);
+        if (_mode != Mode.Globe || _globe.SelectedRegion != target ||
+            _campaign.Meta.ActiveRegionIndex != before || (lod && _lodProbe!.SelectedRegion != target))
+            return false;
+        var focusMs = timer.Elapsed.TotalMilliseconds;
+        if (_imagery?.LodTexture is not null)
+        {
+            var original = _globe.UsesImagery;
+            using var tab = new InputEventKey { Keycode = Key.Tab, Pressed = true };
+            foreach (var expected in new[] { !original, original })
+            {
+                _UnhandledInput(tab);
+                if (_globe.UsesImagery != expected || _globe.SelectedRegion != target ||
+                    (lod && (_lodProbe!.UsesImagery != expected || _lodProbe.SelectedRegion != target)) ||
+                    _campaign.Meta.ActiveRegionIndex != before)
+                    return false;
+            }
+            GD.Print($"navigation smoke: {(lod ? "LOD" : "globe")} imagery toggle and selection · PASS");
+        }
+        timer.Restart();
+        using var enter = new InputEventKey { Keycode = Key.Enter, Pressed = true };
+        _UnhandledInput(enter);
+        if (_mode != Mode.Area || _areaView.CenterRegion != target || _globeLodActive)
+            return false;
+        var openMs = timer.Elapsed.TotalMilliseconds;
+        timer.Restart();
+        foreach (var (key, rings) in new[] { (Key.Comma, 1), (Key.Period, 2), (Key.Period, 3) })
+        {
+            using var resize = new InputEventKey { Keycode = key, Pressed = true };
+            _UnhandledInput(resize);
+            if (!_areaView.RegionIndices.SequenceEqual(_world.Geography.Window(target, rings)))
+                return false;
+        }
+        _areaView.SetProjection(AreaProjectionMode.Isometric);
+        GD.Print($"navigation smoke: {(lod ? "LOD" : "globe")} · focus {focusMs:F2} ms · " +
+                 $"open {openMs:F2} ms · resize 1/2/3 {timer.ElapsedMilliseconds} ms · " +
+                 $"{_areaView.RegionCount} regions · PASS");
+        return true;
+    }
+
+    private void OpenFocusedArea()
+    {
+        var region = _mode == Mode.Globe
+            ? _globe.SelectedRegion ?? (_globeLodActive ? LodFocusRegionIndex() : GlobeFocusRegionIndex())
+            : _areaView.IsLoaded ? _areaView.CenterRegion : CurrentRegionIndex();
+        ShowArea(region);
+    }
+
     private void ShowArea(ulong regionIndex)
     {
         if (!_world.TryGetRegionEntry(regionIndex, out _))
@@ -2754,13 +2857,12 @@ public partial class Main : Node2D
 
         ExitLodForView();
 
-        // Building markers come from campaign state, so every tile in the
-        // two-ring window must be installed before the view reads them.
-        foreach (var index in AreaView.RegionIndicesFor(_world, regionIndex))
+        var window = _world.Geography.Window(regionIndex, _areaRings);
+        foreach (var index in window)
             _campaignService.EnsureRegionLoaded(index);
 
-        if (!_areaView.IsLoaded || _areaView.CenterRegion != regionIndex)
-            _areaView.Load(_world, _campaign, regionIndex);
+        if (!_areaView.IsLoaded || !_areaView.RegionIndices.SequenceEqual(window))
+            _areaView.Load(_world, _campaign, window);
         else
             _areaView.Refresh();
 
@@ -2858,6 +2960,8 @@ public partial class Main : Node2D
 
         _lodProbe = new LodProbe
         {
+            Coast = _coast,
+            SurfaceMap = _imagery?.LodTexture,
             Visible = false,
             ProcessMode = ProcessModeEnum.Disabled,
         };
@@ -2873,19 +2977,7 @@ public partial class Main : Node2D
 
         // Automation keeps the deterministic zoom-1 start; normal play carries
         // the globe camera's current zoom into the LOD view.
-        return _globeLodForced ? 1f : MapZoom(_globe.Zoom, 0.6f, 12f);
-    }
-
-    private static float MapZoom(float value, float sourceMin, float sourceMax)
-    {
-        var progress = Math.Clamp((value - sourceMin) / (sourceMax - sourceMin), 0f, 1f);
-        return Mathf.Pow(128f, progress);
-    }
-
-    private static float GlobeZoomForLod(float lodZoom)
-    {
-        var progress = (float)Math.Log(Math.Max(1f, lodZoom), 128f);
-        return 0.6f + (12f - 0.6f) * Math.Clamp(progress, 0f, 1f);
+        return _globeLodForced ? 1f : _globe.Zoom;
     }
 
     private ulong ForcedLodRegionIndex()
@@ -2939,6 +3031,8 @@ public partial class Main : Node2D
         }
         _shell.SetVisualLod(_settings.EnableVisualLod);
 
+        // Prepare the optional map when the setting is enabled, before zooming.
+        if (enabled) _ = _imagery?.LodTexture;
         if (!_started || _mode != Mode.Globe)
             return;
 
@@ -2971,7 +3065,7 @@ public partial class Main : Node2D
         }
 
         if (!_globeLodForced && _lodProbe is not null
-            && GlobeZoomForLod(_lodProbe.Zoom) < GlobeLodExitZoom)
+            && _lodProbe.Zoom < GlobeLodExitZoom)
         {
             ExitGlobeLod();
         }
@@ -2989,8 +3083,11 @@ public partial class Main : Node2D
 
         _lodProbe!.Modulate = new Color(1f, 1f, 1f, instant ? 1f : 0f);
         _lodProbe.SetActive(true);
+        _lodProbe.SelectedRegion = _globe.SelectedRegion;
         _lodProbe.Initialize(
             _world,
+            _globe,
+            _globeLodForced ? null : _globe.CameraFocusUnit,
             _globeLodForced ? ForcedLodRegionIndex() : GlobeFocusRegionIndex(),
             LodStartZoom(),
             FloatArgument("--lod-sweep", 0f),
@@ -3023,7 +3120,7 @@ public partial class Main : Node2D
             _globe.SetView(
                 Mathf.RadToDeg(yaw),
                 Mathf.RadToDeg(pitch),
-                GlobeZoomForLod(_lodProbe.Zoom));
+                _lodProbe.Zoom);
         }
 
         _globeLodActive = false;
@@ -3098,15 +3195,19 @@ public partial class Main : Node2D
         var idleStatus = _globeLodActive ? LodStatus : GlobeStatus;
         _status = regionIndex == 0 || string.IsNullOrEmpty(biomeId)
             ? idleStatus
-            : $"{DisplayName(biomeId)} · {hexCount} hexes · click to open area";
+            : $"{DisplayName(biomeId)} · {hexCount} hexes · click to lock focus · Enter/A opens area";
 
         QueueRedraw();
     }
 
     private void OnRegionSelected(ulong regionIndex, string biomeId, int hexCount)
     {
-        GD.Print($"globe region selected: {regionIndex} → area");
-        ShowArea(regionIndex);
+        _globe.SelectRegion(regionIndex);
+        if (_globeLodActive && _lodProbe is not null)
+            _lodProbe.SelectedRegion = regionIndex;
+        _status = $"Focus locked · {DisplayName(biomeId)} · {hexCount} hexes · Enter/A opens area";
+        GD.Print($"globe focus locked: {regionIndex}");
+        QueueRedraw();
     }
 
     private void OnAreaRegionOpened(ulong regionIndex)
@@ -3297,6 +3398,7 @@ public partial class Main : Node2D
         if (_mode == Mode.Globe)
         {
             _globe.SetImageryOverlay(mode == RegionViewMode.Imagery);
+            if (_globeLodActive) _lodProbe!.SyncOverlay();
         }
         else if (_mode == Mode.Management)
         {
@@ -3380,13 +3482,15 @@ public partial class Main : Node2D
             $"focus {new H3Index(LodFocusRegionIndex())} · Res {_lodProbe?.CurrentResolution ?? _world.RegionResolution} · zoom {_lodProbe?.Zoom ?? 1f:F1}",
             HorizontalAlignment.Left, -1, 12, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 78),
-            "Fine tiers are decorative density, not sampled geography.",
+            _lodProbe?.UsesImagery == true
+                ? (_world.BodyKey == KnownBodies.Earth ? "True Color · NASA Blue Marble" : "Surface imagery") + " · Tab"
+                : _imagery?.LodTexture is not null ? "Biomes · Tab for surface imagery" : "Biomes",
             HorizontalAlignment.Left, -1, 12, AccentText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 100),
-            "Tiers change automatically with zoom. No saves are affected.",
+            _globe.SelectedRegion is ulong locked ? $"Locked {new H3Index(locked)} · Enter/A" : "Click to lock · Enter/A opens area",
             HorizontalAlignment.Left, -1, 12, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 124),
-            "Zoom out or Settings to return · click a tile to open its area · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Zoom out or Settings to return · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private void DrawGlobePanel()
@@ -3520,7 +3624,7 @@ public partial class Main : Node2D
                 break;
 
             case RegionViewMode.Terrain:
-                DrawRamp(TerrainPalette.For, y);
+                DrawRamp(t => TerrainPalette.For(t, _world.BodyKey), y);
                 break;
 
             case RegionViewMode.SiteScore:
@@ -3564,7 +3668,7 @@ public partial class Main : Node2D
             $"{_areaView.RegionCount} regions · {_areaView.HexCount} hexes · res {_world.FineResolution}",
             HorizontalAlignment.Left, -1, 12, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
-            $"H3 {new H3Index(_areaView.CenterRegion)}", HorizontalAlignment.Left, -1, 11, MutedText);
+            $"H3 {new H3Index(_areaView.CenterRegion)} · radius {_areaRings} · , / . resize", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
             $"overlay: {ModeName(mode)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.55f, 0.85f, 1f));
@@ -3575,7 +3679,7 @@ public partial class Main : Node2D
                 $"camera {_areaView.CameraDegrees}° · Q/E rotate · [ ] relief {_areaView.ReliefScale:F2}",
                 HorizontalAlignment.Left, -1, 12, AccentText);
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 136),
-                "click to recentre · Enter drills in · G returns to flat",
+                "LMB opens region · RMB recentres · G returns to flat",
                 HorizontalAlignment.Left, -1, 11, MutedText);
         }
         else
@@ -3583,7 +3687,7 @@ public partial class Main : Node2D
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 116),
                 "tangent-plane map · G opens isometric diorama", HorizontalAlignment.Left, -1, 12, AccentText);
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 136),
-                "click a region to recentre · Enter drills in", HorizontalAlignment.Left, -1, 11, MutedText);
+                "LMB opens region · RMB recentres · Enter opens centre", HorizontalAlignment.Left, -1, 11, MutedText);
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 160),
@@ -3594,7 +3698,7 @@ public partial class Main : Node2D
                     : mode == RegionViewMode.Buildings
                         ? $"{_areaView.BuildingCount} installation(s) across the area"
                         : mode == RegionViewMode.Imagery && _areaView.HasImagery
-                            ? _imagery?.SourceName ?? "surface imagery"
+                            ? FitText(_imagery?.SourceName ?? "surface imagery", 40)
                             : "area-wide legend",
             HorizontalAlignment.Left, -1, 11, MutedText);
 
@@ -3626,7 +3730,7 @@ public partial class Main : Node2D
                 break;
 
             case RegionViewMode.Terrain:
-                DrawRamp(TerrainPalette.For, y);
+                DrawRamp(t => TerrainPalette.For(t, _world.BodyKey), y);
                 break;
 
             case RegionViewMode.SiteScore:
@@ -3830,7 +3934,7 @@ public partial class Main : Node2D
                 break;
 
             case RegionViewMode.Terrain:
-                DrawRamp(TerrainPalette.For, y);
+                DrawRamp(t => TerrainPalette.For(t, _world.BodyKey), y);
                 break;
 
             case RegionViewMode.SiteScore:

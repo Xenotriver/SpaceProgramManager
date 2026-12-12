@@ -24,6 +24,8 @@ public static class BiomePalette
 
         "earth.ocean" => Color.FromHtml("#1d4f73"),
         "earth.lake" => Color.FromHtml("#3a82a8"),
+        "earth.salt_flat" => Color.FromHtml("#f4eed7"),
+        "earth.desert" => Color.FromHtml("#deae61"),
         "earth.river" => Color.FromHtml("#4b9fc7"),
         "earth.shore" => Color.FromHtml("#c8bb91"),
         "earth.plains" => Color.FromHtml("#6f8f56"),

@@ -25,7 +25,7 @@ See the development guide for verification commands.
 |---|---|
 | Moon data pipeline | **Done** — 41,162 regions, 14,117,882 fine hexes, biome + crater + elevation |
 | Mars data pipeline | **Done (M4)** — 41,162 regions, 7 biomes, MOLA elevation, geology and craters |
-| Earth data pipeline | **Done (D46; D45 fixture remains for CI)** — 41,162 regions, 13 land/water biomes, real Natural Earth coasts/water, ETOPO1 relief and Blue Marble colour; deterministic synthetic fixtures for CI |
+| Earth data pipeline | 41,162 regions, 15 land/water biomes including deserts and dry salt flats, Natural Earth coasts/water, ETOPO1 relief and Blue Marble colour. Deterministic synthetic fixtures for CI. |
 | Sim core (engine-free) | **Done** — H3, biomes, water placement, movement, routing, tiles, site scoring, per-body building catalogues, sites, campaign, save store, slot catalogue |
 | Godot runtime | **Done** — main menu, slots, body selection, system map, seam-free H3-boundary globe, region/colony inspectors, site placement, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** — new/continue/load, manual save, toasts, pause, region search, settings, per-body last slots |
@@ -35,7 +35,7 @@ See the development guide for verification commands.
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
 | Failures and repairs | **Done (M5 C4)** — static failure causes, severity-scaled repair bills, timed repairs, hazard and event-linked damage, `X`/`--maintenance` screen; D42 |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
-| Area-first navigation | **Done** — globe click/`--region` opens the 19-tile area window; LMB opens the true region view, RMB recentres, RMB drag pans, `Enter` also drills in; `G` toggles a two-ring isometric diorama with all five overlays; D40/D54 |
+| Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
 | Site view (per-hex grid) | **Done (M3)** — 37-cell radius-3 local grid; multiple installations per fine hex |
 | Multi-body | **v7 shared agency** — Moon + Mars + Earth in one slot, with local physical inventory and bake fingerprint checks |
@@ -161,7 +161,8 @@ save its apogee. See [model limits and historical targets](docs/hardware-calibra
 | Left drag | Rotate the active body |
 | Wheel | Zoom |
 | Right drag | Pan |
-| Left click | Open the area around the region under the cursor |
+| Left click | Lock the region under the cursor. Hovering elsewhere keeps the selection. |
+| `Enter` / `A` | Open the locked area, or the camera focus if nothing is selected |
 | `Tab` | Toggle surface imagery / biome colours (when a sidecar is available) |
 | `/` | Jump to an H3 index |
 | `Home` | Focus the active region |
@@ -235,9 +236,10 @@ operational local pad is still required to authorize a flight.
 | Hover | Shade a region outline and describe the rover or region under the cursor |
 | Left click a rover | Select it as the source of the next dispatch |
 | Left click a region | Open the true region view, or dispatch the selected rover to its centre |
-| Right click a region | Recentre the 19-tile window on that region (right-drag still pans) |
+| Right click a region | Recentre the window on that region (right-drag still pans) |
+| `,` / `.` | Shrink / expand the area from one to three rings (two by default) |
 | `Enter` | Open the centred region's region view |
-| `G` | Toggle flat tangent-plane map ↔ isometric 19-tile diorama |
+| `G` | Toggle flat tangent-plane map ↔ isometric diorama |
 | `Tab` | Cycle biome, terrain, site score, buildings and colour overlays |
 | `Q` / `E` | Rotate the shared isometric yaw in 60° steps (also used by colony view) |
 | `[` / `]` | Decrease / increase isometric relief |
@@ -245,9 +247,14 @@ operational local pad is still required to authorize a flight.
 | `V` | Open the Move screen to choose a rover/barge before clicking a region |
 | `Backspace` | Clear the selected rover and return to the globe |
 
-The navigation order is **globe → area → region → site**: clicking a region on
-the globe or starting with `--region` lands in the two-ring area window (centre
-plus 6 plus 12 neighbours, up to 6,517 fine hexes). In that window LMB opens the
+The navigation order is **globe → area → region → site**. Enable Visual LOD
+preview in Settings to explore baked biomes at high zoom. With real imagery,
+`Tab` switches between continuous surface imagery and biomes on the globe
+and in LOD. In imagery mode only the region under the pointer is outlined.
+Clicking keeps the selection locked when the pointer moves. The selected detail
+level covers the viewport and a margin for panning. Click and press
+`Enter`, or start with `--region`, to open an area. The default two rings
+include up to 6,517 fine hexes. In that window LMB opens the
 clicked region's true region view, RMB recentres on it, `Enter` opens the
 centred region, and `G` toggles the flat map and the isometric diorama. Colony
 view is reached from the region view (or with `--view=management`). Both
@@ -403,10 +410,11 @@ pipeline/.venv/Scripts/python pipeline/bake_moon.py --dem 64 --jobs 4
 # Mars uses the same resolutions with MOLA / USGS geology / Robbins craters
 pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16
 
-# Earth uses the same resolutions with real Natural Earth / ETOPO1 / Blue Marble data
+# Earth uses Natural Earth / RESOLVE / ETOPO1 / Blue Marble data
 pipeline/.venv/Scripts/python pipeline/bake_earth.py
 pipeline/.venv/Scripts/python pipeline/bake_imagery.py --body=earth --ppd=16
 pipeline/.venv/Scripts/python pipeline/bake_fluid.py --body=earth
+pipeline/.venv/Scripts/python pipeline/bake_coast.py
 
 # deterministic no-download fixtures (used by CI)
 pipeline/.venv/Scripts/python pipeline/bake_moon.py --synthetic --out _ci/moon
@@ -435,27 +443,40 @@ lunar craters; MOLA MEGDR 16 ppd, USGS Mars 15M Geologic Map and Robbins & Hynek
 USGS Viking MDIM 2.1 colorized Mars mosaic; both are public-domain/non-copyright
 US government imagery with attribution recorded in `imagery.json`. Earth bakes
 real coastlines and water from Natural Earth 1:10m vectors, relief from NOAA
-ETOPO1 and colour from NASA Blue Marble Next Generation, all pinned by SHA-256;
+ETOPO1 and colour from NASA Blue Marble Next Generation. Natural Earth Playas
+supplies dry salt flats. Both salt flats and deserts use plains building rules.
+Deserts, taiga and tundra are
+adapted from [RESOLVE Ecoregions 2017](https://ecoregions.world/) by Dinerstein
+et al. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+All inputs are pinned by SHA-256. Rebuild Earth to see the new biomes.
 `--synthetic` still produces the D45 CI fixture. Sidecars are presentation-only
 and never change `manifest.json`, `fine.bin` or a save. See
 [`docs/development.md`](docs/development.md).
 
 ## Surface imagery
 
-`bake_imagery.py` writes two optional files beside an existing tile bake:
+Earth terrain views keep the ocean at sea level. The renderer excludes
+seafloor depths from coastal relief. Optional `coast.bin` and `coast.json`
+show narrow islands and peninsulas within mixed Res6 cells. The baked biome
+still determines buildability. See [Florida checks](docs/planetary-navigation.md).
+
+`bake_imagery.py` writes optional files beside an existing tile bake:
 
 ```
 data/<body>/
 ├─ manifest.json   # unchanged by the imagery bake
 ├─ fine.bin        # unchanged by the imagery bake
 ├─ color.bin       # 3 bytes per fine hex, in fine.bin child order
+├─ lod.jpg         # continuous LOD map for real imagery only
 └─ imagery.json    # provenance, resolutions, hex count and colour SHA-256
 ```
 
 The runtime validates the body key, resolutions, hex count, file length and hash.
 A missing, short, wrong-body, wrong-resolution or corrupt sidecar prints a warning
-and falls back to biome colours without blocking the load. The globe uses one mean
-colour per region; region and colony views use per-hex colours. The local site grid
+and falls back to biome colours without blocking the load. The globe and LOD
+share a continuous raster on Earth, Mars and the Moon. Without a valid
+`lod.jpg`, the globe uses regional means and LOD uses biomes. Region and
+colony views use per-hex colours. The local site grid
 and all placement rules are unchanged.
 
 ## Fluid overlay
@@ -474,7 +495,7 @@ The low three bits encode flow direction (`1..6` = H3 direction `K..IJ`, `7` =
 outlet, `0` = none); the high five bits encode width class. Water presence and
 class stay in the biome byte of `fine.bin`, so the sidecar never affects placement,
 routing or saves. Region, area and colony views draw flat water fills and river
-strokes; the globe uses region-mean colours and the site grid is unchanged.
+strokes. The globe and site grid do not use the fluid overlay.
 Missing Earth, wrong-body, wrong-resolution or corrupt sidecars warn and fall back
 to biome colours; other bodies ignore the optional sidecar silently. Water
 placement is per building (`buildOnWater=0` by default);

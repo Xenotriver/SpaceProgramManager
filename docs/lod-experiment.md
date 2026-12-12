@@ -1,5 +1,9 @@
 # Seamless H3 LOD experiment
 
+**M6.5 update.** This document records the earlier experiment. The live
+[navigation implementation](planetary-navigation.md) now uses baked biomes
+and explicit entry from a locked selection.
+
 **Status:** stages A–C, the D50 five-tier refinement, the D51 seam underlay, the
 D52 opt-in setting and the D53 globe integration are implemented and measured.
 D53 replaces the isolated D52 view with an automatic high-zoom continuation
