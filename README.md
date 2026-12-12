@@ -25,7 +25,7 @@ See the development guide for verification commands.
 |---|---|
 | Moon data pipeline | **Done** — 41,162 regions, 14,117,882 fine hexes, biome + crater + elevation |
 | Mars data pipeline | **Done (M4)** — 41,162 regions, 7 biomes, MOLA elevation, geology and craters |
-| Earth data pipeline | **Done (D46; D45 fixture remains for CI)** — 41,162 regions, 13 land/water biomes, real Natural Earth coasts/water, ETOPO1 relief and Blue Marble colour; deterministic synthetic fixtures for CI |
+| Earth data pipeline | 41,162 regions, 15 land/water biomes including deserts and dry salt flats, Natural Earth coasts/water, ETOPO1 relief and Blue Marble colour. Deterministic synthetic fixtures for CI. |
 | Sim core (engine-free) | **Done** — H3, biomes, water placement, movement, routing, tiles, site scoring, per-body building catalogues, sites, campaign, save store, slot catalogue |
 | Godot runtime | **Done** — main menu, slots, body selection, system map, seam-free H3-boundary globe, region/colony inspectors, site placement, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** — new/continue/load, manual save, toasts, pause, region search, settings, per-body last slots |
@@ -435,7 +435,9 @@ lunar craters; MOLA MEGDR 16 ppd, USGS Mars 15M Geologic Map and Robbins & Hynek
 USGS Viking MDIM 2.1 colorized Mars mosaic; both are public-domain/non-copyright
 US government imagery with attribution recorded in `imagery.json`. Earth bakes
 real coastlines and water from Natural Earth 1:10m vectors, relief from NOAA
-ETOPO1 and colour from NASA Blue Marble Next Generation. Taiga and tundra are
+ETOPO1 and colour from NASA Blue Marble Next Generation. Natural Earth Playas
+supplies dry salt flats. Both salt flats and deserts use plains building rules.
+Deserts, taiga and tundra are
 adapted from [RESOLVE Ecoregions 2017](https://ecoregions.world/) by Dinerstein
 et al. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 All inputs are pinned by SHA-256. Rebuild Earth to see the new biomes.

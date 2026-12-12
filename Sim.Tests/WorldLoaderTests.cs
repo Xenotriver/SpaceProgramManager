@@ -328,7 +328,13 @@ public class WorldLoaderTests
 
         Assert.Equal("earth", world.BodyKey);
         Assert.Equal(41_162, world.Regions.Count);
-        Assert.Equal(13, world.Biomes.Count);
+        Assert.Equal(15, world.Biomes.Count);
+        foreach (var id in new[] { "earth.salt_flat", "earth.desert" })
+        {
+            var land = world.Biomes.All.Single(b => b.Id == id);
+            Assert.False(land.IsWater);
+            Assert.True(land.Buildable);
+        }
         Assert.Equal(WaterKind.Ocean, world.Biomes.All.Single(b => b.Id == "earth.ocean").WaterKind);
         Assert.Equal(WaterKind.Lake, world.Biomes.All.Single(b => b.Id == "earth.lake").WaterKind);
         Assert.Equal(WaterKind.River, world.Biomes.All.Single(b => b.Id == "earth.river").WaterKind);
@@ -358,7 +364,7 @@ public class WorldLoaderTests
             for (var i = 0; i < tile.HexCount; i++)
             {
                 var record = tile[i];
-                Assert.InRange(record.BiomeCode, (byte)0, (byte)12);
+                Assert.InRange(record.BiomeCode, (byte)0, (byte)(world.Biomes.Count - 1));
                 Assert.True(Enum.IsDefined(record.Crater));
             }
         }

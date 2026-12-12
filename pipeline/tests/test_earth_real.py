@@ -57,10 +57,16 @@ class EarthRealTests(unittest.TestCase):
             ("Canada west of treeline", 64, -110, "taiga"),
             ("Canada east of treeline", 64, -105, "tundra"),
             ("Lake Superior", 47.7, -87, "lake"),
+            ("Great Salt Lake", 41.2, -112.6, "lake"),
+            ("Dead Sea", 31.5, 35.5, "lake"),
+            ("Bonneville Salt Flats", 40.78, -113.85, "salt_flat"),
+            ("Salar de Uyuni", -20.2, -67.5, "salt_flat"),
+            ("Etosha Pan", -18.85, 16.3, "salt_flat"),
+            ("Bristol Dry Lake", 34.45, -115.7, "salt_flat"),
             ("Atlantic", 0, -30, "ocean"),
-            ("Sahara", 23, 15, "hills"),
+            ("Sahara", 23, 15, "desert"),
             ("Amazon", -4, -63, "forest"),
-            ("Australia", -25, 135, "plains"),
+            ("Australia", -25, 135, "desert"),
             ("Tierra del Fuego", -54, -68, "forest"),
             ("Arctic", 70, 10, "pole_north"),
             ("Antarctica", -80, 10, "pole_south"),
@@ -81,14 +87,14 @@ class EarthRealTests(unittest.TestCase):
         from shapely.geometry import box
 
         frame = gpd.GeoDataFrame(
-            {"BIOME_NAME": ["Boreal Forests/Taiga", "Tundra", "N/A"],
-             "BIOME_NUM": [6, 11, 11]},
-            geometry=[box(x, 60, x + 1, 61) for x in (-1, 0, 1)],
+            {"BIOME_NAME": ["Boreal Forests/Taiga", "Tundra", "N/A", "Deserts & Xeric Shrublands"],
+             "BIOME_NUM": [6, 11, 11, 13]},
+            geometry=[box(x, 60, x + 1, 61) for x in (-1, 0, 1, 2)],
             crs="EPSG:4326",
         )
         with mock.patch.object(gpd, "read_file", return_value=frame):
             mask = earth_real.read_ecoregions(Path("source.zip"), ppd=1)
-        np.testing.assert_array_equal(mask[29, [-1, 0, 1]], [6, 11, 0])
+        np.testing.assert_array_equal(mask[29, [-1, 0, 1, 2]], [6, 11, 0, 13])
 
     def test_indices_use_zero_to_360_north_up_convention(self) -> None:
         lat = np.array([90.0, 0.0, -90.0])
@@ -125,7 +131,7 @@ class EarthRealTests(unittest.TestCase):
         self.assertEqual(int(mask[170, 690]), 1)
         self.assertEqual(int(mask[170, 100]), 0)
 
-    def test_cold_classes_respect_relief_and_water_at_same_latitude(self) -> None:
+    def test_land_classes_respect_relief_and_water_at_same_latitude(self) -> None:
         shape = (180, 360)
         land = np.ones(shape, dtype=bool)
         land[30, 0] = False
@@ -135,25 +141,31 @@ class EarthRealTests(unittest.TestCase):
         rivers[30, 5] = True
         elevation = np.zeros(shape, dtype=np.float32)
         elevation[30, 6] = 1200
-        cold = np.full(shape, 11, dtype=np.uint8)
-        cold[30, 7:9] = [6, 0]
-        batches = [(0, 9, np.full(9, 60.0), np.arange(9))]
+        elevation[30, 9] = 3650
+        playas = np.zeros_like(land)
+        playas[30, [0, 1, 2, 4, 5, 9]] = True
+        zones = np.full(shape, earth_real.TUNDRA, dtype=np.uint8)
+        zones[30, 7:9] = [earth_real.TAIGA, 0]
+        zones[30, 9:11] = earth_real.DESERT
+        batches = [(0, 11, np.full(11, 60.0), np.arange(11))]
         with (
-            mock.patch.object(earth_real, "read_mask", side_effect=[land, lakes, rivers]),
-            mock.patch.object(earth_real, "read_ecoregions", return_value=cold),
+            mock.patch.object(earth_real, "read_mask", side_effect=[land, lakes, rivers, playas]),
+            mock.patch.object(earth_real, "read_ecoregions", return_value=zones),
             mock.patch.object(earth_real, "read_elevation", return_value=elevation),
             mock.patch.object(earth_real.imagery, "load_source_rgb",
                               return_value=np.zeros((*shape, 3))),
             mock.patch.object(synthetic_earth, "latlon_batches", return_value=batches),
         ):
             paths = {key.removeprefix("earth_"): Path(key) for key in earth_real.FETCH_KEYS}
-            codes, _ = earth_real.sample(EARTH, mock.Mock(total=9), paths,
+            codes, heights = earth_real.sample(EARTH, mock.Mock(total=11), paths,
                                          land_ppd=1, raster_ppd=1)
         self.assertEqual(
             [EARTH.biomes[int(code)].id for code in codes],
             ["earth.ocean", "earth.shore", "earth.shore", "earth.tundra",
-             "earth.lake", "earth.river", "earth.mountains", "earth.taiga", "earth.plains"],
+             "earth.lake", "earth.river", "earth.mountains", "earth.taiga", "earth.plains",
+             "earth.salt_flat", "earth.desert"],
         )
+        self.assertEqual(heights[9], 3650)
 
     def test_sample_classifies_real_land_and_water(self) -> None:
         grid = tiny_grid()
@@ -174,7 +186,7 @@ class EarthRealTests(unittest.TestCase):
         ]
         with (
             mock.patch.object(
-                earth_real, "read_mask", side_effect=[land, lakes, rivers]
+                earth_real, "read_mask", side_effect=[land, lakes, rivers, np.zeros_like(land)]
             ),
             mock.patch.object(earth_real, "read_ecoregions", return_value=np.zeros_like(land)),
             mock.patch.object(earth_real, "read_elevation", return_value=elevation),

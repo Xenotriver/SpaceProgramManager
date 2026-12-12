@@ -13,7 +13,7 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 |---|---|---|
 | Moon data pipeline | **Done** | `data/moon`: 41,162 regions, 14,117,882 fine hexes, 343 hexes/region, 10 biomes, `fine.bin` 54.6 MB; bake fingerprint unchanged |
 | Mars data pipeline | **Done (M4)** | `data/mars`: 41,162 regions, 7 biomes, MOLA elevation, USGS geology and Robbins & Hynek craters; `generatedUtc=2026-11-18T19:35:34+00:00` |
-| Earth data pipeline | **Done (D46; D45 fixture remains for CI)** | `data/earth`: 41,162 regions, 13 land/water biomes, real Natural Earth coasts/water, ETOPO1 relief and Blue Marble colour; synthetic fixture still byte-identical for CI |
+| Earth data pipeline | **Done (D46 and M6.5 biome extension)** | `data/earth` has 41,162 regions and 15 land/water biomes including deserts and dry salt flats. Synthetic tile bytes remain unchanged. |
 | Sim core | **Done** | H3, biomes, water placement, movement, terrain-aware routing, world loader, site scoring, per-body building catalogues, local grid, sites, campaign, save store, slot catalogue; coastal centre scoring fixed in D47 |
 | Godot runtime | **Done** | Seam-free globe from real H3 boundaries and map-correct east/west orientation (D47/D48), region/colony inspectors, direct fine-hex site entry, shared isometric yaw, body selection, system map, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** | Main menu, multi-slot saves, Continue, manual save, toasts, pause, search, settings, per-body last slots |
@@ -660,8 +660,9 @@ stays `Accurate`.
 ### M6.5 — Earth biomes and body-aware site/movement scoring (in progress)
 
 **2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
-taiga and tundra in real Earth bakes. Two isolated full bakes agreed byte for
-byte on tiles, with 16 global sample checks. [Rebake instructions](development.md#verify-earth-cold-biomes-issue-1).
+taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds
+buildable salt flats. Two full bakes agreed byte for byte on tiles, with 22
+global sample checks. [Rebake instructions](development.md#verify-earth-biomes-issue-1).
 
 **Implementation update (2026-12-06):** rover route cost now uses sampled
 fine-hex elevation difference divided by leg distance, including region

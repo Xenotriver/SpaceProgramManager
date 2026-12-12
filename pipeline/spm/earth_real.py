@@ -3,7 +3,7 @@
 The synthetic fixture in :mod:`spm.synthetic_earth` remains the deterministic CI
 path.  This module is the real-data path: public-domain coastline, lake, river
 vectors from Natural Earth, NOAA ETOPO relief for elevation and bathymetry,
-RESOLVE ecoregions for cold biomes and NASA Blue Marble for greenness. All sources
+RESOLVE ecoregions for cold and desert biomes and NASA Blue Marble for greenness. All sources
 are pinned and cached by :mod:`spm.fetch`; nothing here is written to ``data/``
 except through the normal tile/imagery bakers.
 
@@ -36,14 +36,16 @@ FETCH_KEYS = (
     "earth_elevation",
     "earth_color",
     "earth_ecoregions",
+    "earth_playas",
 )
 
 SOURCE_LABELS = {
     "ecoregions": "Adapted from RESOLVE Ecoregions 2017, Dinerstein et al. "
     "(https://ecoregions.world/, https://creativecommons.org/licenses/by/4.0/). "
-    "Boreal forest and tundra polygons rasterised and sampled on H3.",
+    "Boreal forest, tundra and desert/xeric shrubland polygons rasterised and sampled on H3.",
     "dem": "NOAA ETOPO1 1-arcminute Ice surface grid, grid registered "
     "(public domain; Amante & Eakins 2009)",
+    "playas": "Natural Earth 1:10m Playas v5.0.0 (public domain), dry lakebeds and salt pans",
     "geology": "Natural Earth 1:10m land, lakes and river centrelines "
     "(public domain)",
     "imagery": "NASA Blue Marble Next Generation, December 2004 with topography "
@@ -59,7 +61,7 @@ def ensure_inputs(*, force: bool = False) -> dict[str, Path]:
     """Download and unpack every real Earth input into the Earth cache.
 
     Returned keys are the short names used by :func:`sample`: ``land``,
-    ``lakes``, ``rivers``, ``elevation``, ``color`` and ``ecoregions``.
+    ``lakes``, ``rivers``, ``elevation``, ``color``, ``ecoregions`` and ``playas``.
     """
     paths = {
         key.removeprefix("earth_"): fetch.fetch(key, body_key="earth", force=force)
@@ -104,6 +106,7 @@ def _extract_shapefile(archive: Path, *, prefix: str) -> Path:
 
 TAIGA = 6
 TUNDRA = 11
+DESERT = 13
 
 
 def read_ecoregions(path: Path, *, ppd: int) -> np.ndarray:
@@ -111,11 +114,16 @@ def read_ecoregions(path: Path, *, ppd: int) -> np.ndarray:
     import geopandas as gpd
 
     frame = gpd.read_file(path, columns=["BIOME_NAME"])
-    classes = frame["BIOME_NAME"].map({"Boreal Forests/Taiga": TAIGA, "Tundra": TUNDRA})
-    if set(classes.dropna()) != {TAIGA, TUNDRA}:
-        raise ValueError("Missing RESOLVE boreal forest or tundra polygons")
-    cold = classes.notna()
-    return _rasterize(frame[cold], classes[cold].astype(int), ppd, False)
+    mapping = {
+        "Boreal Forests/Taiga": TAIGA,
+        "Tundra": TUNDRA,
+        "Deserts & Xeric Shrublands": DESERT,
+    }
+    classes = frame["BIOME_NAME"].map(mapping)
+    if set(classes.dropna()) != set(mapping.values()):
+        raise ValueError("Missing RESOLVE boreal forest, tundra or desert polygons")
+    selected = classes.notna()
+    return _rasterize(frame[selected], classes[selected].astype(int), ppd, False)
 
 
 def read_mask(
@@ -222,13 +230,14 @@ def sample(
     """
     from .synthetic_earth import latlon_batches
 
-    _log(f"rasterising RESOLVE cold biomes at {land_ppd} ppd")
+    _log(f"rasterising RESOLVE biomes at {land_ppd} ppd")
     ecoregions = read_ecoregions(paths["ecoregions"], ppd=land_ppd)
     _log(f"rasterising Natural Earth land/lakes/rivers at {land_ppd} ppd")
     land = read_mask(paths["land"], ppd=land_ppd).astype(bool)
     lakes = read_mask(paths["lakes"], ppd=land_ppd, all_touched=True).astype(bool)
     rivers = read_mask(paths["rivers"], ppd=land_ppd, all_touched=True).astype(bool)
     shore = _shore_mask(land, ~land, lakes | rivers)
+    playas = read_mask(paths["playas"], ppd=land_ppd)
 
     _log(f"reading ETOPO elevation at {raster_ppd} ppd")
     elevation_grid = read_elevation(paths["elevation"], ppd=raster_ppd)
@@ -253,22 +262,26 @@ def sample(
 
         code = np.full(lat.shape, ocean_code, dtype=np.int8)
         ground = is_land & ~is_lake & ~is_river & ~is_shore
-        mountains = ground & (height > 950.0)
+        # High-altitude salt pans (e.g. Uyuni) are flat despite their elevation.
+        salt_flat = ground & (playas[lr, lc] != 0)
+        mountains = ground & ~salt_flat & (height > 950.0)
         biome = ecoregions[lr, lc]
-        tundra = ground & ~mountains & (biome == TUNDRA)
-        taiga = ground & ~mountains & (biome == TAIGA)
-        forest = ground & ~mountains & ~tundra & ~taiga & (green > 14.0)
-        hills = ground & ~mountains & ~tundra & ~taiga & ~forest & (height > 420.0)
+        lowland = ground & ~mountains & ~salt_flat
+        ordinary = lowland & (biome == 0)
+        forest = ordinary & (green > 14.0)
+        hills = ordinary & ~forest & (height > 420.0)
 
         def put(biome_id: str, mask: np.ndarray) -> None:
             if biome_id in body.biome_ids and np.any(mask):
                 code[mask] = body.biome_code(biome_id)
 
-        put("earth.plains", ground & ~mountains & ~tundra & ~taiga & ~forest & ~hills)
+        put("earth.plains", ordinary & ~forest & ~hills)
         put("earth.hills", hills)
         put("earth.forest", forest)
-        put("earth.taiga", taiga)
-        put("earth.tundra", tundra)
+        put("earth.taiga", lowland & (biome == TAIGA))
+        put("earth.tundra", lowland & (biome == TUNDRA))
+        put("earth.desert", lowland & (biome == DESERT))
+        put("earth.salt_flat", salt_flat)
         put("earth.mountains", mountains)
         put("earth.shore", is_shore)
         put("earth.lake", is_lake)

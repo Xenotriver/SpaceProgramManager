@@ -94,8 +94,8 @@ public static class EarthBuildings
     // mapped here; only the two explicit logistics buildings permit water.
     private static IReadOnlyList<string> Translate(string biomeId) => biomeId.ToLowerInvariant() switch
     {
-        "luna.mare" => new[] { "earth.plains", "earth.forest", "earth.taiga" },
-        "luna.lowlands" => new[] { "earth.shore", "earth.plains" },
+        "luna.mare" => new[] { "earth.plains", "earth.desert", "earth.salt_flat", "earth.forest", "earth.taiga" },
+        "luna.lowlands" => new[] { "earth.shore", "earth.plains", "earth.desert", "earth.salt_flat" },
         "luna.midlands" => new[] { "earth.hills", "earth.forest", "earth.taiga" },
         "luna.highlands" => new[] { "earth.mountains", "earth.tundra" },
         "luna.pole_north_lowlands" => new[] { "earth.pole_north" },

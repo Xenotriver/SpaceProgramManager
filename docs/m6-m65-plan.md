@@ -115,8 +115,9 @@ orbit. Those gameplay approximations are described in the architecture guide.
   the launch-window or flight-simulation requirement.
 - Earth cold biomes (#1) verified with RESOLVE Ecoregions 2017, which directly
   maps taiga and tundra. Natural Earth remains authoritative for water.
-  See [the repeat bake and global checks](development.md#verify-earth-cold-biomes-issue-1).
-  Desert, savanna and tropical forest catalogue additions remain separate work.
+  Deserts and dry salt flats now use plains placement rules. Savanna and
+  tropical forest remain separate work.
+  See [the repeat bake and global checks](development.md#verify-earth-biomes-issue-1).
 - Site solar score is long-term usable-light fraction, including local day,
   seasons, body tilt and terrain horizon. Runtime power uses current sunlight,
   with batteries that charge, discharge and persist. Lunar polar horizon uses

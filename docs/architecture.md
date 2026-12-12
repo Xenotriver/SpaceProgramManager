@@ -181,7 +181,7 @@ bake fingerprint used by the save gate.
 `offset`, `length`. Each tile is a 20-byte header (`SPMF` magic, version,
 resolutions, hex count) followed by 4-byte records: biome `u8`, elevation `i16`
 little-endian, crater `u8`. Pentagons have 286 children instead of 343. Earth
-uses the same tile records: its 13 land/water biomes and water class are encoded
+uses the same tile records: its 15 land/water biomes and water class are encoded
 in the biome byte, bathymetry uses the elevation field, and craters stay `None`.
 `TileFormat` remains v1; flow detail lives only in the optional fluid sidecar.
 
@@ -397,11 +397,15 @@ projected cell centre within a radius, not polygon containment.
   forbidden on water, while `offshore_pad` and `barge_port` opt in. Fluid sidecar
   data is ignored by gameplay; rivers are drawn as flat surface strokes.
 - Real Earth bakes read pinned Natural Earth 1:10m land/lake/river vectors, NOAA
-  ETOPO1 relief, RESOLVE Ecoregions 2017 cold biomes and NASA Blue Marble colour through
+  ETOPO1 relief, Natural Earth Playas, RESOLVE Ecoregions 2017 cold and desert
+  biomes and NASA Blue Marble colour through
   `pipeline/spm/earth_real.py`; the deterministic synthetic field remains only
   for `--synthetic` CI fixtures. Both paths sample every fine hex centroid, so
   biome, elevation and colour stay aligned. The globe still resolves one mean
   colour per res-3 region; flat views use all 343 children per region.
+  Desert (code 13) and Salt Flat (14) follow plains placement rules. Dry
+  playas override elevation bands but never replace water or shore. Existing
+  synthetic tile codes stay unchanged. The manifest lists both new biomes.
   `Game/Scripts/ReliefMath.cs` floors Earth's elevation span for presentation so
   gentle terrain is not exaggerated into spikes (D45, D46).
 - Installations may share a fine hex only if their local footprints are disjoint

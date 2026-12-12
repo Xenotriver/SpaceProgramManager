@@ -450,7 +450,7 @@ intentionally incompatible. The real Earth bake likewise changes Earth's
 `generatedUtc` fingerprint; existing Earth slots are refused and left untouched,
 and fresh slots must be created.
 
-### Verify Earth cold biomes (issue #1)
+### Verify Earth biomes (issue #1)
 
 The real bake adapts [RESOLVE Ecoregions 2017](https://ecoregions.world/)
 ([Dinerstein et al.](https://doi.org/10.1093/biosci/bix014),
@@ -460,17 +460,28 @@ The [source archive](https://storage.googleapis.com/teow2016/Ecoregions2017.zip)
 is 149,248,653 bytes. The local SHA-256 pin in `spm/fetch.py` is
 `BE36D6209E443038D02E309F0447C6E7F2A62F5FE60C605FFE90D064952F2A60`.
 
-These are ecological zones, not measurements of current tree cover. We rasterise
-`Boreal Forests/Taiga` and `Tundra` at 60 pixels per degree and sample the pixel
+We rasterise the ecological zones `Boreal Forests/Taiga`, `Tundra` and
+`Deserts & Xeric Shrublands` at 60 pixels per degree and sample the pixel
 at each fine H3 centroid. Matching names excludes Rock and Ice, which shares
 number 11 with tundra. Natural Earth water and shores, ETOPO1 mountains above
 950 m and the existing polar caps from ±66.5° take precedence. Elsewhere,
 including gaps, Blue Marble greenness and relief still select forest, hills
-or plains. No new biome IDs or synthetic fixture changes are needed.
+or plains.
+
+[Natural Earth Playas](https://www.naturalearthdata.com/downloads/10m-physical-vectors/)
+1:10m v5.0.0 (public domain, 101,634 bytes, SHA-256
+`74E366D0042ECFA742BF787475A78442B44AE554DFCD3366CFA35254959E873C`)
+maps salt pans and intermittent lakes. The game models their dry phase as
+buildable `earth.salt_flat` even above 950 m, preserving ETOPO1 elevation.
+Water, shores and polar caps still win. Standing saline lakes remain water.
+The global layer omits smaller playas such as Rogers and Groom. Both
+`earth.desert` and `earth.salt_flat` use the same building rules as plains.
+Inspect Bonneville with `--body=earth --nosave --region=590687676852600831
+--view=site --hex=231` or Uyuni with region `593123576144461823`, hex `149`.
 
 Run this isolated check from the repository root before replacing playable data.
 The first bake downloads missing inputs. The tests read the exported bytes at
-16 sites listed in `pipeline/tests/test_earth_real.py`, including Canadian taiga
+22 sites listed in `pipeline/tests/test_earth_real.py`, including Canadian taiga
 at 64°N 110°W and tundra at 64°N 105°W.
 
 ```powershell
@@ -483,7 +494,7 @@ Remove-Item Env:SPM_REAL_EARTH
 ```
 
 Both default-resolution runs produced SHA-256
-`4E33544B81D0ADB7DD38D9A4785AF40448FA54B9AB95E46BC8ADA63387BDD378`.
+`8C018828F2D6F4947A418F284013A33E8C6CE49143A964BDAD4409E0A10BE7B6`.
 Only `generatedUtc` differed between manifests. To install, preserve the old
 Earth bake if needed for existing saves, then run all three Earth stages above
 and start a new Earth slot.
