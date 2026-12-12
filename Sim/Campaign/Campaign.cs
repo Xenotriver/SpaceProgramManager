@@ -1,6 +1,7 @@
 using H3;
 using Sim.Biomes;
 using Sim.Buildings;
+using Sim.Hex;
 using Sim.Movement;
 using Sim.Site;
 using Sim.Time;
@@ -120,6 +121,33 @@ public sealed partial class CampaignState
         => RoverCatalogue.TryGet(rover.DefId, out var def) && def is not null
             ? def.TerrainMode
             : TerrainMode.Land;
+
+    /// <summary>Materializes a lunar rover once per recorded landing.</summary>
+    public bool DeployLandedRover(LunarSurfacePayload payload)
+    {
+        if (_world.BodyKey != KnownBodies.Moon || payload.PayloadPartId != "lunar_rover")
+            return false;
+        var id = payload.FlightId.ToString("D");
+        var hex = new H3Index(payload.Hex);
+        if (!hex.IsValidCell || hex.Resolution != _world.FineResolution
+            || Meta.Rovers.Any(rover => rover.Id == id))
+            return false;
+        var region = (ulong)HexGrid.Region(hex, _world.RegionResolution);
+        if (!_world.TryGetRegionEntry(region, out _)) return false;
+        var model = RoverCatalogue.Mk1;
+        Meta.Rovers.Add(new RoverState
+        {
+            Id = id,
+            Name = $"Lunar rover {Meta.Rovers.Count + 1}",
+            DefId = model.Id,
+            Status = RoverStatus.Docked,
+            Health = model.Health,
+            SpeedKmh = model.SpeedKmh,
+            LocationRegion = region,
+            LocationHex = payload.Hex,
+        });
+        return true;
+    }
 
     /// <summary>
     /// Buys a rover at an operational garage, or a barge at an operational port,
@@ -459,7 +487,7 @@ public sealed partial class CampaignState
         return true;
     }
 
-    /// <summary>Removes the installation occupying a local cell of a site.</summary>
+    /// <summary>Removes the installation occupying a local cell and returns its construction cost.</summary>
     public bool TryRemove(RegionTile tile, int hexOrdinal, LocalCell localCell, out BuildingInstance? removed)
     {
         ArgumentNullException.ThrowIfNull(tile);
@@ -483,6 +511,15 @@ public sealed partial class CampaignState
         state.Remove(removed);
         if (removed.DefId == EngineFactoryState.BuildingId)
             Meta.EngineFactories.Remove(removed.Id);
+        if (_registry.TryGet(removed.DefId, out var definition) && definition is not null)
+        {
+            foreach (var (resource, amount) in definition.Cost)
+            {
+                if (amount <= 0) continue;
+                if (resource == "credits") Meta.Credits += amount;
+                else Meta.Stockpile[resource] = Meta.Stockpile.GetValueOrDefault(resource) + amount;
+            }
+        }
         Touch(regionIndex);
         return true;
     }

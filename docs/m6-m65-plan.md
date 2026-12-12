@@ -5,6 +5,57 @@ loop. `roadmap.md` records milestone status; this document specifies the
 remaining behaviour. The older external design summary is background context
 where it agrees with the current res-6 fine hex / res-3 region bake.
 
+## M6 closure order (2026-12-08)
+
+1. Implemented the Godot lunar authorization click and reload smoke on a
+   writable Earth test slot. It also checks that skipping replay leaves the
+   campaign file intact.
+2. Connect ascent to transfer: terminal inertial state, coast-to-burn
+   integration and a saved staged TLI fuel debit are implemented, with C#
+   flight coverage and the Godot click-to-reload smoke.
+3. Implemented impulsive lunar orbit insertion with onboard fuel and saved
+   achieved orbital elements. Flight Control reports the result.
+4. Implemented selected-hex descent, orbital lowering, fuel and thrust checks,
+   recorded telemetry, and lunar surface delivery. A rover payload joins the
+   fleet when its destination body is loaded.
+5. Flight Control accepts lunar approach, apoapsis, inclination, transfer time
+   and landing hex edits. It shows estimated margins, risk and blockers.
+6. Lunar ascent and transfer telemetry replay after saving, ending with the
+   insertion or flyby outcome. The wait to a launch window advances normal
+   simulation steps and stops for pending decisions or installation failures.
+   The landed flight also replays recorded descent.
+7. Regional pad modules determine heavy-launch eligibility. Factory
+   qualification and flights award shared engine-family development units.
+   The production manager queues work and qualification on the loaded body.
+8. Local orbit is covered on all three bodies. Earth capsules have a deorbit
+   and entry model. Multi-launch constellations use a common nominal orbit.
+   Flight programs award contracts for measured milestones. Satellite and
+   ground network availability feed site suitability and Flight Control.
+9. The acceptance gate checks the solution build, C#, Python and Godot on all
+   three bodies. The Godot matrix covers a flyby, lunar orbit, selected-hex
+   landing, failed transfer and lunar miss through the authorization row. It
+   checks save equality after playback and skipping, dispatches the landed
+   rover, reopens its saved fleet, and verifies that a pending decision
+   prevents a future departure. It also checks factory queue resume and
+   assembly. The C# landing fixture produces tanks and payload, assembles and
+   launches the vehicle from supplied engine inventory, and reloads the
+   landing and completed contract. Save tests cover v7 migration and bake
+   mismatch rejection. Earth rebake, batteries and refined sunlight remain
+   in M6.5.
+
+The UI matrix uses prepared lunar test launchers and fixed departure windows.
+It covers representative failures and does not play a new unfunded campaign
+from its first factory through every flight result. The seed and real Earth
+and Moon regions used by this local gate are in `tools/accept-m6.ps1`.
+
+The descent uses a mean lunar sphere and the target tile elevation. It does
+not model intervening terrain, irregular gravity or detailed lunar orientation.
+Earth recovery uses a conic deorbit, an entry envelope and a simplified
+parachute recovery phase. The reported coordinates mark entry. The ground
+network uses operational installations in loaded regions, and the constellation
+model brings arrivals inside its documented tolerance onto a common nominal
+orbit. Those gameplay approximations are described in the architecture guide.
+
 ## Player loop
 
 1. Select the 1946 founding scenario (1969 and 2000 remain disabled until

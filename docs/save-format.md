@@ -51,7 +51,45 @@ closest-approach altitude, required transfer/capture impulse budget, remaining
 ideal delta-v and ascent result. A recorded lunar orbit also stores its circular
 orbital slot. A satellite payload deployed by a successful capture becomes a
 Moon satellite asset. v7 flights remain readable; their absent terminal fuel
-fields default to zero and never retroactively create lunar outcomes.
+fields default to zero and never retroactively create lunar outcomes. The
+`ascent.finalPositionM` and `ascent.finalVelocityMps` vectors are additive v8
+fields in Earth-centred inertial coordinates; old records deserialize to zero
+vectors and remain historical records. New lunar flights use these vectors to
+coast from achieved Earth orbit to the transfer burn, and store the resulting
+actual TLI requirement in `injectionDeltaVMps`.
+New v8 lunar flights also carry optional `injectionBurn`: requested impulse,
+consumed rocket propellant, final stage index, propellant and mass after TLI,
+and ideal delta-v remaining. The field is absent from earlier v8 records and
+loads as `null`; loading never synthesizes a historical burn. A new successful
+transfer writes the field, while launch failures and refused transfers leave it
+absent. The store rejects non-finite, negative or inconsistent burn data before
+replacing a save. This additive change does not alter the v8 root version or
+the bake fingerprint gate.
+
+New lunar orbit records include optional `insertion` telemetry with the
+achieved periapsis, apoapsis, inclination, node and phase, plus the payload's
+consumed and remaining propellant. `transferTelemetry` stores ordered samples
+after TLI through insertion or the end of the transfer. The two fields default
+to absent when loading earlier v8 files. The appended `NoCaptureFuel` outcome
+records a lunar passage with insufficient payload fuel for insertion.
+
+Additional v8 fields are additive. Existing files without these fields retain
+their previous outcomes and assets:
+
+- Lunar flights may have an `orbitAim`, a `landingTarget` and a `descent` result.
+  The target fine hex uses the Moon fingerprint's resolution. Successful
+  landings own their surface payload record. The Moon shard materializes rover
+  payloads once using the flight ID as the rover ID.
+- A `requestedFlightHours` value on a lunar window records the player's
+  requested transfer duration. Its absence means the date was chosen by the
+  automatic planner. Orbital slots default to zero eccentricity.
+  An unbound ascent omits `finalApoapsisKm`. Older finite apoapsis values
+  retain their previous meaning.
+- Orbital flights may have a `recovery` result and a `constellationId`.
+  Per-body `constellation` and `manager` settings default to absent.
+- `engineQualifications` defaults to an empty list. Development units are
+  derived from that history and the flown vehicles. Flight program progress uses
+  the existing contract counters and reward fields.
 
 ## Legacy v6 body shard format
 

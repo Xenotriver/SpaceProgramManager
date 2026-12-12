@@ -13,6 +13,8 @@ public sealed class AgencyBodyState
     public List<LauncherAsset> Launchers { get; init; } = new();
     public List<PartProductionOrder> PartOrders { get; init; } = new();
     public bool PartFactoryOperational { get; set; }
+    public ProductionManager? Manager { get; set; }
+    public ConstellationProgram? Constellation { get; set; }
 }
 
 /// <summary>
@@ -90,6 +92,37 @@ public sealed partial class AgencyCampaign
         => Bodies.TryGetValue(bodyKey, out var state)
             ? state
             : throw new ArgumentOutOfRangeException(nameof(bodyKey), bodyKey, "Body is not in this campaign.");
+
+    /// <summary>Sandbox-only shortcut: adds a complete vehicle without consuming inventory.</summary>
+    public bool TryGrantTestLauncher(string bodyKey, string presetId,
+        out LauncherAsset? launcher, out string reason)
+    {
+        launcher = null;
+        if (!Bodies.TryGetValue(bodyKey, out var body))
+        {
+            reason = "Body is not in this campaign.";
+            return false;
+        }
+        var preset = TestLauncherCatalogue.Find(presetId);
+        if (preset is null || preset.BodyKey is not null && preset.BodyKey != bodyKey)
+        {
+            reason = "Test launcher is not available on this body.";
+            return false;
+        }
+        if (body.Launchers.Count >= 64)
+        {
+            reason = "The launcher hangar is full.";
+            return false;
+        }
+        var proposed = new LauncherAsset(Guid.NewGuid(), preset.Name, bodyKey,
+            preset.Stages.ToArray(), preset.PayloadPartId);
+        try { _ = VehicleAssembly.Manifest(proposed); }
+        catch (ArgumentException ex) { reason = ex.Message; return false; }
+        body.Launchers.Add(proposed);
+        launcher = proposed;
+        reason = $"{preset.Name} is ready with {preset.PayloadPartId}.";
+        return true;
+    }
 
     public bool TryAssembleLauncher(string bodyKey, string name,
         IReadOnlyList<VehicleStageAssembly> stages, out LauncherAsset? launcher,

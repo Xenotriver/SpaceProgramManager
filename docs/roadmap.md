@@ -460,7 +460,7 @@ fingerprint, tile format or LOD behaviour changed. D56–D59 then shipped the
 M6 hardware slices; city flags remain a separate presentation-only sidecar
 follow-up.
 
-### M6 — Hardware designer
+### M6 — Hardware designer and mission operations (accepted)
 
 The detailed remaining acceptance checklist is in
 [`m6-m65-plan.md`](m6-m65-plan.md).
@@ -489,9 +489,68 @@ The modeled RD-0105 upper engine is checked against a published
 [49.4 kN / 316 s reference](https://www.aerovia.org/propulsion-systems/rd-0105);
 the 385.6 kg orbiter mass follows [NASA's Lunar Orbiter 2 record](https://www.nasa.gov/mission/lunar-orbiter-2/).
 These are gameplay-calibrated parts, not a reconstruction of a specific flown
-8K72 vehicle. In particular, capture remains an impulsive payload-motor check,
-and the transfer starts from the planned parking orbit rather than the ascent's
-integrated terminal position and velocity.
+8K72 vehicle. Capture remains an impulsive payload-motor check.
+
+**2026-12-08 transfer update:** The ascent result now stores its terminal inertial
+position and velocity. After ascent, the transfer solver coasts that achieved
+state to the burn time, shoots the lunar trajectory from it, and compares the
+required TLI impulse with the rocket's remaining ideal delta-v. A recommended
+window leaves ascent time before the burn. The UI command route for lunar
+authorization is present; an automated click-to-save regression and the rest
+of the flight sequence remain open.
+
+**2026-12-08 test shortcut:** The `I` sandbox menu can grant complete orbital,
+lunar flyby and lunar orbiter vehicles with integrated payloads. These are
+saved as ordinary launchers without consuming inventory or credits, then open
+Flight Control with the new vehicle selected. Launch authorization still checks
+for an operational pad. This is a testing aid, not production progression.
+
+**2026-12-09 TLI fuel update:** Successful translunar injection now burns staged
+rocket propellant with the vacuum rocket equation and saves the consumed mass,
+stage and mass remaining after the impulse. Insufficient fuel prevents TLI;
+prediction override cannot supply it. Earlier v8 flight records remain readable
+without an invented burn. Powered lunar capture, descent and click-to-save UI
+coverage remain open.
+
+**2026-12-11 lunar insertion:** An orbiter spends onboard propellant to
+circularize at the lunar approach. The flight records the resulting orbital
+elements and distinguishes insufficient capture fuel from a planned flyby,
+miss or impact. Lunar telemetry playback shows ascent, transfer and the
+recorded outcome. Flight Control shows the estimated launcher and capture
+margins, window risk score and reasons when authorization is unavailable.
+The Godot authorization smoke checks the actual row click, the reloaded
+outcome and the unchanged save after skipping replay. Waiting for departure
+now processes normal campaign steps and pauses before launch if a decision,
+installation failure or pad outage intervenes.
+
+**M6 delivery:** Flight Control supports editable lunar transfer times and
+destination orbits, then guides a payload to a selected Moon hex. The agreed
+landing conditions include thrust, propellant and touchdown velocity. A landed
+rover can be dispatched through the normal Moon fleet. Module ratings,
+qualification tests and the production manager support larger vehicles.
+Contract programs fund lunar reconnaissance, landing and relay deployment.
+Local orbital launches, Earth recovery, multi-launch constellations and
+operational coverage are available in the mission loop.
+
+Playtesting controls now use keys 1–5 for pause and clock speed through 8×.
+Tab cycles map overlays and toggles site footprints. Escape handles menus,
+Backspace returns to the preceding world view, and Delete refunds the full
+construction cost of the removed installation.
+
+**Acceptance (2026-12-12).** The solution build, 335 C# tests and 22 Python
+tests passed. The local Godot matrix exercises authorization and reload for
+flyby, orbit, landing, no transfer and miss. It checks replay save equality,
+dispatch and reload of the delivered rover, a departure blocked by a pending
+decision, and factory resume and assembly. All measured scenarios passed the
+20 ms p95 frame limit. The C# suite also verifies a lunar landing from produced
+tanks and payload, contract progress, Earth capsule recovery, constellation
+deployment across launches, and agency migrations. The local test procedure
+and coverage boundaries are in [the M6 checklist](m6-m65-plan.md).
+
+The local gate also clicks the Earth Flight Control orbital authorization and
+the Hardware vertical launch button. The orbital fixture recorded a
+187.48 km periapsis. The vertical fixture recorded a 111.70 km apogee with a
+produced XLR11. Both results survived reload.
 
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
@@ -507,12 +566,8 @@ orbital phase separation. The player can mark a target region on Earth's globe
 separately from the launch pad; this sets the deployed orbit's ascending-node
 longitude. A new read-only orbital map for Earth, Moon and Mars draws baked
 surface colours, satellite ground tracks and the selected horizon footprint.
-M6 remains open for landing, an editable lunar destination orbit or landing
-site, several-launch
-constellation planning, broader mission contracts/programs, development units, manager
-delegation, modular launch complexes and operational satellite communications.
-The transfer preview does not execute capture or descent; the subsequent v8
-mission action can apply an impulsive capture if the payload has an onboard motor.
+The transfer preview is evaluated separately from the authorized flight. The
+recorded mission can execute capture and powered descent with suitable hardware.
 Its capture number is now the three-dimensional circularization impulse at the
 closest sampled lunar approach, with minute-scale sampling inside 50,000 km;
 the displayed orbit altitude follows that approach rather than an assumed

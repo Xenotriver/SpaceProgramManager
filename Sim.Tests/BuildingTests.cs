@@ -470,7 +470,7 @@ public class BuildingTests
     [Fact]
     public void MoonBuildings_AreConsistent()
     {
-        Assert.Equal(18, MoonBuildings.All.Count);
+        Assert.Equal(24, MoonBuildings.All.Count);
 
         var ids = MoonBuildings.All.Select(def => def.Id).ToList();
         Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());

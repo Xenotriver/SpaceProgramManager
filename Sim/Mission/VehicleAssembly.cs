@@ -1,15 +1,19 @@
 using Sim.Hardware;
+using Sim.World;
 
 namespace Sim.Mission;
 
-public enum PayloadKind { Satellite, Probe, Lander, Rover }
+public enum PayloadKind { Satellite, Probe, Lander, Rover, RecoveryCapsule }
 
 public sealed record TankPart(string Id, string Name, double DryMassKg,
     double PropellantCapacityKg, double DiameterM, int MetalsCost, int CreditsCost);
 
 public sealed record PayloadPart(string Id, string Name, PayloadKind Kind,
     double MassKg, int MetalsCost, int ElectronicsCost, int CreditsCost,
-    double LunarCaptureDeltaVCapacityMps = 0);
+    LunarCaptureMotor? CaptureMotor = null, double DescentThrustN = 0)
+{
+    public double LunarCaptureDeltaVCapacityMps => CaptureMotor?.CapacityMps(MassKg) ?? 0;
+}
 
 public static class MissionParts
 {
@@ -24,10 +28,14 @@ public static class MissionParts
     [
         new("relay_satellite", "Relay satellite", PayloadKind.Satellite, 250, 8, 15, 250_000),
         new("survey_probe", "Survey probe", PayloadKind.Probe, 300, 10, 12, 300_000),
-        new("lunar_lander", "Lunar lander", PayloadKind.Lander, 1_500, 40, 25, 1_000_000),
-        new("lunar_rover", "Lunar rover", PayloadKind.Rover, 400, 16, 20, 400_000),
+        new("recovery_capsule", "Earth recovery capsule", PayloadKind.RecoveryCapsule, 300, 12, 14, 380_000,
+            new LunarCaptureMotor(75, 235)),
+        new("lunar_lander", "Lunar lander", PayloadKind.Lander, 1_500, 40, 25, 1_000_000,
+            new LunarCaptureMotor(1_100, 310), 20_000),
+        new("lunar_rover", "Lunar rover and descent stage", PayloadKind.Rover, 400, 16, 20, 400_000,
+            new LunarCaptureMotor(325, 310), 7_000),
         new("lunar_orbiter", "Lunar orbiter", PayloadKind.Satellite, 385.6,
-            18, 30, 850_000, LunarCaptureDeltaVCapacityMps: 1_200),
+            18, 30, 850_000, new LunarCaptureMotor(152, 240)),
     ];
 
     public static TankPart? Tank(string? id)
@@ -67,13 +75,112 @@ public static class LunarLauncherTemplates
     ];
 }
 
+public sealed record TestLauncherPreset(string Id, string Name, string Description,
+    IReadOnlyList<VehicleStageAssembly> Stages, string PayloadPartId,
+    string? BodyKey = null);
+
+/// <summary>Explicit sandbox vehicles; these bypass part production and are never rewards.</summary>
+public static class TestLauncherCatalogue
+{
+    public static IReadOnlyList<TestLauncherPreset> All { get; } =
+    [
+        new("quick-orbit", "TEST orbital launcher",
+            "Ready relay satellite for local orbit tests", LunarLauncherTemplates.EarlyLuna,
+            "relay_satellite"),
+        new("lunar-flyby", "TEST lunar flyby",
+            "Early Luna launcher with survey probe", LunarLauncherTemplates.EarlyLuna,
+            "survey_probe", KnownBodies.Earth),
+        new("lunar-orbiter", "TEST lunar orbiter",
+            "Four-stage launcher with capture-capable orbiter", LunarLauncherTemplates.OrbiterLuna,
+            "lunar_orbiter", KnownBodies.Earth),
+        new("lunar-landing", "TEST lunar landing",
+            "Lunar launcher with rover and descent stage", LunarLauncherTemplates.OrbiterLuna,
+            "lunar_rover", KnownBodies.Earth),
+        new("earth-recovery", "TEST Earth recovery",
+            "Orbital launcher with an uncrewed recovery capsule", LunarLauncherTemplates.EarlyLuna,
+            "recovery_capsule", KnownBodies.Earth),
+    ];
+
+    public static IReadOnlyList<TestLauncherPreset> ForBody(string bodyKey)
+        => All.Where(preset => preset.BodyKey is null || preset.BodyKey == bodyKey).ToArray();
+
+    public static TestLauncherPreset? Find(string? id)
+        => All.FirstOrDefault(preset => string.Equals(preset.Id, id, StringComparison.Ordinal));
+}
+
+public sealed record PropellantBurnResult(bool Completed, double RequestedDeltaVMps,
+    double ConsumedPropellantKg, int FinalStageIndex,
+    double FinalRemainingPropellantKg, double FinalMassKg,
+    double RemainingIdealDeltaVMps);
+
 public static class VehicleAssembly
 {
+    /// <summary>Consumes real staged propellant for an impulsive vacuum burn.</summary>
+    public static PropellantBurnResult Burn(VehicleManifest vehicle,
+        GuidedFlightResult ascent, double requestedDeltaVMps)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+        ArgumentNullException.ThrowIfNull(ascent);
+        if (!double.IsFinite(requestedDeltaVMps) || requestedDeltaVMps < 0)
+            throw new ArgumentOutOfRangeException(nameof(requestedDeltaVMps));
+        var available = RemainingIdealDeltaV(vehicle, ascent);
+        if (requestedDeltaVMps > available + 1e-6)
+            return new PropellantBurnResult(false, requestedDeltaVMps, 0,
+                ascent.FinalStageIndex, ascent.FinalRemainingPropellantKg,
+                ascent.FinalMassKg, available);
+        if (requestedDeltaVMps == 0)
+            return new PropellantBurnResult(true, 0, 0,
+                ascent.FinalStageIndex, ascent.FinalRemainingPropellantKg,
+                ascent.FinalMassKg, available);
+
+        var stageIndex = ascent.FinalStageIndex;
+        var remaining = ascent.FinalRemainingPropellantKg;
+        var mass = ascent.FinalMassKg;
+        var consumed = 0.0;
+        var left = requestedDeltaVMps;
+        while (left > 1e-6 && stageIndex < vehicle.Stages.Count)
+        {
+            var stage = vehicle.Stages[stageIndex];
+            var exhaust = stage.VacuumSpecificImpulseS * MissionPlanner.StandardGravity;
+            var capacity = exhaust * Math.Log(mass / (mass - remaining));
+            if (left <= capacity + 1e-6)
+            {
+                var burned = Math.Min(remaining, mass * (1 - Math.Exp(-left / exhaust)));
+                mass -= burned;
+                remaining -= burned;
+                consumed += burned;
+                left = 0;
+                break;
+            }
+            mass -= remaining;
+            consumed += remaining;
+            left -= capacity;
+            remaining = 0;
+            if (stageIndex == vehicle.Stages.Count - 1) break;
+            mass -= stage.DryMassKg;
+            stageIndex++;
+            remaining = vehicle.Stages[stageIndex].PropellantKg;
+        }
+        var after = ascent with
+        {
+            FinalStageIndex = stageIndex,
+            FinalRemainingPropellantKg = remaining,
+            FinalMassKg = mass,
+        };
+        return new PropellantBurnResult(left <= 1e-6, requestedDeltaVMps,
+            consumed, stageIndex, remaining, mass,
+            RemainingIdealDeltaV(vehicle, after));
+    }
+
     public static double RemainingIdealDeltaV(VehicleManifest vehicle, GuidedFlightResult ascent)
     {
         ArgumentNullException.ThrowIfNull(vehicle);
         ArgumentNullException.ThrowIfNull(ascent);
         if (ascent.FinalStageIndex < 0 || ascent.FinalStageIndex >= vehicle.Stages.Count)
+            return 0;
+        // A still-attached parallel booster needs its core's actual remaining
+        // propellant, which older ascent records do not contain.
+        if (ascent.FinalStageIndex == 0 && vehicle.Stages[0].ParallelWithNext)
             return 0;
         var mass = ascent.FinalMassKg;
         var remaining = ascent.FinalRemainingPropellantKg;

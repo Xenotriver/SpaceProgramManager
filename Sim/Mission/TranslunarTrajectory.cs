@@ -22,14 +22,15 @@ public sealed record TranslunarResult(bool CloseApproach, double InjectionDeltaV
 /// is a point mass after a transfer impulse; Earth and Moon gravity are
 /// integrated in 3D. A circularization impulse is budgeted at the closest
 /// sampled approach, but powered lunar orbit insertion and descent are
-/// separate future phases.
+/// separate phases.
 /// </summary>
 public static class TranslunarTrajectory
 {
     private const double EarthMu = 398600.4418; // km^3 / s^2
-    private const double MoonMu = 4902.8001;
+    private const double MoonMu = LunarInsertion.Mu;
     private const double EarthRadiusKm = 6371;
-    private const double MoonRadiusKm = 1737.4;
+    private const double MoonRadiusKm = LunarInsertion.RadiusKm;
+    private const double MoonSphereOfInfluenceKm = 66_100;
     private const double StepSeconds = 60;
 
     private readonly record struct State(Vector3d Position, Vector3d Velocity);
@@ -37,7 +38,8 @@ public static class TranslunarTrajectory
 
     public static TranslunarResult Solve(LunarWindow window, OrbitTarget parking,
         double launchLatitudeDeg, double launchLongitudeDeg,
-        double approachAltitudeKm = 10_000, MoonEphemeris? ephemeris = null)
+        double approachAltitudeKm = 10_000, MoonEphemeris? ephemeris = null,
+        GuidedFlightResult? ascent = null)
     {
         ArgumentNullException.ThrowIfNull(window);
         ephemeris ??= MoonEphemeris.Default;
@@ -53,14 +55,29 @@ public static class TranslunarTrajectory
         var apoapsis = EarthRadiusKm + parking.ApoapsisKm;
         var parkingSemiMajor = (radius + apoapsis) / 2;
         var parkingSpeed = Math.Sqrt(EarthMu * (2 / radius - 1 / parkingSemiMajor));
+        var position = radial * radius;
+        var parkingVelocity = tangent * parkingSpeed;
+        if (ascent is not null)
+        {
+            var coastSeconds = (window.BurnUtc - window.LaunchUtc).TotalSeconds
+                - ascent.DurationSeconds;
+            if (!ascent.OrbitAchieved || coastSeconds < 0
+                || ascent.FinalPositionM.Length < EarthRadiusKm * 1000
+                || !double.IsFinite(ascent.FinalVelocityMps.Length))
+                throw new ArgumentException("The achieved Earth orbit cannot coast to the transfer burn.", nameof(ascent));
+            var coastState = Coast(new State(ascent.FinalPositionM / 1000,
+                ascent.FinalVelocityMps / 1000), coastSeconds);
+            position = coastState.Position;
+            parkingVelocity = coastState.Velocity;
+            radius = position.Length;
+        }
         var arrivalMoon = ephemeris.At(window.ArrivalUtc);
         var arrivalDirection = arrivalMoon.PositionKm.Normalized;
         var approachRadial = -arrivalDirection;
         var target = arrivalMoon.PositionKm + approachRadial * (MoonRadiusKm + approachAltitudeKm);
         var transferSemiMajor = (radius + arrivalMoon.PositionKm.Length) / 2;
         var transferSpeed = Math.Sqrt(EarthMu * (2 / radius - 1 / transferSemiMajor));
-        var position = radial * radius;
-        var velocity = tangent * transferSpeed;
+        var velocity = parkingVelocity.Normalized * transferSpeed;
 
         var totalSeconds = (window.ArrivalUtc - window.BurnUtc).TotalSeconds;
         var steps = (int)Math.Ceiling(totalSeconds / StepSeconds);
@@ -122,22 +139,14 @@ public static class TranslunarTrajectory
         Integrate(position, velocity, moon, moonMid, step, 1, samples);
         var closest = samples.MinBy(sample => sample.MoonDistanceKm)!;
         var miss = Math.Abs(closest.MoonDistanceKm - (MoonRadiusKm + approachAltitudeKm));
-        var approachRadius = closest.MoonDistanceKm;
-        var moonRadial = closest.MoonRelativePositionKm.Normalized;
-        var transverse = closest.MoonRelativeVelocityKmPerSecond
-            - moonRadial * Vector3d.Dot(closest.MoonRelativeVelocityKmPerSecond, moonRadial);
-        var circularSpeed = Math.Sqrt(MoonMu / approachRadius);
-        var circularDirection = transverse.Length > 1e-9 ? transverse.Normalized
-            : Vector3d.Cross(moonRadial, Math.Abs(moonRadial.Z) < 0.9
-                ? new Vector3d(0, 0, 1) : new Vector3d(1, 0, 0)).Normalized;
-        var captureImpulse = (closest.MoonRelativeVelocityKmPerSecond
-            - circularDirection * circularSpeed).Length * 1000;
-        var orbitalNormal = Vector3d.Cross(moonRadial, circularDirection).Normalized;
+        var circularVelocity = LunarInsertion.CircularVelocity(closest);
+        var captureImpulse = (closest.MoonRelativeVelocityKmPerSecond - circularVelocity).Length * 1000;
+        var orbitalNormal = Vector3d.Cross(closest.MoonRelativePositionKm, circularVelocity).Normalized;
         var ascendingNode = Vector3d.Cross(new Vector3d(0, 0, 1), orbitalNormal);
-        return new TranslunarResult(closest.MoonDistanceKm < 20_000
+        return new TranslunarResult(closest.MoonDistanceKm < MoonSphereOfInfluenceKm
                                     && samples.All(sample => sample.EarthDistanceKm > EarthRadiusKm
                                         && sample.MoonDistanceKm > MoonRadiusKm),
-            (velocity - tangent * parkingSpeed).Length * 1000, miss,
+            (velocity - parkingVelocity).Length * 1000, miss,
             closest.MoonRelativeSpeedMps, captureImpulse,
             totalSeconds / 3600, approachAltitudeKm, samples)
         {
@@ -145,6 +154,25 @@ public static class TranslunarTrajectory
             CaptureAscendingNodeDeg = ascendingNode.Length < 1e-10 ? 0
                 : OrbitGeometry.WrapDegrees(Math.Atan2(ascendingNode.Y, ascendingNode.X) * 180 / Math.PI),
         };
+    }
+
+    private static State Coast(State initial, double durationSeconds)
+    {
+        var state = initial;
+        var steps = (int)Math.Ceiling(durationSeconds / StepSeconds);
+        if (steps == 0) return state;
+        var step = durationSeconds / steps;
+        for (var index = 0; index < steps; index++)
+        {
+            var k1 = Rate(state, default, 0);
+            var k2 = Rate(Add(state, k1, step / 2), default, 0);
+            var k3 = Rate(Add(state, k2, step / 2), default, 0);
+            var k4 = Rate(Add(state, k3, step), default, 0);
+            state = new State(
+                state.Position + (k1.Position + k2.Position * 2 + k3.Position * 2 + k4.Position) * (step / 6),
+                state.Velocity + (k1.Velocity + k2.Velocity * 2 + k3.Velocity * 2 + k4.Velocity) * (step / 6));
+        }
+        return state;
     }
 
     private static State Integrate(Vector3d position, Vector3d velocity,
@@ -191,7 +219,7 @@ public static class TranslunarTrajectory
         var distance = Closest(velocity, out var initialEarthImpact);
         if (initialEarthImpact) return velocity;
         const double perturb = 0.0001; // 0.1 m/s
-        for (var iteration = 0; iteration < 8; iteration++)
+        for (var iteration = 0; iteration < 20; iteration++)
         {
             var error = targetRadiusKm - distance;
             if (Math.Abs(error) <= 5) break;
@@ -202,8 +230,8 @@ public static class TranslunarTrajectory
             var gradientSquared = Vector3d.Dot(gradient, gradient);
             if (!double.IsFinite(gradientSquared) || gradientSquared < 1e-12) break;
             var correction = gradient * (error / gradientSquared);
-            if (correction.Length > 0.05)
-                correction *= 0.05 / correction.Length;
+            if (correction.Length > 0.1)
+                correction *= 0.1 / correction.Length;
             var improved = false;
             for (var fraction = 1.0; fraction >= 1.0 / 64; fraction *= 0.5)
             {

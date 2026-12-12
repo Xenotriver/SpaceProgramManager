@@ -121,11 +121,36 @@ does not launch a mission. The older vertical test rocket remains a separate
 hardware path.
 The v8 agency flight path now records a lunar flyby or capture attempt after
 the guided Earth ascent. It uses remaining stage propellant to gate transfer.
-A separate onboard payload motor gates an impulsive circularization; the
-resulting Moon orbit is stored and satellite payloads are deployed there.
-The guided ascent is integrated, but the transfer uses the window preview from
-an ideal parking orbit rather than the ascent's terminal state. The capture
-motor is a delta-v capacity check, not an integrated burn. Landing remains open.
+At the closest sampled lunar approach, the onboard payload motor spends
+propellant on an impulsive circularization. The post-impulse state determines
+the achieved orbital elements and satellite deployment. If the required fuel
+exceeds the supply, the mission records a passage without capture.
+The guided ascent stores its inertial terminal position and velocity. The
+transfer coasts that state to the scheduled burn, solves a new lunar trajectory,
+and burns the required impulse from the remaining stages. The resulting fuel,
+mass and active stage are saved with the flight. A close passage
+means entering the Moon's approximate sphere of influence; the actual perilune
+may differ from the requested altitude. After saving, the shell replays ascent
+and transfer samples and shows the insertion result. Before committing a
+future departure, Godot advances the loaded campaign in its usual quarter-hour
+steps, synchronizing agency production each step. A pending decision, new
+installation failure or unavailable pad stops the wait before launch.
+Lunar landing lowers a high capture orbit to a circular approach about 100 km
+above the selected hex. The solver searches available passes and integrates
+the thrust requirement along a guided path to the rotating surface. It checks
+altitude, thrust, fuel and the terminal velocity relative to the surface.
+Predicted descent failures retain the payload in its insertion orbit. A
+successful descent records the landed payload in the agency and exposes a
+mobile rover through the Moon's normal fleet state.
+
+Earth recovery capsules compute a fueled deorbit from the flown state, assess
+entry speed and angle, and apply a simplified parachute phase. Constellation
+flights within 30 km or 2% of the first insertion share its nominal altitude
+and epoch. This models station keeping at gameplay scale. Relay reliability
+and ground station visibility contribute to regional site and mission network
+status. Ground station searches use loaded campaign regions. A predicted
+downlink is required for a routine descent. The override can authorize an
+autonomous descent with valid hardware and fuel.
 Flight Control's orbital map projects the active body's baked region imagery
 (or biome colours) to an equirectangular texture on demand. It draws satellite
 ground tracks from persisted orbital slots and the selected satellite's

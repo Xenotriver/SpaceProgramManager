@@ -189,7 +189,7 @@ public static class RegionTileScoring
             else
                 comms = (dot + 0.1) / 0.2;
 
-            total += comms;
+            total += Math.Max(comms, config.NetworkCoverage?.Invoke(lat, lon) ?? 0);
         }
 
         return total / footprint.Count;

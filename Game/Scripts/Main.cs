@@ -14,6 +14,7 @@ using Sim.Hex;
 using Sim.Movement;
 using Sim.Mission;
 using Sim.Time;
+using Sim.Site;
 using Sim.World;
 
 /// <summary>
@@ -37,15 +38,15 @@ public partial class Main : Node2D
     private const string GlobeStatus =
         "Drag to rotate · wheel zoom · right-drag pan · Tab surface/biome · click a region · / search · M map · T tech · H hardware · Esc pause";
     private const string RegionStatus =
-        "Wheel zoom · right-drag pan · Tab overlay · 1-5 mode · LMB buildable hex opens site · Enter site · G colony · M map · T tech · H hardware · Esc back";
+        "Wheel zoom · right-drag pan · Tab overlay · LMB or Enter opens site · G colony · Backspace back · Esc menu";
     private const string ManagementStatus =
-        "Wheel zoom · right-drag pan · Q/E rotate 60° · 1-5 overlay · Tab cycle · [ ] relief · Enter site · M map · T tech · H hardware · Esc back";
+        "Wheel zoom · right-drag pan · Q/E rotate 60° · Tab overlay · [ ] relief · Enter site · Backspace back · Esc menu";
     private const string SiteStatus =
-        "Wheel zoom · right-drag pan · click cell to place · , / . building · Del remove · C clear · M map · T tech · H hardware · Esc back";
+        "Wheel zoom · right-drag pan · click cell to place · , / . building · Tab overlay · Del remove · Backspace back · Esc menu";
     private const string AreaStatus =
-        "wheel zoom · right-drag pan · G isometric · 1-5 overlay · Tab cycle · LMB region → region · RMB recentre · V move · M map · T tech · H hardware · Esc globe";
+        "Wheel zoom · right-drag pan · G isometric · Tab overlay · LMB opens region · RMB recentres · V move · Backspace back · Esc menu";
     private const string AreaIsoStatus =
-        "wheel zoom · right-drag pan · G flat · Q/E yaw · [ ] relief · 1-5 overlay · Tab cycle · LMB region → region · RMB recentre · V move · M map · T tech · H hardware · Esc globe";
+        "Wheel zoom · right-drag pan · G flat · Q/E yaw · [ ] relief · Tab overlay · V move · Backspace back · Esc menu";
     private const string LodStatus =
         "LOD · wheel zoom · right-drag pan · click tile to open area · zoom out for globe · decorative detail only";
 
@@ -119,6 +120,7 @@ public partial class Main : Node2D
     private int _selectedHex = -1;
     private int _siteParentOrdinal = -1;
     private Mode _returnMode = Mode.Region;
+    private ulong? _returnAreaRegion;
     private bool _globeLodActive;
     private bool _globeLodForced;
     private float _globeLodFade;
@@ -395,6 +397,115 @@ public partial class Main : Node2D
             _shell.OpenTestResources();
             GD.Print($"test resources: {string.Join(",", _campaign.TestResourceIds())}");
         }
+        if (ArgumentValue("--grant-test-launcher") is { } testLauncherId)
+        {
+            OnShellCommand(ShellCommand.GrantTestLauncher, testLauncherId);
+            GD.Print($"test launcher: body={_world.BodyKey} preset={testLauncherId} "
+                + $"launchers={_agency?.Body(_world.BodyKey).Launchers.Count ?? 0}");
+        }
+
+        if (!skipCli && HasArgument("--smoke-lunar-click"))
+        {
+            if (string.IsNullOrWhiteSpace(ArgumentValue("--save")) || _world.BodyKey != KnownBodies.Earth)
+            {
+                GD.PushError("lunar click smoke: supply a disposable Earth slot with --save.");
+                GetTree().Quit(1);
+                return;
+            }
+            var requested = ArgumentValue("--smoke-lunar-click");
+            var goal = LunarMissionGoal.Orbit;
+            if (requested is not null && (!Enum.TryParse(requested, true, out goal) || !Enum.IsDefined(goal)))
+            {
+                GD.PushError("lunar click smoke: choose Flyby, Orbit or Landing.");
+                GetTree().Quit(1);
+                return;
+            }
+            ulong? landingHex = null;
+            if (goal == LunarMissionGoal.Landing)
+            {
+                var target = ArgumentValue("--smoke-lunar-hex");
+                if (!ulong.TryParse(target, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var hex)
+                    || !TryReadLunarLandingSite(hex, out _))
+                {
+                    GD.PushError("lunar click smoke: provide a Moon fine H3 index with --smoke-lunar-hex.");
+                    GetTree().Quit(1);
+                    return;
+                }
+                landingHex = hex;
+            }
+            var before = _agency?.LunarFlights.Count ?? 0;
+            var beforeHour = _agency?.GameTimeHours;
+            var expectWait = HasArgument("--smoke-lunar-wait");
+            var altitude = DoubleArgument("--smoke-lunar-altitude", 10_000);
+            PrepareLunarSmokeWindow(altitude, DoubleArgument("--smoke-lunar-coast", 0.8), expectWait);
+            var clicked = _agencyStore is not null && _agency is not null
+                && _shell.ClickLunarAuthorizationForSmoke(goal, altitude, landingHex);
+            if (expectWait)
+            {
+                var blocked = clicked && _agency is not null && _campaign.Meta.PendingEvents.Count > 0
+                    && _agency.LunarFlights.Count == before && _agency.GameTimeHours == beforeHour
+                    && _agency.Body(KnownBodies.Earth).Launchers is [{ Launched: false }];
+                if (blocked) GD.Print("lunar wait smoke: pending decision preserved clock and launcher");
+                else GD.PushError("lunar wait smoke: expected a pending decision to block a future departure.");
+                GetTree().Quit(blocked ? 0 : 1);
+                return;
+            }
+            if (!clicked || _agencyStore is null || _agency is null
+                || _agency.LunarFlights.Count != before + 1)
+            {
+                var view = CurrentMissionControlView();
+                GD.PushError($"lunar click smoke: launch did not record an outcome (pad={view.HasPad}, window={_moonWindow is not null}).");
+                GetTree().Quit(1);
+                return;
+            }
+            var flight = _agency.LunarFlights[^1];
+            var expected = goal switch
+            {
+                LunarMissionGoal.Flyby => LunarFlightOutcome.Flyby,
+                LunarMissionGoal.Orbit => LunarFlightOutcome.Orbit,
+                _ => LunarFlightOutcome.Landed,
+            };
+            var expectedArgument = ArgumentValue("--smoke-lunar-expected");
+            if (expectedArgument is not null
+                && (!Enum.TryParse(expectedArgument, true, out expected) || !Enum.IsDefined(expected)))
+            {
+                GD.PushError("lunar click smoke: invalid expected outcome.");
+                GetTree().Quit(1);
+                return;
+            }
+            if ((requested is not null || expectedArgument is not null) && flight.Outcome != expected)
+            {
+                GD.PushError($"lunar click smoke: expected {expected}, got {flight.Outcome} ({flight.Descent?.Outcome}).");
+                GetTree().Quit(1);
+                return;
+            }
+            var beforeReplay = File.ReadAllText(_agencyStore.MetaPath);
+            if (!_shell.FinishLunarReplayForSmoke() || File.ReadAllText(_agencyStore.MetaPath) != beforeReplay)
+            {
+                GD.PushError("lunar click smoke: playing replay changed the saved campaign.");
+                GetTree().Quit(1);
+                return;
+            }
+            _shell.OpenLunarReplay(flight);
+            _shell.SkipLunarReplayForSmoke();
+            var saved = _agencyStore.Load(_fingerprints).LunarFlights.LastOrDefault();
+            if (saved?.Id != flight.Id || saved.Outcome != flight.Outcome
+                || saved.Insertion != flight.Insertion || saved.InjectionBurn != flight.InjectionBurn
+                || saved.LandingTarget != flight.LandingTarget
+                || !(saved.Descent?.Samples ?? []).SequenceEqual(flight.Descent?.Samples ?? []))
+            {
+                GD.PushError("lunar click smoke: last saved flight differs from the recorded flight.");
+                GetTree().Quit(1);
+                return;
+            }
+            if (File.ReadAllText(_agencyStore.MetaPath) != beforeReplay)
+            {
+                GD.PushError("lunar click smoke: skipping replay changed the saved campaign.");
+                GetTree().Quit(1);
+                return;
+            }
+            GD.Print($"lunar click smoke: {flight.Outcome} saved and reloaded");
+        }
 
         if (HasArgument("--hardware"))
         {
@@ -420,9 +531,66 @@ public partial class Main : Node2D
         if (!skipCli && (HasArgument("--rockets") || HasArgument("--rocket-assemble") || HasArgument("--rocket-launch")))
             ApplyRocketAutomation();
 
+        if (!skipCli && ArgumentValue("--smoke-launch-click") is { } launchSmoke
+            && !VerifyLaunchButton(launchSmoke))
+        {
+            GetTree().Quit(1);
+            return;
+        }
+
         var shotPath = FindShotPath();
         if (shotPath is not null)
             CaptureAndQuit(shotPath);
+    }
+
+    private bool VerifyLaunchButton(string mode)
+    {
+        if (_agencyStore is null || _campaignService.Store is null || _agency is null
+            || string.IsNullOrWhiteSpace(ArgumentValue("--save")))
+        {
+            GD.PushError("launch button smoke: use a disposable writable slot with --save.");
+            return false;
+        }
+        if (mode == "orbital")
+        {
+            _shell.OpenMissionControlPage("flight");
+            var before = _agency.Flights.Count;
+            if (_shell.ClickLaunchForSmoke(ShellCommand.LaunchOrbitalMission)
+                && _agency.Flights.Count == before + 1
+                && _agency.Flights[^1] is { Result.OrbitAchieved: true } flight)
+            {
+                var saved = _agencyStore.Load(_fingerprints);
+                if (saved.Flights.Count == before + 1 && saved.Flights[^1].Id == flight.Id
+                    && saved.Flights[^1].Result.OrbitAchieved
+                    && saved.Body(flight.BodyKey).Launchers.Any(item => item.Id == flight.LauncherId && item.Launched))
+                {
+                    GD.Print($"launch button smoke: orbital achieved and reloaded · periapsis {flight.Result.FinalPeriapsisKm:0.##} km");
+                    return true;
+                }
+            }
+        }
+        else if (mode == "vertical")
+        {
+            _shell.OpenRockets();
+            var before = _campaign.Rockets.Where(rocket => rocket.Flight is null).Select(rocket => rocket.Id).ToHashSet();
+            if (_shell.ClickLaunchForSmoke(ShellCommand.LaunchRocket))
+            {
+                var flown = _campaign.Rockets.Where(rocket => before.Contains(rocket.Id) && rocket.Flight is not null).ToArray();
+                if (flown is [{ Flight: { LiftedOff: true } result } rocket])
+                {
+                    var reloaded = new CampaignState(_world, _registry);
+                    reloaded.RestoreMeta(_campaignService.Store.LoadMeta(_fingerprints[_world.BodyKey]));
+                    var saved = reloaded.Rockets.SingleOrDefault(item => item.Id == rocket.Id);
+                    if (saved?.Flight == result)
+                    {
+                        GD.Print($"launch button smoke: vertical flight and reloaded · apogee {result.ApogeeKm:0.##} km");
+                        return true;
+                    }
+                }
+            }
+        }
+        GD.PushError($"launch button smoke: {mode} did not record and reload a successful flight.");
+        return false;
     }
 
     private string ResolveStartupSlot()
@@ -475,12 +643,18 @@ public partial class Main : Node2D
         if (_agencyStore is not null && (fresh || !File.Exists(_agencyStore.MetaPath)))
         {
             _agency.Name = slotName;
+            if (HasArgument("--smoke-lunar-click") && UlongArgument("--smoke-lunar-seed") is var seed and > 0)
+                _agency.RngState = _agency.RngSeed = seed;
             _agencyStore.Save(_agency);
         }
         var bodyDirectory = Path.Combine(slotDirectory, "bodies",
             _agency.GenerationId.ToString("N"), _world.BodyKey);
 
-        _campaign = new CampaignState(_world, _registry);
+        var siteConfig = SiteScorerConfig.ForBody(_world.BodyKey, _world.Manifest.Body.RadiusKm) with
+        {
+            NetworkCoverage = LocalNetworkCoverage,
+        };
+        _campaign = new CampaignState(_world, _registry, siteConfig);
         _campaignService = new CampaignService(
             _world,
             _campaign,
@@ -500,6 +674,9 @@ public partial class Main : Node2D
             throw new InvalidDataException("Body campaign is incompatible with its agency save.");
         _agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
         _campaign.RestoreMeta(_campaign.Meta);
+        if (_world.BodyKey == KnownBodies.Moon)
+            foreach (var payload in _agency.LunarSurfacePayloads())
+                _campaign.DeployLandedRover(payload);
         _campaignService.MetaSaving += OnAgencyMetaSaving;
         if (saving)
             _campaignService.SaveSimulation();
@@ -580,7 +757,8 @@ public partial class Main : Node2D
             <= 0.0 => 0,
             < 2.0 => 1,
             < 4.0 => 2,
-            _ => 4,
+            < 8.0 => 4,
+            _ => 8,
         });
 
         RefreshMarkers();
@@ -588,6 +766,25 @@ public partial class Main : Node2D
     }
 
     private void OnAgencyMetaSaving(CampaignMeta meta)
+    {
+        SyncAgencyFromActiveBody(meta);
+        if (_agency is null || _agencyStore is null) return;
+        _agencyStore.Save(_agency);
+        new CampaignStore(_agencyStore.SlotDirectory).SaveSummary(new SlotSummary
+        {
+            Id = _campaignService.SlotId,
+            Name = _agency.Name,
+            Path = _agencyStore.SlotDirectory,
+            CreatedUtc = _agency.CreatedUtc,
+            UpdatedUtc = _agency.UpdatedUtc,
+            LastPlayedUtc = DateTimeOffset.UtcNow,
+            BodyKey = _world.BodyKey,
+            Credits = _agency.Credits,
+            View = _campaignService.ViewState,
+        });
+    }
+
+    private void SyncAgencyFromActiveBody(CampaignMeta meta)
     {
         if (_agency is null) return;
         var knownFactory = _campaign.LoadedRegions
@@ -602,20 +799,6 @@ public partial class Main : Node2D
             _agency.AdvanceProduction(elapsed,
                 key => _agency.Body(key).PartFactoryOperational);
         _agency.CaptureFromBodyMeta(_world.BodyKey, meta);
-        if (_agencyStore is null) return;
-        _agencyStore.Save(_agency);
-        new CampaignStore(_agencyStore.SlotDirectory).SaveSummary(new SlotSummary
-        {
-            Id = _campaignService.SlotId,
-            Name = _agency.Name,
-            Path = _agencyStore.SlotDirectory,
-            CreatedUtc = _agency.CreatedUtc,
-            UpdatedUtc = _agency.UpdatedUtc,
-            LastPlayedUtc = DateTimeOffset.UtcNow,
-            BodyKey = _world.BodyKey,
-            Credits = _agency.Credits,
-            View = _campaignService.ViewState,
-        });
     }
 
     private void ShowMainMenu()
@@ -681,7 +864,8 @@ public partial class Main : Node2D
         var hasPad = _campaign.Meta.ActiveRegionIndex is { } active
             && _campaign.Buildings(active).Any(building => building.DefId is "landing_pad" or "offshore_pad"
                 && building.Status == BuildingStatus.Operational);
-        return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory, _campaign.Rockets, hasPad);
+        return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory, _campaign.Rockets, hasPad,
+            _agency?.Body(_world.BodyKey).Manager, preset => _agency?.DevelopmentUnits(preset) ?? 0);
     }
 
     private ShellOverlay.OrbitalMapView CurrentOrbitalMapView()
@@ -734,8 +918,7 @@ public partial class Main : Node2D
             ? HexGrid.ToLatLon(new H3Index(index)) : (0.0, 0.0);
         var buildings = region is { } active
             ? _campaign.Buildings(active) : Array.Empty<BuildingInstance>();
-        var hasPad = buildings.Any(building => building.DefId is "landing_pad" or "offshore_pad"
-            && building.Status == BuildingStatus.Operational && !building.Paused);
+        var hasPad = HasOperationalLaunchPad(region);
         var hasFactory = buildings.Any(building => building.DefId == EngineFactoryState.BuildingId
             && building.Status == BuildingStatus.Operational && !building.Paused);
         var body = _agency?.Body(_world.BodyKey);
@@ -754,7 +937,43 @@ public partial class Main : Node2D
                     .Select(contract => new ShellOverlay.MissionContractOption(contract.Id,
                         ContractCatalogue.EarthOrbitalPathfinder.DisplayName)).ToArray()
                     ?? Array.Empty<ShellOverlay.MissionContractOption>()
-                : Array.Empty<ShellOverlay.MissionContractOption>());
+                : Array.Empty<ShellOverlay.MissionContractOption>(),
+            _agency is null ? DateTimeOffset.UnixEpoch
+                : ScenarioCalendar.AtGameHour(_agency.EpochUtc, _campaign.Meta.GameTimeHours),
+            LaunchComplex.Inspect(buildings), region is null ? 0 : LocalNetworkCoverage(lat, lon),
+            body?.Constellation);
+    }
+
+    private bool HasOperationalLaunchPad(ulong? region)
+        => region is { } index && _campaign.Buildings(index).Any(building =>
+            building.DefId is "landing_pad" or "offshore_pad"
+            && building.Status == BuildingStatus.Operational && !building.Paused);
+
+    private double LocalNetworkCoverage(double latitude, double longitude)
+    {
+        if (_agency is null) return 0;
+        var quality = OrbitGeometry.RelayCoverage(_agency.Satellites, _world.BodyKey,
+            _campaign.Meta.GameTimeHours, latitude, longitude);
+        foreach (var region in _campaign.LoadedRegions)
+        foreach (var building in _campaign.Buildings(region))
+        {
+            if (building.DefId is not ("launch_tracking" or "comms_relay")
+                || building.Status != BuildingStatus.Operational || building.Paused)
+                continue;
+            var (lat, lon) = HexGrid.ToLatLon(building.ParentHex);
+            quality = Math.Max(quality, OrbitGeometry.SurfaceLineQuality(latitude, longitude, lat, lon,
+                building.DefId == "launch_tracking" ? 0.1 : 0.035, _world.Manifest.Body.RadiusKm));
+        }
+        return quality;
+    }
+
+    private bool ValidateLaunchComplex(ShellOverlay.MissionControlView view, LauncherAsset launcher,
+        double diameter)
+    {
+        var blocker = view.Complex.Blocker(VehicleAssembly.Manifest(launcher), diameter);
+        if (blocker is null) return true;
+        _shell.PushToast(blocker, error: true);
+        return false;
     }
 
     private void ApplyRocketAutomation()
@@ -958,7 +1177,8 @@ public partial class Main : Node2D
                 var fraction = ContractCatalogue.CompletionFraction(contract, def);
                 var next = ContractCatalogue.NextCounter(contract, def);
                 var presetId = next is null ? null : ContractCatalogue.EnginePresetId(next);
-                var deliverable = contract.Status == ContractStatus.Active && next is not null && (presetId is null
+                var deliverable = contract.Status == ContractStatus.Active && next is not null
+                    && !ContractCatalogue.IsFlightObjective(next) && (presetId is null
                     ? meta.Stockpile.GetValueOrDefault(next) > 1e-9
                     : _campaign.EngineInventory.GetValueOrDefault(presetId) > 0);
                 var remaining = next is null ? "complete"
@@ -1004,7 +1224,14 @@ public partial class Main : Node2D
     private static string CounterLabel(string counter)
         => ContractCatalogue.EnginePresetId(counter) is { } presetId
             ? $"{EnginePresetCatalogue.Find(presetId)?.Name ?? presetId} engine(s)"
-            : counter;
+            : counter switch
+            {
+                ContractCatalogue.EarthOrbitCounter => "Earth orbital flight",
+                "mission:lunar-orbit" => "lunar orbit",
+                "mission:lunar-landing" => "lunar landing",
+                "mission:earth-relay-launch" => "relay launch",
+                _ => counter,
+            };
 
     private ShellOverlay.MaintenanceView CurrentMaintenanceView()
     {
@@ -1055,6 +1282,7 @@ public partial class Main : Node2D
             case ShellCommand.LaunchOrbitalMission:
             case ShellCommand.LaunchLunarMission:
             case ShellCommand.FindMoonWindow:
+            case ShellCommand.ToggleConstellationProgram:
                 HandleMissionCommand(command, payload);
                 return;
             case ShellCommand.SetTestResource:
@@ -1071,6 +1299,57 @@ public partial class Main : Node2D
                 if (!saved)
                     message = "Amount changed in memory, but saving failed; check the save status.";
                 _shell.PushToast(message, error: !changed || !saved);
+                QueueRedraw();
+                return;
+            }
+            case ShellCommand.QualifyEngine:
+            {
+                if (_agency is null || payload is null
+                    || !CurrentFactoryView().Factories.Any(factory => factory.CanQueue))
+                {
+                    _shell.PushToast("A completed local factory is required.", error: true);
+                    return;
+                }
+                var qualified = QualifyLocalEngine(payload, out var reason);
+                if (qualified) _campaignService.SaveSimulation();
+                _shell.PushToast(reason, error: !qualified);
+                return;
+            }
+            case ShellCommand.ToggleProductionManager:
+            {
+                if (_agency is null) return;
+                var body = _agency.Body(_world.BodyKey);
+                if (body.Manager is not null) body.Manager = null;
+                else
+                {
+                    var fields = payload?.Split('|');
+                    if (fields is not { Length: 2 } || !Guid.TryParse(fields[0], out var managerFactoryId)
+                        || _campaign.Meta.ActiveRegionIndex is not { } region
+                        || !CurrentFactoryView().Factories.Any(factory => factory.Id == managerFactoryId
+                            && factory.CanQueue && factory.ToolingPresetId == fields[1]))
+                        return;
+                    body.Manager = new ProductionManager(region, managerFactoryId, fields[1]);
+                    RunProductionManager();
+                }
+                _campaignService.SaveSimulation();
+                _shell.QueueRedraw();
+                return;
+            }
+            case ShellCommand.GrantTestLauncher:
+            {
+                if (_campaignService.Store is null || _agency is null)
+                {
+                    _shell.PushToast("A writable campaign is required for test launchers.", error: true);
+                    return;
+                }
+                var granted = _agency.TryGrantTestLauncher(_world.BodyKey,
+                    payload ?? string.Empty, out var launcher, out var reason);
+                var saved = !granted || _campaignService.SaveSimulation();
+                if (granted && saved && launcher is not null)
+                    _shell.OpenMissionFlightForLauncher(launcher.Id);
+                if (!saved)
+                    reason = "Test launcher was added in memory, but saving failed; check the save status.";
+                _shell.PushToast(reason, error: !granted || !saved);
                 QueueRedraw();
                 return;
             }
@@ -1208,13 +1487,14 @@ public partial class Main : Node2D
             case ShellCommand.Speed1:
             case ShellCommand.Speed2:
             case ShellCommand.Speed4:
+            case ShellCommand.Speed8:
                 ApplyTimeSpeed(command switch
                 {
                     ShellCommand.Speed2 => 2,
                     ShellCommand.Speed4 => 4,
+                    ShellCommand.Speed8 => 8,
                     _ => 1,
                 });
-                _shell.Close();
                 return;
 
             case ShellCommand.Search:
@@ -1253,7 +1533,7 @@ public partial class Main : Node2D
                     ? _areaView.CenterRegion
                     : _campaign.Meta.ActiveRegionIndex ?? _world.Regions[0].Index);
                 _areaView.SelectRover(payload);
-                _status = $"destination mode · {payload} · LMB a region to move · Esc cancels";
+                _status = $"destination mode · {payload} · LMB a region to move · Backspace exits area";
                 QueueRedraw();
                 return;
 
@@ -1344,9 +1624,35 @@ public partial class Main : Node2D
     private void HandleMissionCommand(ShellCommand command, string? payload)
     {
         if (_agency is null) return;
+        if (command is ShellCommand.LaunchLunarMission or ShellCommand.FindMoonWindow)
+            SyncAgencyFromActiveBody(_campaign.Meta);
         var view = CurrentMissionControlView();
         switch (command)
         {
+            case ShellCommand.ToggleConstellationProgram:
+            {
+                var body = _agency.Body(_world.BodyKey);
+                if (body.Constellation is not null) body.Constellation = null;
+                else
+                {
+                    var fields = payload?.Split('|');
+                    if (fields is not { Length: 4 }
+                        || !double.TryParse(fields[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var low)
+                        || !double.TryParse(fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var high)
+                        || !double.TryParse(fields[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var inc)
+                        || !double.TryParse(fields[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var separation)
+                        || !double.IsFinite(low) || low <= 0 || !double.IsFinite(high) || high < low
+                        || !double.IsFinite(inc) || inc is < 0 or > 180
+                        || !double.IsFinite(separation) || separation is < 30 or > 180)
+                        return;
+                    var target = new OrbitTarget(_world.BodyKey, low, high, inc);
+                    var count = (int)Math.Floor(360 / separation);
+                    body.Constellation = new ConstellationProgram(Guid.NewGuid(), target, count, separation);
+                }
+                _campaignService.SaveSimulation();
+                _shell.QueueRedraw();
+                return;
+            }
             case ShellCommand.QueueMissionPart:
             {
                 var parts = payload?.Split('|', 2);
@@ -1410,7 +1716,7 @@ public partial class Main : Node2D
             case ShellCommand.LaunchOrbitalMission:
             {
                 var parts = payload?.Split('|');
-                if (parts is not { Length: 7 } || !Guid.TryParse(parts[0], out var launcherId)
+                if (parts is not { Length: 7 or 8 } || !Guid.TryParse(parts[0], out var launcherId)
                     || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var periapsis)
                     || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var apoapsis)
                     || !double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var inclination)
@@ -1428,11 +1734,13 @@ public partial class Main : Node2D
                 var diameter = tank?.DiameterM ??
                     CampaignState.DefaultRocketDiameterM(EnginePresetCatalogue.Find(launcher.Stages[0].EnginePresetId)!);
                 var target = new OrbitTarget(_world.BodyKey, periapsis, apoapsis, inclination);
+                if (!ValidateLaunchComplex(view, launcher, diameter)) return;
                 var startHour = _agency.GameTimeHours;
                 var launched = _agency.TryLaunchOrbital(_world.BodyKey, launcherId, target,
                     view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, diameter,
                     view.HasPad, overridePrediction, out var flight, out var reason,
-                    contractId: contractId, targetAreaRegion: targetArea);
+                    contractId: contractId, targetAreaRegion: targetArea,
+                    joinConstellation: parts.Length == 8 && parts[7] == "constellation");
                 if (launched && flight is not null)
                 {
                     _campaign.Tick(_agency.GameTimeHours - startHour);
@@ -1454,7 +1762,7 @@ public partial class Main : Node2D
             case ShellCommand.LaunchLunarMission:
             {
                 var parts = payload?.Split('|');
-                if (parts is not { Length: 3 } || !Guid.TryParse(parts[0], out var launcherId)
+                if (parts is not { Length: 3 or 4 or 5 } || !Guid.TryParse(parts[0], out var launcherId)
                     || !Enum.TryParse<LunarMissionGoal>(parts[1], out var goal)
                     || !bool.TryParse(parts[2], out var overridePrediction)
                     || _world.BodyKey != KnownBodies.Earth
@@ -1467,14 +1775,41 @@ public partial class Main : Node2D
                 var launcher = _agency.Body(KnownBodies.Earth).Launchers
                     .FirstOrDefault(item => item.Id == launcherId);
                 if (launcher is null) return;
+                LunarLandingSite? landingSite = null;
+                LunarOrbitAim? orbitAim = null;
+                if (goal == LunarMissionGoal.Orbit && parts.Length == 5)
+                {
+                    if (!double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var apoapsis)
+                        || !double.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out var inclination))
+                        return;
+                    if (apoapsis != 0 || inclination != 181)
+                        orbitAim = new LunarOrbitAim(apoapsis == 0 ? null : apoapsis,
+                            inclination == 181 ? null : inclination);
+                }
+                if (goal == LunarMissionGoal.Landing)
+                {
+                    if (parts.Length != 4 || !ulong.TryParse(parts[3], out var hex)
+                        || !TryReadLunarLandingSite(hex, out landingSite))
+                    {
+                        _shell.PushToast("Select a fine hex in the current Moon bake.", error: true);
+                        return;
+                    }
+                }
                 var tank = MissionParts.Tank(launcher.Stages[0].TankPartId);
                 var diameter = tank?.DiameterM ??
                     CampaignState.DefaultRocketDiameterM(EnginePresetCatalogue.Find(launcher.Stages[0].EnginePresetId)!);
+                if (!ValidateLaunchComplex(view, launcher, diameter)) return;
+                var manifest = VehicleAssembly.Manifest(launcher);
                 var startHour = _agency.GameTimeHours;
                 var launched = _agency.TryLaunchLunar(launcherId, goal, _moonParking,
                     _moonWindow, _moonApproach, view.LaunchLatitudeDeg,
                     view.LaunchLongitudeDeg, diameter, view.HasPad, overridePrediction,
-                    out var lunarFlight, out var reason);
+                    out var lunarFlight, out var reason, launchUtc =>
+                    {
+                        var interruption = WaitForLunarWindow(launchUtc, view.LaunchRegion, manifest, diameter);
+                        startHour = _agency.GameTimeHours;
+                        return interruption;
+                    }, landingTarget: landingSite, orbitAim: orbitAim);
                 if (launched && lunarFlight is not null)
                 {
                     _campaign.Tick(_agency.GameTimeHours - startHour);
@@ -1485,9 +1820,10 @@ public partial class Main : Node2D
                     _moonLaunchRegion = null;
                     _campaignService.SaveSimulation();
                     QueueRedraw();
+                    _shell.OpenLunarReplay(lunarFlight);
                 }
                 _shell.PushToast(reason, error: !launched
-                    || lunarFlight?.Outcome is not (LunarFlightOutcome.Flyby or LunarFlightOutcome.Orbit));
+                    || lunarFlight?.Outcome is not (LunarFlightOutcome.Flyby or LunarFlightOutcome.Orbit or LunarFlightOutcome.Landed));
                 return;
             }
             case ShellCommand.FindMoonWindow:
@@ -1502,8 +1838,9 @@ public partial class Main : Node2D
                     var parking = MissionProfiles.Target(KnownBodies.Earth, 0,
                         view.LaunchLatitudeDeg);
                     var approachAltitudeKm = 10_000.0;
+                    double? plannedFlightHours = null;
                     var elements = payload?.Split('|');
-                    if (elements is { Length: 4 }
+                    if (elements is { Length: 4 or 5 }
                         && double.TryParse(elements[0], NumberStyles.Float,
                             CultureInfo.InvariantCulture, out var perigee)
                         && double.TryParse(elements[1], NumberStyles.Float,
@@ -1514,6 +1851,9 @@ public partial class Main : Node2D
                             CultureInfo.InvariantCulture, out approachAltitudeKm))
                         parking = new OrbitTarget(KnownBodies.Earth, perigee,
                             apogee, inclination);
+                    if (elements is { Length: 5 } && double.TryParse(elements[4], NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out var transferHours) && transferHours != 0)
+                        plannedFlightHours = transferHours;
                     var latitude = view.LaunchLatitudeDeg;
                     var longitude = view.LaunchLongitudeDeg;
                     var startDate = _agency.CurrentDateUtc;
@@ -1530,7 +1870,7 @@ public partial class Main : Node2D
                         _moonCalculation = Task.Run(() =>
                         {
                             var window = MoonWindowFinder.Recommend(parking,
-                                latitude, longitude, startDate);
+                                latitude, longitude, startDate, plannedFlightHours: plannedFlightHours);
                             return (window, TranslunarTrajectory.Solve(window, parking,
                                 latitude, longitude, approachAltitudeKm));
                         });
@@ -1557,6 +1897,108 @@ public partial class Main : Node2D
                 return;
             }
         }
+    }
+
+    private bool TryReadLunarLandingSite(ulong hex, out LunarLandingSite? site)
+    {
+        site = null;
+        var cell = new H3Index(hex);
+        if (!_fingerprints.TryGetValue(KnownBodies.Moon, out var fingerprint)
+            || !cell.IsValidCell || cell.Resolution != fingerprint.FineResolution)
+            return false;
+        try
+        {
+            using var moon = OpenBody(KnownBodies.Moon);
+            if (BakeFingerprint.From(moon.Manifest) != fingerprint
+                || !moon.TryGetRegion((ulong)HexGrid.Region(cell, moon.RegionResolution), out var tile))
+                return false;
+            var ordinal = tile.Cells.ToList().IndexOf(cell);
+            if (ordinal < 0) return false;
+            site = new LunarLandingSite(hex, tile.ElevationM(ordinal));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            GD.PushWarning($"Moon landing site could not be read: {ex.Message}");
+            return false;
+        }
+    }
+
+    private bool QualifyLocalEngine(string preset, out string reason)
+    {
+        var agency = _agency!;
+        SyncAgencyFromActiveBody(_campaign.Meta);
+        if (!agency.TryQualifyEngine(_world.BodyKey, preset, out reason)) return false;
+        agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
+        return true;
+    }
+
+    private void RunProductionManager()
+    {
+        if (_agency?.Body(_world.BodyKey).Manager is not { } manager
+            || !_campaign.Buildings(manager.Region).Any(building => building.Id == manager.FactoryId
+                && building.Status == BuildingStatus.Operational && !building.Paused)
+            || _campaign.Factory(manager.FactoryId) is not { } factory
+            || factory.ToolingPresetId != manager.PresetId)
+            return;
+        if (_campaign.EngineInventory.GetValueOrDefault(manager.PresetId) > 0
+            && !_agency.EngineQualifications.Any(test => test.BodyKey == _world.BodyKey
+                && test.PresetId == manager.PresetId && test.Outcome == EngineTestOutcome.Nominal))
+        {
+            var last = _agency.EngineQualifications.LastOrDefault(test =>
+                test.BodyKey == _world.BodyKey && test.PresetId == manager.PresetId);
+            if (last is null || _campaign.Meta.GameTimeHours >= last.GameHour + 24)
+                QualifyLocalEngine(manager.PresetId, out _);
+        }
+        if (_campaign.EngineInventory.GetValueOrDefault(manager.PresetId)
+            + factory.Queue.Count(order => order.PresetId == manager.PresetId) < 2)
+            _campaign.TryQueueEngine(manager.Region, manager.FactoryId, manager.PresetId, out _);
+    }
+
+    private void PrepareLunarSmokeWindow(double altitude, double coastHours, bool futureDeparture)
+    {
+        SyncAgencyFromActiveBody(_campaign.Meta);
+        var view = CurrentMissionControlView();
+        _moonParking = MissionProfiles.Target(KnownBodies.Earth, 0, view.LaunchLatitudeDeg);
+        _moonWindow = MoonWindowFinder.Evaluate(_moonParking,
+            view.LaunchLatitudeDeg, view.LaunchLongitudeDeg,
+            futureDeparture ? view.CurrentUtc.AddHours(1) : view.CurrentUtc, coastHours);
+        _moonApproach = TranslunarTrajectory.Solve(_moonWindow, _moonParking,
+            view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, altitude);
+        _moonLaunchRegion = view.LaunchRegion;
+    }
+
+    private string? WaitForLunarWindow(DateTimeOffset launchUtc, ulong? region,
+        VehicleManifest vehicle, double diameter)
+    {
+        var launchHour = (launchUtc - _agency!.EpochUtc).TotalHours;
+        if (_campaign.Meta.GameTimeHours + 1e-8 >= launchHour)
+            return null;
+        if (_campaign.Meta.PendingEvents.Count > 0)
+            return "Resolve the pending campaign event before waiting for launch.";
+
+        var damaged = _campaign.DamagedInstallations.Select(item => item.Building.Id).ToHashSet();
+        while (_campaign.Meta.GameTimeHours + 1e-8 < launchHour)
+        {
+            _campaign.Tick(Math.Min(CampaignState.MaxTickHours, launchHour - _campaign.Meta.GameTimeHours));
+            RunProductionManager();
+            SyncAgencyFromActiveBody(_campaign.Meta);
+            if (_campaign.Meta.PendingEvents.Count > 0)
+                return InterruptLunarWait("Launch wait stopped for a campaign decision.");
+            if (_campaign.DamagedInstallations.Any(item => !damaged.Contains(item.Building.Id))
+                || region is not { } index
+                || LaunchComplex.Inspect(_campaign.Buildings(index)).Blocker(vehicle, diameter) is not null)
+                return InterruptLunarWait("Launch wait stopped for an installation failure or pad outage.");
+        }
+        return null;
+    }
+
+    private string InterruptLunarWait(string reason)
+    {
+        _clock.Reset(_campaign.Meta.GameTimeHours);
+        ApplyTimeSpeed(0);
+        RefreshMarkers();
+        return reason;
     }
 
     private void SaveAfterMissionAction()
@@ -1863,7 +2305,9 @@ public partial class Main : Node2D
         _globe.SetMarkers(
             _campaign.Meta.VisitedRegions,
             _campaignService.BuiltRegions,
-            _campaign.Meta.ActiveRegionIndex);
+            _campaign.Meta.ActiveRegionIndex,
+            _campaign.LoadedRegions.Where(region => _campaign.Buildings(region).Any(building =>
+                building.DefId is "landing_pad" or "offshore_pad")));
     }
 
     private static string ViewModeName(Mode mode) => mode switch
@@ -1975,6 +2419,7 @@ public partial class Main : Node2D
             if (steps > 0)
             {
                 _campaign.Tick(steps * SimulationClock.FixedStepHours);
+                RunProductionManager();
 
                 if (_mode == Mode.Region)
                     _regionView.QueueRedraw();
@@ -2085,6 +2530,14 @@ public partial class Main : Node2D
         if (@event is not InputEventKey { Pressed: true, Echo: false } key)
             return;
 
+        if (!key.CtrlPressed && !key.AltPressed && !key.ShiftPressed
+            && ShellOverlay.TimeCommandFor(key.Keycode) is var timeCommand && timeCommand != ShellCommand.None)
+        {
+            OnShellCommand(timeCommand, null);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         switch (key.Keycode)
         {
             case Key.F12:
@@ -2119,26 +2572,6 @@ public partial class Main : Node2D
                 ShowRegion(CurrentRegionIndex());
                 break;
 
-            case Key.Key1 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.Biome);
-                break;
-
-            case Key.Key2 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.Terrain);
-                break;
-
-            case Key.Key3 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.SiteScore);
-                break;
-
-            case Key.Key4 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.Buildings);
-                break;
-
-            case Key.Key5 when _mode is Mode.Region or Mode.Management or Mode.Area:
-                SetOverlay(RegionViewMode.Imagery);
-                break;
-
             case Key.Tab when _mode == Mode.Globe && _imagery is not null:
                 _globe.SetImageryOverlay(!_globe.UsesImagery);
                 _activeOverlay = _globe.UsesImagery ? RegionViewMode.Imagery : RegionViewMode.Biome;
@@ -2161,6 +2594,12 @@ public partial class Main : Node2D
 
             case Key.Tab when _mode == Mode.Management:
                 _managementView.CycleOverlay();
+                break;
+
+            case Key.Tab when _mode == Mode.Site:
+                _siteView.ToggleFootprintOverlay();
+                _status = _siteView.ShowsFootprints ? "site · building footprints · Tab for surface" : SiteStatus;
+                QueueRedraw();
                 break;
 
             case Key.Q when _mode is Mode.Management or Mode.Area:
@@ -2243,31 +2682,28 @@ public partial class Main : Node2D
                 _siteView.CycleActiveBuilding(1);
                 break;
 
-            case Key.C when _mode == Mode.Site && !key.CtrlPressed:
-                _siteView.ClearInstallations();
-                break;
-
             case Key.Delete when _mode == Mode.Site:
-            case Key.Backspace when _mode == Mode.Site:
                 _siteView.RemoveSelected();
                 break;
 
-            case Key.Escape when _mode == Mode.Site:
+            case Key.Backspace when _mode == Mode.Site:
                 if (_returnMode == Mode.Management)
                     ShowManagement();
                 else
                     ShowRegion(_regionView.RegionIndex);
                 break;
 
-            case Key.Escape when _mode == Mode.Management:
+            case Key.Backspace when _mode == Mode.Management:
                 ShowRegion(_regionView.RegionIndex);
                 break;
 
-            case Key.Escape when _mode == Mode.Region:
-                ShowGlobe();
+            case Key.Backspace when _mode == Mode.Region:
+                if (_returnAreaRegion is { } area) ShowArea(area);
+                else ShowGlobe();
                 break;
 
-            case Key.Escape when _mode == Mode.Area:
+            case Key.Backspace when _mode == Mode.Area:
+                _areaView.ClearSelection();
                 ShowGlobe();
                 break;
 
@@ -2285,6 +2721,8 @@ public partial class Main : Node2D
             return;
         }
 
+        if (_mode is Mode.Globe or Mode.Area)
+            _returnAreaRegion = _mode == Mode.Area ? _areaView.CenterRegion : null;
         ExitLodForView();
 
         // Stored buildings must be installed before the view reads the region.
@@ -2818,9 +3256,9 @@ public partial class Main : Node2D
             }
             : overlay switch
             {
-                RegionViewMode.Terrain => "terrain overlay · Tab to cycle · 1-5 mode",
+                RegionViewMode.Terrain => "terrain overlay · Tab to cycle",
                 RegionViewMode.SiteScore => "site-score heatmap (7-hex footprint) · Tab to cycle",
-                RegionViewMode.Buildings => "sites overlay · Enter opens selected site · 1-5 mode",
+                RegionViewMode.Buildings => "sites overlay · Enter opens selected site · Tab to cycle",
                 RegionViewMode.Imagery => $"surface imagery · {_imagery?.SourceName ?? "unavailable"} · Tab to cycle",
                 _ => RegionStatus,
             };
@@ -2886,8 +3324,8 @@ public partial class Main : Node2D
         _areaView.SetRotation(_yawSteps);
 
         _status = updateAreaStatus
-            ? $"area camera {_yawSteps * 60}° · Q/E rotate · [ ] relief · Esc globe"
-            : $"camera {_yawSteps * 60}° · Q/E rotate · [ ] relief · Esc back";
+            ? $"area camera {_yawSteps * 60}° · Q/E rotate · [ ] relief · Backspace back"
+            : $"camera {_yawSteps * 60}° · Q/E rotate · [ ] relief · Backspace back";
         QueueRedraw();
     }
 
@@ -3017,7 +3455,7 @@ public partial class Main : Node2D
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
             $"H3 {new H3Index(_regionView.RegionIndex)}", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
-            $"overlay: {ModeName(mode)} · Tab / 1-5", HorizontalAlignment.Left, -1, 12,
+            $"overlay: {ModeName(mode)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.55f, 0.85f, 1f));
 
         if (_selectedHex >= 0)
@@ -3099,7 +3537,7 @@ public partial class Main : Node2D
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Esc back to globe · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Backspace back · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private void DrawAreaPanel()
@@ -3128,7 +3566,7 @@ public partial class Main : Node2D
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
             $"H3 {new H3Index(_areaView.CenterRegion)}", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
-            $"overlay: {ModeName(mode)} · Tab / 1-5", HorizontalAlignment.Left, -1, 12,
+            $"overlay: {ModeName(mode)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.55f, 0.85f, 1f));
 
         if (_areaView.UsesIsometric)
@@ -3205,7 +3643,7 @@ public partial class Main : Node2D
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Esc back to globe · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Backspace back · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private void DrawSitePanel()
@@ -3234,7 +3672,9 @@ public partial class Main : Node2D
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
             $"H3 {parentHex}", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 94),
-            $"{_siteView.InstallationCount} installation(s) · 37 local cells", HorizontalAlignment.Left, -1, 12,
+            _world.BodyKey == KnownBodies.Moon && _siteParentOrdinal >= 0
+                ? LunarSiteStatus((ulong)_regionView.Tile.Cells[_siteParentOrdinal])
+                : $"{_siteView.InstallationCount} installation(s) · 37 local cells", HorizontalAlignment.Left, -1, 12,
             new Color(0.55f, 0.95f, 0.75f));
 
         if (active is not null)
@@ -3264,7 +3704,7 @@ public partial class Main : Node2D
         else
         {
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 166),
-                "click cell · Del remove · C clear this site", HorizontalAlignment.Left, -1, 11, MutedText);
+                "click cell · Del remove and refund", HorizontalAlignment.Left, -1, 11, MutedText);
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 190), "installations",
@@ -3298,7 +3738,13 @@ public partial class Main : Node2D
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Enter/Esc navigate · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Tab overlay · Backspace back · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+    }
+
+    private string LunarSiteStatus(ulong hex)
+    {
+        var landed = _agency?.LunarSurfacePayloads().Count(payload => payload.Hex == hex) ?? 0;
+        return landed == 0 ? $"H3 {hex:x}" : $"H3 {hex:x} · {landed} landed payload(s)";
     }
 
     private void DrawManagementPanel()
@@ -3335,7 +3781,7 @@ public partial class Main : Node2D
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
             $"H3 {new H3Index(_managementView.RegionIndex)}", HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
-            $"overlay: {ModeName(overlay)} · Tab / 1-5", HorizontalAlignment.Left, -1, 12,
+            $"overlay: {ModeName(overlay)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.95f, 0.8f, 0.55f));
 
         if (_selectedHex >= 0)
@@ -3406,7 +3852,7 @@ public partial class Main : Node2D
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Esc back · Q/E rotate · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "Backspace back · Q/E rotate · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private string ManagementLegendTitle()

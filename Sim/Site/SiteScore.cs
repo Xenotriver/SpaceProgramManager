@@ -128,6 +128,7 @@ public sealed record SiteScorerConfig
 
     /// <summary>Axial tilt in degrees (Moon ~1.54°, Earth ~23.44°).</summary>
     public double AxialTiltDeg { get; init; } = 1.54;
+    public Func<double, double, double>? NetworkCoverage { get; init; }
 
     /// <summary>Minimum sun elevation angle for "usable" power (degrees).</summary>
     public double MinSunElevationDeg { get; init; } = 5.0;

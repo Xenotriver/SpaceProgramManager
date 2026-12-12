@@ -145,6 +145,8 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--missions` | Open the contracts and events screen after startup. |
 | `--flight-control[=manufacturing\|assembly\|flight]` | Open Mission Control or one of its production, assembly or flight pages. |
 | `--moon-window` | On Earth, compute a DE440 lunar window and numerical close-approach preview; does not launch. |
+| `--smoke-lunar-click[=Flyby\|Orbit\|Landing]` | Click lunar authorization, compare the reloaded outcome and verify that playback and skipping preserve the save. An explicit goal expects success unless `--smoke-lunar-expected` selects another outcome. Use a disposable writable Earth slot with a powered pad and a suitable vehicle. |
+| `--smoke-launch-click=orbital\|vertical` | Click the Flight Control orbital authorization or the Hardware vertical test launch row. Verify the successful flight in a disposable writable slot. |
 | `--orbit-map` | Open the active body's orbital map with baked surface colours, satellite tracks and coverage. `O` opens it in gameplay. |
 
 For the current M6 integration gate, run `dotnet build SpaceProgramManager.slnx`,
@@ -163,13 +165,46 @@ not represented by p95. In a sandbox, Godot may warn that it cannot write
 exercise persistence.
 The Mission Control button performs the same search on a worker task and updates
 the screen on the main thread; `--moon-window` stays synchronous for automation.
+
+On the real Earth bake, a disposable fixture for the authorization smoke can
+be created in one run. Use the Windows console Godot executable for headless
+output. The smoke sets an immediate departure window to isolate authorization
+from the game events that can interrupt a future launch wait. It accepts a
+recorded flight failure when invoked without an explicit goal or expected
+outcome. It fails if the click does not dispatch, the save differs or replay
+writes to the save.
+
+Run the complete local Godot M6 matrix from the repository root with the
+real Earth, Moon and Mars bakes available. Logs and independent test slots
+are kept under `output/m6-acceptance-*`.
+
+```powershell
+& tools/accept-m6.ps1 -Godot $godot
+```
+
+Add `-LaunchButtonsOnly` to run only the orbital and vertical button checks.
+The vertical fixture produces an engine and assembles its rocket before the
+click.
+
+For a manual landing attempt, open a Moon site, note its displayed hexadecimal
+H3 index, and return to an Earth pad on the same slot. Grant the lunar landing
+test launcher from `I`, enter the landing hex in Flight Control and choose a
+low approach altitude. Use the resulting window and preflight to check
+whether the payload can insert and descend. On a successful landing the flight
+report identifies the hex and the rover appears in the Moon fleet after a body
+switch.
+
+```powershell
+& $godot --headless --path Game -- --body=earth "--save=$testSlot" --fresh --view=site --region=591169675262427135 --hex=0 --place=0,0,landing_pad --place=2,0,solar_array_small --advance=673 --grant-test-launcher=lunar-orbiter --smoke-lunar-click --frame-budget=20 --frames=30
+```
 The persistent factory/reload/rocket CI smoke now starts on Earth region
 `590500691156402175`, fine hex ordinal `61`, because the v7 founding campaign
 starts with physical materials on Earth only. This hex is buildable in the
 synthetic Earth fixture. The assertion checks v8 root metadata and the v6
 Earth body shard.
 | `--maintenance` | Open the failures and repairs screen after startup. |
-| `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay); no resources change until a value is applied. |
+| `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay). Its Ready test launchers page grants complete orbital or lunar vehicles with payloads and opens Flight Control; an operational pad remains required. |
+| `--grant-test-launcher=<preset>` | Grant a complete sandbox vehicle and open Flight Control. Presets: `quick-orbit`, `lunar-flyby`, `lunar-orbiter`, `lunar-landing`, `earth-recovery`. Only `quick-orbit` is available outside Earth. |
 
 Power is regional, not campaign-wide. A damaged solar array supplies no power
 until repaired, including after a save/reload; a factory with a queued order
@@ -196,7 +231,7 @@ rolls. Player-selected event failures and already-saved damage are unaffected.
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`). |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign. |
 | `--nosave` | Disable persistence for this run. |
-| `--time=<0\|1\|2\|4>` | Starting clock speed (default `1×`; `0` pauses). |
+| `--time=<0\|1\|2\|4\|8>` | Starting clock speed (default `1×`; `0` pauses). |
 | `--advance=<hours>` | Tick loaded regions immediately, save, then continue (e.g. finish a 24 h build). |
 | `--shot=<png>` | Wait a few frames, save a screenshot, quit. |
 | `--frame-budget=<ms>` | Run the p95 frame-time gate; exits 1 on failure. |

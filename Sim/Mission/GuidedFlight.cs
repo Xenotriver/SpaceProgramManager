@@ -1,11 +1,12 @@
 using Sim.World;
+using System.Text.Json.Serialization;
 
 namespace Sim.Mission;
 
 public readonly record struct Vector3d(double X, double Y, double Z)
 {
-    public double Length => Math.Sqrt(X * X + Y * Y + Z * Z);
-    public Vector3d Normalized => this / Length;
+    [JsonIgnore] public double Length => Math.Sqrt(X * X + Y * Y + Z * Z);
+    [JsonIgnore] public Vector3d Normalized => this / Length;
     public static Vector3d operator +(Vector3d a, Vector3d b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
     public static Vector3d operator -(Vector3d a, Vector3d b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
     public static Vector3d operator -(Vector3d a) => new(-a.X, -a.Y, -a.Z);
@@ -24,9 +25,14 @@ public sealed record StageSeparation(int StageIndex, double TimeSeconds,
 
 public sealed record GuidedFlightResult(bool LiftedOff, bool OrbitAchieved,
     double DurationSeconds, double MaximumAltitudeKm, double FinalPeriapsisKm,
-    double FinalApoapsisKm, IReadOnlyList<StageSeparation> Separations,
+    double? FinalApoapsisKm, IReadOnlyList<StageSeparation> Separations,
     IReadOnlyList<GuidedFlightSample> Samples, int FinalStageIndex = 0,
-    double FinalRemainingPropellantKg = 0, double FinalMassKg = 0);
+    double FinalRemainingPropellantKg = 0, double FinalMassKg = 0)
+{
+    // ECI metres and metres per second. Zero vectors identify legacy records.
+    public Vector3d FinalPositionM { get; init; }
+    public Vector3d FinalVelocityMps { get; init; }
+}
 
 /// <summary>
 /// Deterministic three-dimensional point-mass ascent with staged thrust,
@@ -48,7 +54,8 @@ public static class GuidedFlight
 
     public static GuidedFlightResult Simulate(VehicleManifest vehicle, OrbitTarget target,
         double launchLatitudeDeg, double launchLongitudeDeg, double diameterM,
-        double stepSeconds = 1, double maximumSeconds = 14_400)
+        double stepSeconds = 1, double maximumSeconds = 14_400,
+        DateTimeOffset? launchUtc = null)
     {
         ArgumentNullException.ThrowIfNull(vehicle);
         ArgumentNullException.ThrowIfNull(target);
@@ -70,7 +77,9 @@ public static class GuidedFlight
             throw new ArgumentException("Invalid vehicle, target or launch geometry.");
 
         var latitude = launchLatitudeDeg * Math.PI / 180;
-        var longitude = launchLongitudeDeg * Math.PI / 180;
+        var longitude = (launchLongitudeDeg
+            + (launchUtc is { } utc ? MoonWindowFinder.GreenwichSiderealDegrees(utc) : 0))
+            * Math.PI / 180;
         var up0 = new Vector3d(Math.Cos(latitude) * Math.Cos(longitude),
             Math.Cos(latitude) * Math.Sin(longitude), Math.Sin(latitude));
         var position = up0 * body.RadiusM;
@@ -119,23 +128,42 @@ public static class GuidedFlight
                 var atmosphere = density / Math.Max(body.SurfaceDensity, 1e-9);
                 var thrust = stage.VacuumThrustN * (1 - (1 - body.AtmosphereThrustFraction) * atmosphere);
                 var flow = stage.VacuumThrustN / (stage.VacuumSpecificImpulseS * MissionPlanner.StandardGravity);
+                var turn = Math.Clamp((altitude - 1_000) / 110_000, 0, 1);
+                var radialFraction = 1 - 0.9 * turn;
+                var direction = (up * radialFraction + horizontal * Math.Sqrt(1 - radialFraction * radialFraction)).Normalized;
+                var throttle = 1.0;
+                if (target.BodyKey != KnownBodies.Earth)
+                {
+                    // Closed-loop ascent for low gravity. Building tangential speed
+                    // only after climbing avoids powering straight through escape.
+                    var targetHeight = Math.Max(55_000, target.PeriapsisKm * 1000);
+                    var radialSpeed = Vector3d.Dot(velocity, up);
+                    var desiredRadial = Math.Clamp((targetHeight - altitude) / 45, -250, 550);
+                    var tangentSpeed = Vector3d.Dot(velocity, horizontal);
+                    var orbitalSpeed = Math.Sqrt(body.Mu / radius);
+                    var desiredTangent = orbitalSpeed * Math.Clamp(altitude / targetHeight, 0, 1);
+                    var accelerationDemand = up * ((desiredRadial - radialSpeed) / 20
+                            - tangentSpeed * tangentSpeed / radius)
+                        + horizontal * ((desiredTangent - tangentSpeed) / 20) - gravity - drag;
+                    var availableThrust = thrust + (stage.ParallelWithNext ? stages[1].VacuumThrustN : 0);
+                    throttle = Math.Clamp(accelerationDemand.Length * mass / availableThrust, 0, 1);
+                    if (accelerationDemand.Length > 1e-9) direction = accelerationDemand.Normalized;
+                }
+                thrust *= throttle;
+                flow *= throttle;
                 var burned = Math.Min(remainingPropellant, flow * stepSeconds);
                 var coreBurned = 0.0;
                 if (stage.ParallelWithNext && stageIndex == 0)
                 {
                     var core = stages[1];
-                    var coreThrust = core.VacuumThrustN
+                    var coreThrust = throttle * core.VacuumThrustN
                         * (1 - (1 - body.AtmosphereThrustFraction) * atmosphere);
-                    var coreFlow = core.VacuumThrustN
+                    var coreFlow = throttle * core.VacuumThrustN
                         / (core.VacuumSpecificImpulseS * MissionPlanner.StandardGravity);
                     coreBurned = Math.Min(parallelCorePropellant, coreFlow * stepSeconds);
                     thrust += coreThrust;
                     parallelCorePropellant -= coreBurned;
                 }
-                // Pitch from vertical to near horizontal as the atmosphere thins.
-                var turn = Math.Clamp((altitude - 1_000) / 110_000, 0, 1);
-                var radialFraction = 1 - 0.9 * turn;
-                var direction = (up * radialFraction + horizontal * Math.Sqrt(1 - radialFraction * radialFraction)).Normalized;
                 thrustAcceleration = direction * (thrust / Math.Max(1, mass - (burned + coreBurned) * 0.5));
                 mass -= burned + coreBurned;
                 remainingPropellant -= burned;
@@ -167,8 +195,9 @@ public static class GuidedFlight
                     remainingPropellant, stageIndex));
                 lastSample = time;
             }
-            var (periapsis, _) = OrbitApsides(position, velocity, body);
+            var (periapsis, apoapsis) = OrbitApsides(position, velocity, body);
             if (periapsis >= Math.Max(50, target.PeriapsisKm * 0.9)
+                && apoapsis is not null
                 && nextAltitude >= target.PeriapsisKm * 900)
             {
                 orbitAchieved = true;
@@ -183,10 +212,14 @@ public static class GuidedFlight
         return new GuidedFlightResult(lifted, orbitAchieved,
             Math.Min(time + stepSeconds, maximumSeconds), highest / 1000,
             finalPeriapsis, finalApoapsis, separations, samples,
-            stageIndex, remainingPropellant, mass);
+            stageIndex, remainingPropellant, mass)
+        {
+            FinalPositionM = position,
+            FinalVelocityMps = velocity,
+        };
     }
 
-    private static (double PeriapsisKm, double ApoapsisKm) OrbitApsides(
+    private static (double PeriapsisKm, double? ApoapsisKm) OrbitApsides(
         Vector3d position, Vector3d velocity, Body body)
     {
         var radius = position.Length;
@@ -195,9 +228,9 @@ public static class GuidedFlight
         var eccentricity = Math.Sqrt(Math.Max(0,
             1 + 2 * specificEnergy * angular * angular / (body.Mu * body.Mu)));
         var periapsis = angular * angular / (body.Mu * (1 + eccentricity));
-        var apoapsis = specificEnergy < 0
-            ? angular * angular / (body.Mu * Math.Max(1e-12, 1 - eccentricity))
-            : double.PositiveInfinity;
-        return ((periapsis - body.RadiusM) / 1000, (apoapsis - body.RadiusM) / 1000);
+        double? apoapsis = specificEnergy < 0
+            ? (angular * angular / (body.Mu * Math.Max(1e-12, 1 - eccentricity)) - body.RadiusM) / 1000
+            : null;
+        return ((periapsis - body.RadiusM) / 1000, apoapsis);
     }
 }

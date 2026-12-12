@@ -211,7 +211,7 @@ jobs:
             --rockets --rocket-assemble=xlr11_rmi6000c4 --frame-budget=20 --frames=30 2>&1 \
             | tee "$RUNNER_TEMP/spm-ci-rocket-assembled.log"
           grep -q 'rockets: total=1 ready=1 last-apogee-km=none' "$RUNNER_TEMP/spm-ci-rocket-assembled.log"
-          python -c "import json,pathlib; root=pathlib.Path('$factory_slot'); agency=json.loads((root/'campaign.json').read_text()); shard=root/'bodies'/agency['state']['generationId'].replace('-','')/'earth'/'campaign.json'; body=json.loads(shard.read_text()); assert agency['version']==7 and body['version']==6 and len(body['rockets'])==1 and not body['engineInventory']"
+          python -c "import json,pathlib; root=pathlib.Path('$factory_slot'); agency=json.loads((root/'campaign.json').read_text()); shard=root/'bodies'/agency['state']['generationId'].replace('-','')/'earth'/'campaign.json'; body=json.loads(shard.read_text()); assert agency['version']==8 and body['version']==6 and len(body['rockets'])==1 and not body['engineInventory']"
 
           # Earth water, fluid overlay and barge/port coverage.
           run_smoke earth earth-globe-color --view=globe --overlay=color

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Sim.Time;
 using Sim.Mission;
+using Sim.Hardware;
 using Sim.World;
 
 namespace Sim.Campaign;
@@ -93,6 +94,11 @@ public sealed class AgencyCampaignStore
             || state.UnlockedTechs is null || state.Contracts is null
             || state.PendingEvents is null || state.EventLog is null)
             throw new InvalidDataException("Invalid agency scenario, calendar or economy.");
+        if (state.EngineQualifications is null || state.EngineQualifications.Any(test => test is null
+            || !state.Bodies.ContainsKey(test.BodyKey) || EnginePresetCatalogue.Find(test.PresetId) is null
+            || !NonNegativeFinite(test.GameHour) || test.GameHour > state.GameTimeHours
+            || test.Outcome is not (EngineTestOutcome.Nominal or EngineTestOutcome.Anomaly or EngineTestOutcome.Rud)))
+            throw new InvalidDataException("Invalid engine qualification history.");
         if (state.Fingerprints.Count != expected.Count || state.Bodies.Count != expected.Count)
             throw new InvalidDataException("Agency body set differs from the available bakes.");
         foreach (var (key, fingerprint) in expected)
@@ -104,6 +110,25 @@ public sealed class AgencyCampaignStore
                 || body.TankInventory is null || body.PayloadInventory is null
                 || body.Launchers is null || body.PartOrders is null)
                 throw new InvalidDataException($"Missing inventory or vehicles on {key}.");
+            if (body.Manager is { } manager && (manager.FactoryId == Guid.Empty
+                || !ValidTargetRegion(manager.Region, key, state)
+                || EnginePresetCatalogue.Find(manager.PresetId) is null))
+                throw new InvalidDataException($"Invalid production manager on {key}.");
+            if (body.Constellation is { } constellation && (constellation.Id == Guid.Empty
+                || constellation.Target is not { } target || target.BodyKey != key
+                || !double.IsFinite(target.PeriapsisKm) || target.PeriapsisKm <= 0
+                || !double.IsFinite(target.ApoapsisKm) || target.ApoapsisKm < target.PeriapsisKm
+                || !double.IsFinite(target.InclinationDeg) || target.InclinationDeg is < 0 or > 180
+                || constellation.SatelliteCount is < 2 or > 12
+                || !OrbitGeometry.HasUniquePhases(constellation.SatelliteCount, constellation.SeparationDeg)
+                || constellation.DeployedCount < 0 || constellation.DeployedCount > constellation.SatelliteCount
+                || (constellation.DeployedCount > 0) != (constellation.FirstDeploymentHour is not null)
+                || (constellation.DeployedCount > 0) != (constellation.FirstOrbitalAltitudeKm is not null)
+                || constellation.FirstDeploymentHour is { } firstHour
+                    && (!NonNegativeFinite(firstHour) || firstHour > state.GameTimeHours)
+                || constellation.FirstOrbitalAltitudeKm is { } firstAltitude
+                    && (!double.IsFinite(firstAltitude) || firstAltitude <= 0)))
+                throw new InvalidDataException($"Invalid constellation program on {key}.");
             if (body.Stockpile.Any(pair => string.IsNullOrWhiteSpace(pair.Key)
                     || !double.IsFinite(pair.Value) || pair.Value < 0)
                 || body.EngineInventory.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value < 0)
@@ -138,6 +163,7 @@ public sealed class AgencyCampaignStore
                 || satellite.DeploymentGameHour is < 0 || satellite.DeploymentGameHour > state.GameTimeHours
                 || !double.IsFinite(satellite.ServiceLifeHours) || satellite.ServiceLifeHours <= 0
                 || !double.IsFinite(satellite.Reliability) || satellite.Reliability is < 0 or > 1
+                || !OrbitGeometry.ValidEccentricity(satellite.Slot)
                 || !ValidTargetRegion(satellite.TargetAreaRegion, satellite.Slot.BodyKey, state))
                 throw new InvalidDataException("Invalid satellite asset.");
             try { _ = OrbitGeometry.PeriodHours(satellite.Slot.BodyKey, satellite.Slot.AltitudeKm); }
@@ -155,8 +181,20 @@ public sealed class AgencyCampaignStore
                 || flight.LaunchGameHour < 0 || flight.LaunchGameHour > state.GameTimeHours
                 || !double.IsFinite(flight.Result.DurationSeconds)
                 || flight.Result.DurationSeconds < 0
+                || !ValidVector(flight.Result.FinalPositionM)
+                || !ValidVector(flight.Result.FinalVelocityMps)
                 || !ValidTargetRegion(flight.TargetAreaRegion, flight.BodyKey, state))
                 throw new InvalidDataException("Invalid mission flight record.");
+            if (flight.ConstellationId == Guid.Empty
+                || flight.Recovery is { } recovery && (flight.BodyKey != KnownBodies.Earth
+                    || !flight.Result.OrbitAchieved || !Enum.IsDefined(recovery.Outcome)
+                    || !NonNegativeFinite(recovery.DeorbitDeltaVMps) || !NonNegativeFinite(recovery.PropellantUsedKg)
+                    || !NonNegativeFinite(recovery.EntrySpeedMps) || !NonNegativeFinite(recovery.Hours)
+                    || (recovery.Outcome == RecoveryOutcome.Recovered) != (recovery.LatitudeDeg is not null)
+                    || (recovery.Outcome == RecoveryOutcome.Recovered) != (recovery.LongitudeDeg is not null)
+                    || recovery.LatitudeDeg is { } latitude && (!double.IsFinite(latitude) || latitude is < -90 or > 90)
+                    || recovery.LongitudeDeg is { } longitude && (!double.IsFinite(longitude) || longitude is < -180 or > 180)))
+                throw new InvalidDataException("Invalid orbital recovery record.");
         }
         foreach (var flight in state.LunarFlights)
         {
@@ -177,18 +215,95 @@ public sealed class AgencyCampaignStore
                 || !double.IsFinite(flight.RemainingDeltaVMps) || flight.RemainingDeltaVMps < 0
                 || flight.Window.LaunchUtc.Offset != TimeSpan.Zero
                 || flight.Window.ArrivalUtc <= flight.Window.BurnUtc
+                || !ValidVector(flight.Ascent.FinalPositionM)
+                || !ValidVector(flight.Ascent.FinalVelocityMps)
                 || !Enum.IsDefined(flight.Goal) || !Enum.IsDefined(flight.Outcome)
-                || (flight.Outcome == LunarFlightOutcome.Orbit) != (flight.CapturedOrbit is not null)
-                || flight.CaptureByPayload && flight.Outcome != LunarFlightOutcome.Orbit
+                || (flight.Outcome is LunarFlightOutcome.Orbit or LunarFlightOutcome.DescentAborted)
+                    != (flight.CapturedOrbit is not null)
+                || flight.CaptureByPayload && flight.Outcome is not
+                    (LunarFlightOutcome.Orbit or LunarFlightOutcome.Landed or LunarFlightOutcome.DescentAborted)
                 || flight.CapturedOrbit is { } orbit
                     && (orbit.BodyKey != KnownBodies.Moon || orbit.AltitudeKm <= 0
+                        || !OrbitGeometry.ValidEccentricity(orbit)
                         || !double.IsFinite(orbit.AltitudeKm)
                         || !double.IsFinite(orbit.InclinationDeg)
                         || orbit.InclinationDeg is < 0 or > 180
                         || !double.IsFinite(orbit.AscendingNodeDeg)))
                 throw new InvalidDataException("Invalid lunar flight record.");
+            if (flight.Insertion is { } insertion
+                && (flight.Goal == LunarMissionGoal.Flyby || !flight.CaptureByPayload
+                    || !double.IsFinite(insertion.PeriapsisKm) || insertion.PeriapsisKm <= 0
+                    || !double.IsFinite(insertion.ApoapsisKm) || insertion.ApoapsisKm < insertion.PeriapsisKm
+                    || !double.IsFinite(insertion.InclinationDeg) || insertion.InclinationDeg is < 0 or > 180
+                    || !double.IsFinite(insertion.AscendingNodeDeg) || !double.IsFinite(insertion.PhaseDeg)
+                    || !double.IsFinite(insertion.ConsumedPropellantKg) || insertion.ConsumedPropellantKg < 0
+                    || !double.IsFinite(insertion.RemainingPropellantKg) || insertion.RemainingPropellantKg < 0))
+                throw new InvalidDataException("Invalid lunar insertion record.");
+            if (flight.OrbitAim is { } aim && (flight.Goal != LunarMissionGoal.Orbit || !aim.IsValid)
+                || (flight.Goal == LunarMissionGoal.Landing) != (flight.LandingTarget is not null)
+                || flight.LandingTarget is { } site && !state.ValidLandingSite(site)
+                || (flight.Outcome is LunarFlightOutcome.Landed or LunarFlightOutcome.DescentAborted)
+                    != (flight.Descent is not null)
+                || flight.Descent is { } descent && (flight.LandingTarget is null || flight.Insertion is null
+                    || !Enum.IsDefined(descent.Outcome)
+                    || (flight.Outcome == LunarFlightOutcome.Landed) != (descent.Outcome == LunarDescentOutcome.Landed)
+                    || !NonNegativeFinite(descent.CoastHours)
+                    || !NonNegativeFinite(descent.DurationSeconds)
+                    || !NonNegativeFinite(descent.RequiredDeltaVMps)
+                    || !NonNegativeFinite(descent.RemainingPropellantKg)
+                    || descent.RemainingPropellantKg > flight.Insertion.RemainingPropellantKg
+                    || descent.Samples is null || descent.Samples.Count > 61
+                    || descent.Samples.Any(sample => sample is null || !NonNegativeFinite(sample.HeightM)
+                        || !NonNegativeFinite(sample.SpeedMps) || !NonNegativeFinite(sample.Seconds)
+                        || sample.Seconds > descent.DurationSeconds || !NonNegativeFinite(sample.PropellantKg))
+                    || flight.Outcome == LunarFlightOutcome.Landed
+                        && (descent.Samples.Count < 2 || descent.Samples[^1].HeightM > 0.01
+                            || descent.Samples[^1].SpeedMps > 0.01)))
+                throw new InvalidDataException("Invalid lunar landing record.");
+            if (flight.TransferTelemetry is { } path)
+            {
+                if (flight.InjectionBurn is null || path.Count == 0)
+                    throw new InvalidDataException("Missing lunar transfer telemetry.");
+                var previous = 0.0;
+                foreach (var sample in path)
+                {
+                    if (sample is null || !double.IsFinite(sample.HoursAfterBurn)
+                        || sample.HoursAfterBurn <= previous
+                        || !double.IsFinite(sample.EarthDistanceKm) || sample.EarthDistanceKm <= 0
+                        || !double.IsFinite(sample.MoonDistanceKm) || sample.MoonDistanceKm <= 0
+                        || !double.IsFinite(sample.MoonRelativeSpeedMps) || sample.MoonRelativeSpeedMps < 0
+                        || !ValidVector(sample.MoonRelativePositionKm)
+                        || !ValidVector(sample.MoonRelativeVelocityKmPerSecond))
+                        throw new InvalidDataException("Invalid lunar transfer sample.");
+                    previous = sample.HoursAfterBurn;
+                }
+            }
+            if (flight.InjectionBurn is { } burn
+                && (!burn.Completed || burn.RequestedDeltaVMps != flight.InjectionDeltaVMps
+                    || burn.ConsumedPropellantKg <= 0 || !double.IsFinite(burn.ConsumedPropellantKg)
+                    || burn.FinalStageIndex < flight.Ascent.FinalStageIndex
+                    || burn.FinalStageIndex >= earth.Launchers.First(item => item.Id == flight.LauncherId).Stages.Count
+                    || !double.IsFinite(burn.FinalMassKg) || burn.FinalMassKg <= 0
+                    || burn.FinalMassKg >= flight.Ascent.FinalMassKg
+                    || burn.ConsumedPropellantKg > flight.Ascent.FinalMassKg - burn.FinalMassKg + 1e-6
+                    || !double.IsFinite(burn.FinalRemainingPropellantKg)
+                    || burn.FinalRemainingPropellantKg < 0
+                    || burn.FinalRemainingPropellantKg > VehicleAssembly.Manifest(
+                        earth.Launchers.First(item => item.Id == flight.LauncherId))
+                        .Stages[burn.FinalStageIndex].PropellantKg
+                    || !double.IsFinite(burn.RemainingIdealDeltaVMps)
+                    || burn.RemainingIdealDeltaVMps < 0
+                    || Math.Abs(burn.RemainingIdealDeltaVMps - flight.RemainingDeltaVMps) > 1e-5
+                    || flight.Outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer))
+                throw new InvalidDataException("Invalid lunar injection burn record.");
         }
     }
+
+    private static bool ValidVector(Vector3d vector)
+        => double.IsFinite(vector.X) && double.IsFinite(vector.Y)
+            && double.IsFinite(vector.Z);
+
+    private static bool NonNegativeFinite(double value) => double.IsFinite(value) && value >= 0;
 
     private static bool ValidTargetRegion(ulong? regionValue, string bodyKey, AgencyCampaign state)
     {

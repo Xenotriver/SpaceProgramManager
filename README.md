@@ -12,7 +12,14 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## Status at a glance
 
-Snapshot: **2026-12-07**. Moon, Mars and Earth are playable in one v8 agency campaign, with a shared 1946 UTC clock and economy and local inventory per body. Mission Control produces tanks and payloads, assembles staged launchers, integrates payloads, accepts exact local orbit elements, checks orbital preflight and launches automatic 3D flights with replay. Its orbital map displays each body's baked surface, deployed satellite ground tracks and a selected satellite's horizon footprint. JPL DE440 lunar windows feed recorded flyby and orbit outcomes. Two later-1950s launcher templates can reach the Moon in the current model; landing and the remaining M6 systems are still in progress. M6.5 has a first elevation-grade rover model and annual day/night solar baseline. See the development guide for verification commands.
+Moon, Mars and Earth are playable in one v8 agency campaign, with a shared
+1946 UTC clock and economy and local inventory per body. Flight Control
+supports local orbital launches, recovery capsules on Earth, and DE440 lunar
+missions through insertion and selected-hex landing. Flight records preserve
+the outcome and telemetry for replay. Factory qualification, delegated
+production, launch complex ratings and flight programs support progression.
+The orbital map shows ground tracks and coverage for active satellites.
+See the development guide for verification commands.
 
 | Area | State |
 |---|---|
@@ -37,7 +44,7 @@ Snapshot: **2026-12-07**. Moon, Mars and Earth are playable in one v8 agency cam
 | Hardware designer | **Done (M6 C0–C3)** — deterministic liquid/SRM test stand with an Earth-standard atmosphere, clipped live cutaway, exact `#` entry, seeded TEST runs and a transient curve editor |
 | Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
 | Rocket tests | **Orbital M6 slice** — staged launchers, uncrewed payloads, guided ascent, persisted flight and replay from Mission Control |
-| Mission planning | **Partial M6** — orbital preflight and launch, optional Earth orbit contract, multi-satellite phasing and Earth target area, DE440 lunar windows and numerical close-approach prototype; lunar capture/landing remain open |
+| Mission planning | Local orbits, Earth recovery, lunar transfer and orbit insertion, selected-hex lunar landing, recorded lunar replay, and multi-launch relay programs. |
 | CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 53 headless Godot checks (including orbital maps and lunar preview), 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
@@ -98,7 +105,7 @@ mouse for the same actions.
 | New campaign | Create an auto-named slot and start immediately |
 | Load campaign | Pick a slot; `×` deletes after confirmation |
 | Settings | Save root, keybind reference, open save folder |
-| Pause (`Esc` in game) | Resume, time speed (Pause / `1` / `2` / `4`), save now (`F5`), tech, missions, maintenance, fleet, move, hardware, load, settings, main menu, quit |
+| Pause (`Esc` in game) | Resume, time speed (`1`–`5`), save now (`F5`), tech, missions, maintenance, fleet, move, hardware, load, settings, main menu, quit |
 | `/` on the globe | Search a region or fine-hex H3 index |
 | `M` | Open/close the schematic Solar System Map (Moon, Mars and Earth are ready) |
 | `T` | Open/close the tech tree |
@@ -161,7 +168,8 @@ save its apogee. See [model limits and historical targets](docs/hardware-calibra
 | `Space` | Pause / resume time (resumes at 1×) |
 | `F5` | Save now |
 | F12 | Screenshot to `user://<body>_overview.png` |
-| Esc | Pause menu |
+| `1` / `2` / `3` / `4` / `5` | Pause / 1× / 2× / 4× / 8× |
+| `Esc` | Open Pause from gameplay or go back one menu level. From Pause, return to the same view. |
 
 **Missions (`C`)**
 
@@ -190,7 +198,7 @@ in game time, so switching screens or saving mid-repair is safe. An operational
 installation can also fail spontaneously at a low per-hour hazard rate; paused
 ones are skipped.
 
-**Test resource editor (`I`)**
+**Test resources and launchers (`I`)**
 
 While playing, press `I` (or choose **Test resources** from Pause) to open the
 sandbox stockpile editor. Select a resource, type an exact non-negative amount,
@@ -200,6 +208,12 @@ resources already present in the save, plus credits and science points. It
 includes metals even when your stockpile is empty; it does not treat electricity
 as stored cargo. This overrides normal economy rules for testing and changes
 the current save immediately; it is not a reward or a cheat-free gameplay action.
+The **Ready test launchers** row adds a complete vehicle with its payload and
+opens Flight Control with that vehicle selected. The choices are a local orbital
+satellite launcher on any body, plus lunar flyby, lunar orbiter, lunar landing,
+and Earth recovery vehicles on Earth.
+They consume no parts or credits and are saved as ordinary launchers; an
+operational local pad is still required to authorize a flight.
 
 **Region view**
 
@@ -207,11 +221,11 @@ the current save immediately; it is not a reward or a cheat-free gameplay action
 |---|---|
 | Wheel / right drag | Zoom / pan |
 | Left click | Select the hex and open a buildable one as a site directly |
-| `1`–`5` / Tab | Biome / terrain / site score / sites / surface imagery overlay |
+| `Tab` | Cycle biome, terrain, site score, sites and surface imagery overlays |
 | `Enter` | Open the selected fine hex as a site (hex 0 when none is selected) |
 | `G` | Enter the colony view |
 | `M` | Open the Solar System Map |
-| Esc | Back to the globe |
+| `Backspace` | Return to the area map, or to the globe if the region was opened directly |
 
 **Area view (rover logistics, flat map or isometric diorama)**
 
@@ -224,12 +238,12 @@ the current save immediately; it is not a reward or a cheat-free gameplay action
 | Right click a region | Recentre the 19-tile window on that region (right-drag still pans) |
 | `Enter` | Open the centred region's region view |
 | `G` | Toggle flat tangent-plane map ↔ isometric 19-tile diorama |
-| `1`–`5` / `Tab` | Biome / terrain / site score / buildings / colour overlay (area-wide ramps) |
+| `Tab` | Cycle biome, terrain, site score, buildings and colour overlays |
 | `Q` / `E` | Rotate the shared isometric yaw in 60° steps (also used by colony view) |
 | `[` / `]` | Decrease / increase isometric relief |
 | `R` | Open the fleet screen to buy rovers or choose a rover |
 | `V` | Open the Move screen to choose a rover/barge before clicking a region |
-| Esc | Clear the selected rover, then back to the globe |
+| `Backspace` | Clear the selected rover and return to the globe |
 
 The navigation order is **globe → area → region → site**: clicking a region on
 the globe or starting with `--region` lands in the two-ring area window (centre
@@ -252,10 +266,10 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Left click | Select hex |
 | `Q` / `E` | Orbit the camera by 60° |
 | `[` / `]` | Decrease / increase relief exaggeration |
-| `1`–`5` / Tab | Overlay (biome / terrain / site score / sites / surface imagery) |
+| `Tab` | Cycle biome, terrain, site score, sites and surface imagery overlays |
 | `Enter` | Open the selected fine hex as a site (hex 0 when none is selected) |
 | `M` | Open the Solar System Map |
-| Esc | Back to the region view |
+| `Backspace` | Back to the region view |
 
 **Site view (per-hex grid)**
 
@@ -265,9 +279,9 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Hover | Preview the active building's local footprint |
 | Left click | Select a local cell and place the active building there |
 | `,` / `.` | Cycle the active building definition |
-| Del / Backspace | Remove the installation under the selection (or cursor) |
-| `C` | Clear installations in this site only |
-| Esc | Back to the region or colony view |
+| `Tab` | Toggle filled installation footprints on the site surface |
+| `Delete` | Remove the selected or hovered installation and refund its full construction cost |
+| `Backspace` | Back to the region or colony view |
 
 Region and colony views are **inspectors**: they draw one aggregate marker per
 occupied fine hex with a count and the most urgent status. All placement and
@@ -281,8 +295,9 @@ route is derived from H3 neighbours and movement costs and is never stored in th
 save. Cargo is persisted and shown in the fleet screen; transfer rules belong to
 a later content step.
 
-A session starts at 1×. `Space` pauses/resumes the clock in every view; the pause
-menu also has direct Pause / 1× / 2× / 4× buttons. At 1× one real second is one
+A session starts at 1×. `Space` pauses or resumes the clock. Keys `1` through
+`5` select Pause, 1×, 2×, 4× and 8× in gameplay or in the pause menu.
+At 1× one real second is one
 game hour; steps are 0.25 h. The bottom-left HUD shows the day/hour, speed and credits, plus power
 supply/demand, idle count and the first status reason when a region is open.
 The bottom-right HUD shows the current save status. Saving is immediate on every
@@ -340,7 +355,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--save=<dir>` | Override the slot **directory** (default `user://saves/<slotId>`) |
 | `--fresh` | Clear the selected slot's region shards and start a new campaign |
 | `--nosave` | Disable persistence for this run |
-| `--time=<0\|1\|2\|4>` | Starting speed (default `1×`; `0` pauses) |
+| `--time=<0\|1\|2\|4\|8>` | Starting speed (default `1×`; `0` pauses) |
 | `--advance=<hours>` | Tick loaded regions immediately, save, then continue |
 | `--shot=<png>` | Render a few frames, save a screenshot, quit |
 | `--frame-budget=<ms>` | Run the p95 frame-time gate (12 warmup frames, exit 1 on failure) |
