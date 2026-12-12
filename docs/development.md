@@ -9,7 +9,7 @@ Build, test, automate, and bake. For design context read
 | Tool | Version | Notes |
 |---|---|---|
 | Godot | **4.7.2 .NET (mono) build** | The standard build cannot run C#. Steam/Epic builds are the standard build. |
-| .NET SDK | **8.0+** | All projects target `net8.0`. |
+| .NET SDK | **9.0.200+** | Required for `.slnx`. CI uses SDK 10 and also installs the .NET 8 runtime for `net8.0`. |
 | Python | **3.13** | Pipeline only. `h3` has no 3.15 wheel yet. |
 | GPU | Vulkan 1.0 capable | Godot 4.7 forward+ renderer. |
 
@@ -519,19 +519,16 @@ not the library version. Bump both together.
 
 ## 6. Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests. It sets
-`SPM_DATA` to a temporary root and `SPM_REQUIRE_DATA=1`, bakes synthetic Moon,
-Mars and Earth tile fixtures plus imagery sidecars and the Earth fluid sidecar,
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests. The
+bake step sets `SPM_DATA` under `RUNNER_TEMP` and writes it to `GITHUB_ENV` for
+later steps. With `SPM_REQUIRE_DATA=1`, CI bakes synthetic Moon, Mars and Earth
+tile fixtures plus imagery sidecars and the Earth fluid sidecar,
 runs all Python sidecar unit tests, builds and tests .NET, then downloads the
 pinned Godot 4.7.2 mono Linux archive
 (SHA-256 `129f82db7bafd54ae14bb5bb284041c73860e8c7a009a3a026ca5e946cbff247`).
-The Godot step runs 41 `--frame-budget=20 --frames=30` smokes: colour and
-biome coverage for globe/region on Moon and Mars, colour for colony on both
-legacy bodies, the unchanged Moon site view, the tech screen, the area view on
-both legacy bodies, the fleet screen, the area terrain-slope toggle, the five
-isometric area-overlay combinations, navigation/move and yaw markers, two
-hardware-designer result markers, and seven Earth runs covering globe colour,
-region colour/biome, colony colour, flat/isometric area and the fleet screen.
+The Godot step runs 53 `--frame-budget=20 --frames=30` smokes covering
+surface overlays, navigation and management views, hardware and factory
+persistence, Mission Control, the lunar preview and the three orbital maps.
 Headless `--shot` is deliberately not used because it
 hangs in automation; the frame-gate run is the smoke and exit-code check. No
 `data/` is committed.

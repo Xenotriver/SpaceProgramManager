@@ -17,16 +17,17 @@ jobs:
       DOTNET_NOLOGO: 1
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
-      SPM_DATA: ${{ runner.temp }}/spm-data
       SPM_REQUIRE_DATA: 1
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up .NET 8
+      - name: Set up .NET 10 SDK and .NET 8 runtime
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: |
+            10.0.x
+            8.0.x
 
       - name: Set up Python 3.13
         uses: actions/setup-python@v5
@@ -43,6 +44,8 @@ jobs:
       - name: Bake synthetic Moon, Mars and Earth fixtures
         run: |
           set -euo pipefail
+          export SPM_DATA="$RUNNER_TEMP/spm-data"
+          printf 'SPM_DATA=%s\n' "$SPM_DATA" >> "$GITHUB_ENV"
           mkdir -p "$SPM_DATA"
           python pipeline/bake_moon.py --synthetic --out "$SPM_DATA/moon"
           python pipeline/bake_mars.py --synthetic --out "$SPM_DATA/mars"
@@ -79,7 +82,7 @@ jobs:
           echo "129f82db7bafd54ae14bb5bb284041c73860e8c7a009a3a026ca5e946cbff247  $archive" \
             | sha256sum --check
           unzip -q "$archive" -d "$RUNNER_TEMP/godot"
-          godot_bin="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot_*mono_linux*' -print -quit)"
+          godot_bin="$(find "$RUNNER_TEMP/godot" -type f -name 'Godot_*mono_linux*' -print -quit)"
           test -n "$godot_bin"
           chmod +x "$godot_bin"
           echo "GODOT_BIN=$godot_bin" >> "$GITHUB_ENV"
@@ -109,10 +112,9 @@ jobs:
           run_smoke mars mars-region-color --view=region --region=589971619905011711 --overlay=color
           run_smoke mars mars-management-color --view=management --region=589971619905011711 --overlay=color
 
-          # The globe must actually rebuild with imagery colours, not just
-          # report an imagery overlay while showing the initial biome mesh.
-          grep -q 'globe cell colours: imagery' "$RUNNER_TEMP/spm-ci-moon-globe-color.log"
-          grep -q 'globe cell colours: imagery' "$RUNNER_TEMP/spm-ci-mars-globe-color.log"
+          # Synthetic imagery supplies regional colour means to the globe mesh.
+          grep -Fq 'globe cell colours: regional means' "$RUNNER_TEMP/spm-ci-moon-globe-color.log"
+          grep -Fq 'globe cell colours: regional means' "$RUNNER_TEMP/spm-ci-mars-globe-color.log"
 
           # Analytical fallback and unchanged site/grid coverage.
           run_smoke moon moon-globe-biome --view=globe --overlay=biome
@@ -215,7 +217,7 @@ jobs:
 
           # Earth water, fluid overlay and barge/port coverage.
           run_smoke earth earth-globe-color --view=globe --overlay=color
-          grep -q 'globe cell colours: imagery' "$RUNNER_TEMP/spm-ci-earth-globe-color.log"
+          grep -Fq 'globe cell colours: regional means' "$RUNNER_TEMP/spm-ci-earth-globe-color.log"
           run_smoke earth earth-region-color --view=region --region=590241962326491135 --overlay=color
           run_smoke earth earth-region-biome --view=region --region=590231860563410943 --overlay=biome
           run_smoke earth earth-management --view=management --region=590500691156402175 --overlay=color
