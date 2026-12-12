@@ -45,7 +45,7 @@ See the development guide for verification commands.
 | Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
 | Rocket tests | **Orbital M6 slice** — staged launchers, uncrewed payloads, guided ascent, persisted flight and replay from Mission Control |
 | Mission planning | Local orbits, Earth recovery, lunar transfer and orbit insertion, selected-hex lunar landing, recorded lunar replay, and multi-launch relay programs. |
-| CI and performance gate | **Done (M4, extended M4.5/M5/Earth/Navigation/M6)** — synthetic tile + imagery + fluid bakes, 53 headless Godot checks (including orbital maps and lunar preview), 20 ms p95 frame budget |
+| CI and performance gate | **Awaiting GitHub verification** — synthetic tile + imagery + fluid bakes, 53 headless Godot checks (including orbital maps and lunar preview), 20 ms p95 frame budget |
 
 The full milestone plan lives in [`docs/roadmap.md`](docs/roadmap.md) and is
 mirrored in the working plan at `~/.opencode/plan/game_development_plan.md`.
