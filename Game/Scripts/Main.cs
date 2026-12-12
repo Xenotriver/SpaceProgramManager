@@ -2804,18 +2804,19 @@ public partial class Main : Node2D
             _campaign.Meta.ActiveRegionIndex != before || (lod && _lodProbe!.SelectedRegion != target))
             return false;
         var focusMs = timer.Elapsed.TotalMilliseconds;
-        if (lod && _lodProbe!.SurfaceMap is not null)
+        if (_imagery?.LodTexture is not null)
         {
-            var original = _lodProbe.UsesImagery;
+            var original = _globe.UsesImagery;
             using var tab = new InputEventKey { Keycode = Key.Tab, Pressed = true };
             foreach (var expected in new[] { !original, original })
             {
                 _UnhandledInput(tab);
-                if (_lodProbe.UsesImagery != expected || _globe.UsesImagery != expected ||
-                    _lodProbe.SelectedRegion != target || _campaign.Meta.ActiveRegionIndex != before)
+                if (_globe.UsesImagery != expected || _globe.SelectedRegion != target ||
+                    (lod && (_lodProbe!.UsesImagery != expected || _lodProbe.SelectedRegion != target)) ||
+                    _campaign.Meta.ActiveRegionIndex != before)
                     return false;
             }
-            GD.Print("navigation smoke: LOD imagery toggle and selection · PASS");
+            GD.Print($"navigation smoke: {(lod ? "LOD" : "globe")} imagery toggle and selection · PASS");
         }
         timer.Restart();
         using var enter = new InputEventKey { Keycode = Key.Enter, Pressed = true };

@@ -249,7 +249,9 @@ operational local pad is still required to authorize a flight.
 
 The navigation order is **globe → area → region → site**. Enable Visual LOD
 preview in Settings to explore baked biomes at high zoom. With real imagery,
-`Tab` switches between continuous surface imagery and biomes in LOD. The selected detail
+`Tab` switches between continuous surface imagery and biomes on the globe
+and in LOD. In imagery mode only the region under the pointer is outlined.
+Clicking keeps the selection locked when the pointer moves. The selected detail
 level covers the viewport and a margin for panning. Click and press
 `Enter`, or start with `--region`, to open an area. The default two rings
 include up to 6,517 fine hexes. In that window LMB opens the
@@ -471,8 +473,9 @@ data/<body>/
 
 The runtime validates the body key, resolutions, hex count, file length and hash.
 A missing, short, wrong-body, wrong-resolution or corrupt sidecar prints a warning
-and falls back to biome colours without blocking the load. The globe uses one mean
-colour per region. LOD projects the source raster directly while region and
+and falls back to biome colours without blocking the load. The globe and LOD
+share a continuous raster on Earth, Mars and the Moon. Without a valid
+`lod.jpg`, the globe uses regional means and LOD uses biomes. Region and
 colony views use per-hex colours. The local site grid
 and all placement rules are unchanged.
 
@@ -492,7 +495,7 @@ The low three bits encode flow direction (`1..6` = H3 direction `K..IJ`, `7` =
 outlet, `0` = none); the high five bits encode width class. Water presence and
 class stay in the biome byte of `fine.bin`, so the sidecar never affects placement,
 routing or saves. Region, area and colony views draw flat water fills and river
-strokes; the globe uses region-mean colours and the site grid is unchanged.
+strokes. The globe and site grid do not use the fluid overlay.
 Missing Earth, wrong-body, wrong-resolution or corrupt sidecars warn and fall back
 to biome colours; other bodies ignore the optional sidecar silently. Water
 placement is per building (`buildOnWater=0` by default);

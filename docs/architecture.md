@@ -279,7 +279,8 @@ never enters the campaign or fingerprint gate:
 data/<body>/imagery.json + color.bin
   → SurfaceImagery.TryLoad(world)      # body/resolution/hex-count/length/hash checks
   → RegionView/AreaView/ManagementView per-hex fills
-  → MoonGlobe precomputed per-region means
+  → MoonGlobe precomputed per-region means for legacy imagery bakes
+  → optional lod.jpg shared by MoonGlobe and LodProbe through GlobeCells.gdshader
 
 data/earth/fluid.json + fluid.bin
   → FluidOverlay.TryLoad(world)        # same validation shape; biome byte unchanged
@@ -401,8 +402,8 @@ projected cell centre within a radius, not polygon containment.
   biomes and NASA Blue Marble colour through
   `pipeline/spm/earth_real.py`; the deterministic synthetic field remains only
   for `--synthetic` CI fixtures. Both paths sample every fine hex centroid, so
-  biome, elevation and colour stay aligned. The globe still resolves one mean
-  colour per res-3 region; flat views use all 343 children per region.
+  biome, elevation and colour stay aligned. The globe samples continuous
+  imagery when available. Flat views use the individual children per region.
   Desert (code 13) and Salt Flat (14) follow plains placement rules. Dry
   playas override elevation bands but never replace water or shore. Existing
   synthetic tile codes stay unchanged. The manifest lists both new biomes.

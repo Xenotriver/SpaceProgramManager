@@ -89,6 +89,7 @@ public partial class LodProbe : Node2D
         UsesImagery = SurfaceMap is not null && _globe.UsesImagery;
         _backdrop!.SetShaderParameter("show_imagery", UsesImagery);
         _terrain.Visible = !UsesImagery;
+        UpdateSelection();
     }
     private MoonGlobe _globe = null!;
     private Node2D _terrain = null!;
@@ -370,6 +371,7 @@ public partial class LodProbe : Node2D
             return;
 
         _hoverRegion = hit;
+        if (UsesImagery) UpdateSelection();
         EmitSignal(SignalName.RegionHovered, hit, biomeId, hexCount);
     }
 
@@ -390,9 +392,9 @@ public partial class LodProbe : Node2D
         var projected = (screen - origin) / new Vector2(radius * _zoom, -radius * _zoom);
         var unit = (_center + _east * projected.X + _north * projected.Y).Normalized();
         var cell = CellFor(unit, _world.RegionResolution);
-        if (UsesImagery)
-            cell = HexGrid.Region(CellFor(unit, CurrentResolution), _world.RegionResolution);
-        else if (_tiles.TryGetValue(cell, out var tile) && tile.Wanted && tile.CurrentTier >= 0)
+        // The imagery outline follows the exact Res3 polygon, including where
+        // child footprints straddle the mathematical parent boundary.
+        if (!UsesImagery && _tiles.TryGetValue(cell, out var tile) && tile.Wanted && tile.CurrentTier >= 0)
         {
             var hit = CellFor(unit, ResolutionFor(VisibleTier(tile)));
             cell = HexGrid.Region(hit, _world.RegionResolution);
@@ -859,7 +861,8 @@ public partial class LodProbe : Node2D
             _selection = new Line2D { Closed = true, Width = 2f, DefaultColor = Colors.White, ZIndex = 20 };
             AddChild(_selection);
         }
-        if (_selectedRegion is not ulong id || ToUnitVector(new H3Index(id).ToLatLng()).Dot(_center) <= 0.2f)
+        var outlined = UsesImagery ? _hoverRegion : _selectedRegion;
+        if (outlined is not ulong id || id == 0 || ToUnitVector(new H3Index(id).ToLatLng()).Dot(_center) <= 0.2f)
         {
             _selection.Visible = false;
             return;
@@ -943,6 +946,7 @@ public partial class LodProbe : Node2D
 
     private void ApplyTransforms()
     {
+        if (UsesImagery && IsVisibleInTree()) UpdateHover(GetViewport().GetMousePosition());
         UpdateSelection();
         var size = GetViewportRect().Size;
         var radius = Mathf.Min(size.X, size.Y) * 0.42f;

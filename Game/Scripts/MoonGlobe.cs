@@ -8,7 +8,7 @@ using Sim.World;
 
 /// <summary>
 /// Planetary map: an orthographic globe of a body's H3 regions, coloured by
-/// dominant biome or mean imagery.
+/// dominant biome or continuous surface imagery.
 ///
 /// This is the navigation/site-selection view (design doc §2.6), so it is 2D:
 /// every region's real H3 boundary is baked into one static mesh and rotated in
@@ -87,19 +87,21 @@ public partial class MoonGlobe : Node2D
     public float Zoom => _zoom;
 
     /// <summary>Unit vector at the centre of the current camera view.</summary>
-    public Vector3 CameraFocusUnit
+    public Vector3 CameraFocusUnit => SurfacePoint(_center, out _);
+
+    // Invert the shader's orthographic projection for picking and LOD handover.
+    // A panned camera can point past the limb, where only handover needs a fallback.
+    private Vector3 SurfacePoint(Vector2 screen, out bool onGlobe)
     {
-        get
-        {
-            var center = new Vector3(-Mathf.Sin(_yaw) * Mathf.Cos(_pitch),
-                Mathf.Sin(_pitch), Mathf.Cos(_yaw) * Mathf.Cos(_pitch));
-            var offset = _pan / (_radius * _zoom);
-            if (offset.LengthSquared() >= 1f) return center;
-            var east = center.Cross(Vector3.Up).Normalized();
-            var north = east.Cross(center);
-            return (center * Mathf.Sqrt(1f - offset.LengthSquared()) -
-                    east * offset.X + north * offset.Y).Normalized();
-        }
+        var center = new Vector3(-Mathf.Sin(_yaw) * Mathf.Cos(_pitch),
+            Mathf.Sin(_pitch), Mathf.Cos(_yaw) * Mathf.Cos(_pitch));
+        var offset = (screen - _center - _pan) / (_radius * _zoom);
+        onGlobe = offset.LengthSquared() < 1f;
+        if (!onGlobe) return center;
+        var east = center.Cross(Vector3.Up).Normalized();
+        var north = east.Cross(center);
+        return (center * Mathf.Sqrt(1f - offset.LengthSquared()) +
+                east * offset.X - north * offset.Y).Normalized();
     }
 
     /// <summary>Clamp applied to pitch when handing the camera back from the LOD view.</summary>
@@ -158,13 +160,11 @@ public partial class MoonGlobe : Node2D
     public int RegionCount => _regions.Length;
     internal Vector3 RegionCentroid(int ordinal) => _regions[ordinal].Centroid;
 
-    /// <summary>True when the globe is currently showing per-region imagery means.</summary>
+    /// <summary>True for surface imagery, including the legacy regional fallback.</summary>
     public bool UsesImagery => _imagery is not null && _imageryEnabled;
 
     /// <summary>
-    /// Binds optional imagery and precomputes one mean colour per region. The
-    /// static cell mesh is recoloured once here and when the overlay toggles;
-    /// camera changes never rebuild geometry.
+    /// Bind the same image as the local map. Older bakes only have regional means.
     /// </summary>
     public void SetImagery(SurfaceImagery? imagery, bool enabled)
     {
@@ -216,6 +216,7 @@ public partial class MoonGlobe : Node2D
 
         _yaw += (float)delta * 0.5f;
         UpdateShader();
+        if (UsesImagery) UpdateHover(GetViewport().GetMousePosition());
         QueueRedraw();
     }
 
@@ -231,10 +232,10 @@ public partial class MoonGlobe : Node2D
         var scale = _radius * _zoom;
         var origin = _center + _pan;
 
-        if (_selected >= 0 && _selected < _regions.Length)
+        if (!UsesImagery && _selected >= 0 && _selected < _regions.Length)
             DrawOutline(_selected, Colors.White, 2.5f, scale, origin, cosYaw, sinYaw, cosPitch, sinPitch);
 
-        if (_hovered >= 0 && _hovered != _selected && _hovered < _regions.Length)
+        if (_hovered >= 0 && (UsesImagery || _hovered != _selected) && _hovered < _regions.Length)
             DrawOutline(_hovered, new Color(1f, 1f, 1f, 0.75f), 1.5f, scale, origin, cosYaw, sinYaw, cosPitch, sinPitch);
 
         DrawMarkers(scale, origin, cosYaw, sinYaw, cosPitch, sinPitch);
@@ -305,6 +306,7 @@ public partial class MoonGlobe : Node2D
             _pan += motion.Position - _lastMouse;
             _lastMouse = motion.Position;
             UpdateShader();
+            if (UsesImagery) UpdateHover(motion.Position);
             QueueRedraw();
             return;
         }
@@ -339,6 +341,7 @@ public partial class MoonGlobe : Node2D
         _pan += offset * (1f - _zoom / before);
 
         UpdateShader();
+        if (UsesImagery) UpdateHover(anchor);
         QueueRedraw();
     }
 
@@ -380,6 +383,15 @@ public partial class MoonGlobe : Node2D
 
     private int Pick(Vector2 mouse)
     {
+        if (UsesImagery)
+        {
+            var unit = SurfacePoint(mouse, out var onGlobe);
+            if (!onGlobe) return -1;
+            var cell = H3Index.FromLatLng(new H3.Model.LatLng(
+                Mathf.Asin(Mathf.Clamp(unit.Y, -1, 1)), Mathf.Atan2(unit.Z, unit.X)), _world.RegionResolution);
+            return _indexLookup.GetValueOrDefault((ulong)cell, -1);
+        }
+
         var cosYaw = Mathf.Cos(_yaw);
         var sinYaw = Mathf.Sin(_yaw);
         var cosPitch = Mathf.Cos(_pitch);
@@ -591,8 +603,12 @@ public partial class MoonGlobe : Node2D
             return;
 
         var previous = _cells.Mesh;
-        var source = UsesImagery ? "imagery" : "biome";
-        _cells.Mesh = UsesImagery ? BuildCellMesh(true) : BiomeMesh;
+        var texture = UsesImagery ? _imagery?.LodTexture : null;
+        var source = texture is not null ? "continuous imagery" : UsesImagery ? "regional means" : "biome";
+        _material.SetShaderParameter("show_imagery", texture is not null);
+        if (texture is not null)
+            _material.SetShaderParameter("surface_map", texture);
+        _cells.Mesh = UsesImagery && texture is null ? BuildCellMesh(true) : BiomeMesh;
         _cells.QueueRedraw();
         if (previous != _biomeMesh) previous?.Dispose();
         GD.Print($"globe cell colours: {source} · {_vertexColors.Length} vertices");

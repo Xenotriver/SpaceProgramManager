@@ -212,6 +212,7 @@ public sealed class SurfaceImagery
             if (image.LoadJpgFromBuffer(bytes) != Error.Ok ||
                 image.GetWidth() != width || image.GetHeight() != height)
                 throw new InvalidDataException("Invalid LOD image.");
+            image.GenerateMipmaps();
             return ImageTexture.CreateFromImage(image);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
