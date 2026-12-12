@@ -45,8 +45,33 @@ must never become a placement threshold. Coordinates live in the audit script.
 At 28.46°N, the source contains 80.54°W on land and 80.53°W at sea in the
 same cell. All three Keys points lie on mapped land with offshore centroids.
 The positive ocean sample and negative island sample rule out elevation sign
-as a land mask. AreaView currently includes bathymetry in the relief range
-and sends water to the window minimum. That can exaggerate coastal cliffs.
+as a land mask. Before the relief fix, AreaView included bathymetry in the
+relief range and sent water to the window minimum, exaggerating coastal cliffs.
+
+## Coastal relief implemented on 2026-12-12
+
+Area, colony and region terrain colours use a visual range. In a window
+containing ocean, sea level is 0 m and negative land samples render at 0 m.
+Inland-only windows use the lowest land sample as the base, or zero with no
+land. Lakes and rivers sit at that base because their baked heights do not
+reliably describe water surfaces. This approximation can change between
+windows. All corners touching water stay at the base on both sides of the
+edge. The area diorama scales the same centre and corner heights as the flat
+view. Tile elevations, hover data, route costs and building rules are unchanged.
+
+Headless Godot checks with real data, terrain overlay, 30 measured frames
+and a 20 ms p95 budget gave the following results. The ranges compare raw
+samples with the displayed surface in metres.
+
+| Region | View | Raw | Surface | p95 |
+|---|---|---|---|---|
+| 591179639586553855 | Area iso | −1080…68 | 0…68 | 6.94 ms |
+| 591179639586553855 | Management | −775…12 | 0…12 | 6.94 ms |
+| 591169400384520191 | Area flat | −2780…427 | 0…427 | 6.67 ms |
+| 591169400384520191 | Management | −1033…0 | 0…0 | 6.94 ms |
+
+These are geometry and timing checks. Visual review and detailed coastline
+outlines remain pending.
 
 ## Proposed provider contract and verification order
 
@@ -64,9 +89,8 @@ and sends water to the window minimum. That can exaggerate coastal cliffs.
    ocean cells. Bind its metadata to the bake fingerprint, tile and source
    hashes, format version and payload checksum. Ignore missing or mismatched
    assets and fall back to Res6. Do not rewrite the manifest or saves.
-4. Render ocean at 0 m, exclude seafloor depths from relief scaling, preserve
-   low coasts and use flat lake surfaces and river strokes. Never feed display
-   heights or outlines back into movement, scoring or placement. A visible
+4. Preserve the implemented coastal relief when adding detailed shorelines.
+   Never feed display heights or outlines back into movement, scoring or placement. A visible
    island in an ocean-class cell still cannot host a land building.
 5. Before acceptance, test synthetic mixed cells, compare both Cape points
    and all three Keys against the rendered mask, check inland water and time

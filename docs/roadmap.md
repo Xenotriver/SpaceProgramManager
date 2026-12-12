@@ -661,7 +661,8 @@ stays `Accurate`.
 
 **#6, 2026-12-12** — [Earth audit and proposed geography provider](planetary-navigation.md).
 Keep the Res6 bake. Mixed coastal cells need additional display geometry.
-Runtime navigation, relief and benchmarks remain open.
+Coastal relief now excludes bathymetry and keeps water edges flat. Navigation,
+detailed coastlines, visual review and the full benchmark suite remain open.
 
 **2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
 taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Sim\Sim.csproj" />
+    <Compile Include="..\Game\Scripts\ReliefMath.cs" Link="ReliefMath.cs" />
   </ItemGroup>
 
 </Project>

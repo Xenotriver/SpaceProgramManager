@@ -137,8 +137,6 @@ public partial class AreaView : Node2D
 
     private Vector2[] _centers = Array.Empty<Vector2>();
     private Vector2[][] _corners = Array.Empty<Vector2[]>();
-    private float[] _elevations = Array.Empty<float>();
-    private bool[] _water = Array.Empty<bool>();
     private float[] _heights = Array.Empty<float>();
     private string[][] _cornerKeys = Array.Empty<string[]>();
     private float[][] _cornerHeights = Array.Empty<float[]>();
@@ -382,8 +380,7 @@ public partial class AreaView : Node2D
         var borderPoints = new List<Vector2>();
         var min = new Vector2(float.MaxValue, float.MaxValue);
         var max = new Vector2(float.MinValue, float.MinValue);
-        var minElevation = float.MaxValue;
-        var maxElevation = float.MinValue;
+        var surface = new ReliefMath.SurfaceRange();
 
         foreach (var regionIndex in regionIndices)
         {
@@ -445,8 +442,7 @@ public partial class AreaView : Node2D
                 var elevation = tile.ElevationM(ordinal);
                 elevations.Add(elevation);
                 water.Add(biome.IsWater);
-                minElevation = Mathf.Min(minElevation, elevation);
-                maxElevation = Mathf.Max(maxElevation, elevation);
+                surface.Include(elevation, biome.WaterKind);
 
                 for (var v = 0; v < polygon.Length; v++)
                 {
@@ -483,16 +479,14 @@ public partial class AreaView : Node2D
         _tiles = tiles.ToArray();
         _ordinals = ordinals.ToArray();
 
-        _elevations = elevations.ToArray();
-        _water = water.ToArray();
-        TerrainMinM = (short)minElevation;
-        TerrainMaxM = (short)maxElevation;
+        TerrainMinM = surface.Min;
+        TerrainMaxM = surface.Max;
         var elevationSpan = (float)ReliefMath.EffectiveSpan(
-            maxElevation - minElevation, world.Manifest.Body.Key);
+            TerrainMaxM - TerrainMinM, world.Manifest.Body.Key);
         _terrainFills = elevations
-            .Select((elevation, i) => _water[i]
+            .Select((elevation, i) => water[i]
                 ? _biomeFills[i]
-                : TerrainPalette.For((elevation - minElevation) / elevationSpan))
+                : TerrainPalette.For(surface.HeightAboveBase(elevation, false) / elevationSpan))
             .ToArray();
         _siteFills = Array.Empty<Color>();
         _siteScoreMin = 0.0;
@@ -508,17 +502,18 @@ public partial class AreaView : Node2D
             ? ReliefFraction * spanPlane / elevationSpanPlane
             : 0f;
 
-        _heights = new float[_elevations.Length];
-        var cornerSums = new Dictionary<string, (double Sum, int Count)>(StringComparer.Ordinal);
+        _heights = new float[elevations.Count];
+        var cornerSums = new Dictionary<string, ReliefMath.Corner>(StringComparer.Ordinal);
         var heightScale = (float)(elevationSpan / radiusMetres * relief);
-        for (var i = 0; i < _elevations.Length; i++)
+        for (var i = 0; i < elevations.Count; i++)
         {
-            var normalized = (_elevations[i] - minElevation) / elevationSpan;
+            var normalized = surface.HeightAboveBase(elevations[i], water[i]) / elevationSpan;
             _heights[i] = ReliefCurve(normalized) * heightScale;
             foreach (var vertex in _cornerKeys[i])
             {
                 cornerSums.TryGetValue(vertex, out var entry);
-                cornerSums[vertex] = (entry.Sum + _heights[i], entry.Count + 1);
+                entry.Include(_heights[i], water[i]);
+                cornerSums[vertex] = entry;
             }
         }
 
@@ -528,16 +523,14 @@ public partial class AreaView : Node2D
             var heights = new float[_cornerKeys[i].Length];
             for (var v = 0; v < heights.Length; v++)
             {
-                heights[v] = cornerSums.TryGetValue(_cornerKeys[i][v], out var entry) && entry.Count > 0
-                    ? (float)(entry.Sum / entry.Count)
-                    : _heights[i];
+                heights[v] = cornerSums[_cornerKeys[i][v]].Height;
             }
 
             _cornerHeights[i] = heights;
         }
 
         GD.Print($"area: {_areas.Count} regions · {_centers.Length} hexes · " +
-                 $"elev {minElevation:F0}..{maxElevation:F0} m · relief {relief:F2}");
+                 $"surface {TerrainMinM}..{TerrainMaxM} m · relief {relief:F2}");
 
         _origin = -((min + max) * 0.5f);
         _span = max - min;
@@ -549,13 +542,8 @@ public partial class AreaView : Node2D
             EnsureSiteScores();
         UpdateFills();
 
-        // Bathymetry stays authoritative in the tile record, but the rendered
-        // ocean surface is flat so rivers do not look like underwater ridges.
-        var visualElevations = _elevations
-            .Select((elevation, i) => _water[i] ? minElevation : elevation)
-            .ToArray();
-        _diorama = new AreaDiorama(_centers, _corners, _cornerKeys, visualElevations,
-            minElevation, elevationSpan, radiusMetres, _fills);
+        _diorama = new AreaDiorama(_centers, _corners, _cornerKeys, _heights,
+            _cornerHeights, _fills);
         _diorama.Rotate(_yawSteps);
         FitIso();
 

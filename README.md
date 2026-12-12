@@ -447,6 +447,9 @@ and never change `manifest.json`, `fine.bin` or a save. See
 
 ## Surface imagery
 
+Earth terrain views keep the ocean at sea level. The renderer excludes
+seafloor depths from coastal relief. See [Florida checks](docs/planetary-navigation.md).
+
 `bake_imagery.py` writes two optional files beside an existing tile bake:
 
 ```

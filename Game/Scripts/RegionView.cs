@@ -273,6 +273,7 @@ public partial class RegionView : Node2D
         var max = new Vector2(float.MinValue, float.MinValue);
         var biomesPresent = new List<string>();
         var borderPointCount = 0;
+        var surface = new ReliefMath.SurfaceRange();
 
         for (var i = 0; i < count; i++)
         {
@@ -284,6 +285,7 @@ public partial class RegionView : Node2D
             _elevations[i] = record.ElevationM;
             _craters[i] = record.Crater;
             _water[i] = biome.IsWater;
+            surface.Include(record.ElevationM, biome.WaterKind);
             _buildable[i] = biome.Buildable;
 
             if (!biomesPresent.Contains(biome.Id))
@@ -308,13 +310,8 @@ public partial class RegionView : Node2D
         _borderPoints = new Vector2[borderPointCount];
         _fillMeshDirty = true;
 
-        _terrainMin = short.MaxValue;
-        _terrainMax = short.MinValue;
-        for (var i = 0; i < count; i++)
-        {
-            if (_elevations[i] < _terrainMin) _terrainMin = _elevations[i];
-            if (_elevations[i] > _terrainMax) _terrainMax = _elevations[i];
-        }
+        _terrainMin = surface.Min;
+        _terrainMax = surface.Max;
 
         BiomesPresent = biomesPresent;
 
@@ -324,7 +321,7 @@ public partial class RegionView : Node2D
         {
             _terrainFills[i] = _water[i]
                 ? _biomeFills[i]
-                : TerrainPalette.For((_elevations[i] - _terrainMin) / (double)elevationSpan);
+                : TerrainPalette.For(surface.HeightAboveBase(_elevations[i], false) / elevationSpan);
 
             var biomeFill = _biomeFills[i];
             _buildingFills[i] = new Color(biomeFill.R * 0.32f, biomeFill.G * 0.32f, biomeFill.B * 0.32f, 1f);
