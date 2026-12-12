@@ -70,8 +70,8 @@ samples with the displayed surface in metres.
 | 591169400384520191 | Area flat | −2780…427 | 0…427 | 6.67 ms |
 | 591169400384520191 | Management | −1033…0 | 0…0 | 6.94 ms |
 
-These are geometry and timing checks. Visual review and detailed coastline
-outlines remain pending.
+The coastal relief fix (`c15f47b`) passed manual visual inspection on
+2026-12-12. Detailed island and peninsula outlines remain separate work.
 
 ## Proposed provider contract and verification order
 
