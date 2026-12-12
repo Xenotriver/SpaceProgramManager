@@ -248,7 +248,8 @@ operational local pad is still required to authorize a flight.
 | `Backspace` | Clear the selected rover and return to the globe |
 
 The navigation order is **globe → area → region → site**. Enable Visual LOD
-preview in Settings to explore baked biomes at high zoom. The selected detail
+preview in Settings to explore baked biomes at high zoom. With real imagery,
+`Tab` switches between continuous surface imagery and biomes in LOD. The selected detail
 level covers the viewport and a margin for panning. Click and press
 `Enter`, or start with `--region`, to open an area. The default two rings
 include up to 6,517 fine hexes. In that window LMB opens the
@@ -457,20 +458,22 @@ seafloor depths from coastal relief. Optional `coast.bin` and `coast.json`
 show narrow islands and peninsulas within mixed Res6 cells. The baked biome
 still determines buildability. See [Florida checks](docs/planetary-navigation.md).
 
-`bake_imagery.py` writes two optional files beside an existing tile bake:
+`bake_imagery.py` writes optional files beside an existing tile bake:
 
 ```
 data/<body>/
 ├─ manifest.json   # unchanged by the imagery bake
 ├─ fine.bin        # unchanged by the imagery bake
 ├─ color.bin       # 3 bytes per fine hex, in fine.bin child order
+├─ lod.jpg         # continuous LOD map for real imagery only
 └─ imagery.json    # provenance, resolutions, hex count and colour SHA-256
 ```
 
 The runtime validates the body key, resolutions, hex count, file length and hash.
 A missing, short, wrong-body, wrong-resolution or corrupt sidecar prints a warning
 and falls back to biome colours without blocking the load. The globe uses one mean
-colour per region; region and colony views use per-hex colours. The local site grid
+colour per region. LOD projects the source raster directly while region and
+colony views use per-hex colours. The local site grid
 and all placement rules are unchanged.
 
 ## Fluid overlay

@@ -667,6 +667,8 @@ provider now supplies LOD biome aggregation and one to three area rings.
 Globe and LOD clicks lock focus before explicit entry. Real and synthetic
 navigation smokes passed. The LOD window now covers the full viewport
 at a single detail level and preloads 16% beyond each edge for panning.
+Real imagery bakes provide a continuous LOD layer. Tab toggles it while
+preserving focus. Cold biome builds prioritise the centre of the viewport.
 
 **2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
 taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds

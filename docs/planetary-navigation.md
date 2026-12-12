@@ -90,7 +90,8 @@ The coastal relief fix (`c15f47b`) passed manual visual inspection on
    beyond each edge. Panning or zooming out triggers a window refresh when
    the remaining margin falls below 8%. Res3 parent bounds include children
    that extend across the edge. Only spare parents count toward the 96-entry
-   history limit. A new zoom tier starts its fade when the batch is ready.
+   history limit. On cold entry, biome meshes appear from the centre out.
+   Existing meshes fade together once the replacement batch is ready.
    The closest zoom band retains Res6 with coastline geometry loaded.
    Otherwise Res7 children inherit the Res6 biome.
 
@@ -115,6 +116,21 @@ With `$env:SPM_REAL_EARTH='data/earth'`, run
 The real geometry test distinguishes both Cape points in one hex, finds
 all three Keys and Kennedy on land, and checks that Orlando, Okeechobee
 and the Atlantic control have no patches.
+
+## Continuous colour in Visual LOD
+
+The globe's overlay selection carries into LOD. Tab toggles between biomes
+and surface imagery. Real imagery bakes supply a north-up, east-positive
+0–360° raster. The shader reverses the gnomonic projection per pixel, wraps
+longitude and clamps latitude to the polar pixel centres. This bypasses
+the H3 mesh queue for imagery. Biome meshes keep loading in the background.
+Picking still uses H3 at the selected resolution. The optional texture loads
+when Visual LOD is enabled. Older and synthetic bakes retain biome LOD.
+
+Earth uses NASA Blue Marble December 2004 with shaded relief and bathymetry.
+The default 7920 × 3960 raster softens at high zoom. Thin islands can differ
+from the Natural Earth outlines in biome mode. In a 1600 × 900 capture of
+Florida at 18.9×, the first frame showed imagery with no initial mesh builds.
 
 ## Navigation checks
 

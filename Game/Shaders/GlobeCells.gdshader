@@ -14,7 +14,10 @@ uniform bool local_map = false;
 uniform vec3 map_center;
 uniform vec3 map_east;
 uniform vec3 map_north;
+uniform bool show_imagery = false;
+uniform sampler2D surface_map : source_color, filter_linear, repeat_enable;
 
+varying vec2 map_plane;
 varying vec4 cell_color;
 varying float front_z;
 
@@ -49,6 +52,7 @@ void vertex() {
 
     VERTEX = globe_center + vec2(rotated.x, -rotated.y) * globe_scale;
     front_z = rotated.z;
+    map_plane = rotated.xy;
     cell_color = COLOR;
 }
 
@@ -57,4 +61,13 @@ void fragment() {
         discard;
 
     COLOR = cell_color;
+    if (local_map && show_imagery) {
+        // Invert the same gnomonic projection as picking. Interpolating
+        // longitude directly would stretch imagery across the wrap seam.
+        vec3 p = normalize(map_center + map_east * map_plane.x + map_north * map_plane.y);
+        vec2 uv = vec2(atan(p.z, p.x) / TAU, 0.5 - asin(clamp(p.y, -1.0, 1.0)) / PI);
+        float pole = 0.5 / float(textureSize(surface_map, 0).y);
+        uv.y = clamp(uv.y, pole, 1.0 - pole);
+        COLOR.rgb = texture(surface_map, uv).rgb;
+    }
 }

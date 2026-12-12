@@ -59,6 +59,9 @@ public sealed class SurfaceImagery
     /// <summary>True for deterministic CI fixtures, false for real imagery.</summary>
     public bool Synthetic { get; }
 
+    private Lazy<ImageTexture?>? LodMap { get; init; }
+    public ImageTexture? LodTexture => LodMap?.Value;
+
     /// <summary>Precomputed mean colour for every region, in manifest order.</summary>
     public IReadOnlyList<Color> RegionMeans => _regionMeans;
 
@@ -185,8 +188,38 @@ public sealed class SurfaceImagery
                 1f);
         }
 
+        var lodMeta = root.TryGetProperty("lodTexture", out var meta) ? meta.Clone() : default;
         return new SurfaceImagery(
-            rgb, starts, ordinals, means, sourceName, sourceCredit, sourceLicense, synthetic);
+            rgb, starts, ordinals, means, sourceName, sourceCredit, sourceLicense, synthetic)
+        {
+            LodMap = lodMeta.ValueKind == JsonValueKind.Undefined ? null :
+                new Lazy<ImageTexture?>(() => LoadLodTexture(lodMeta, bodyDirectory)),
+        };
+    }
+
+    private static ImageTexture? LoadLodTexture(JsonElement meta, string directory)
+    {
+        try
+        {
+            var width = RequireInt(meta, "width");
+            var height = RequireInt(meta, "height");
+            if (width is <= 0 or > 8192 || height != width / 2)
+                throw new InvalidDataException("Invalid LOD texture dimensions.");
+            var bytes = File.ReadAllBytes(Path.Combine(directory, "lod.jpg"));
+            if (Convert.ToHexString(SHA256.HashData(bytes)) != RequireString(meta, "sha256"))
+                throw new InvalidDataException("LOD texture checksum mismatch.");
+            using var image = new Image();
+            if (image.LoadJpgFromBuffer(bytes) != Error.Ok ||
+                image.GetWidth() != width || image.GetHeight() != height)
+                throw new InvalidDataException("Invalid LOD image.");
+            return ImageTexture.CreateFromImage(image);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or InvalidDataException or InvalidOperationException)
+        {
+            GD.PushWarning($"LOD imagery unavailable: {ex.Message}. Keeping per-hex colours.");
+            return null;
+        }
     }
 
     /// <summary>Copies this region's fine-hex colours into an ordinal-indexed array.</summary>

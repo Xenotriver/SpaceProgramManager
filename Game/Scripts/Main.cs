@@ -2593,6 +2593,7 @@ public partial class Main : Node2D
 
             case Key.Tab when _mode == Mode.Globe && _imagery is not null:
                 _globe.SetImageryOverlay(!_globe.UsesImagery);
+                if (_globeLodActive) _lodProbe!.SyncOverlay();
                 _activeOverlay = _globe.UsesImagery ? RegionViewMode.Imagery : RegionViewMode.Biome;
                 _status = _globe.UsesImagery
                     ? $"surface imagery · {_imagery.SourceName} · Tab for biome"
@@ -2803,6 +2804,19 @@ public partial class Main : Node2D
             _campaign.Meta.ActiveRegionIndex != before || (lod && _lodProbe!.SelectedRegion != target))
             return false;
         var focusMs = timer.Elapsed.TotalMilliseconds;
+        if (lod && _lodProbe!.SurfaceMap is not null)
+        {
+            var original = _lodProbe.UsesImagery;
+            using var tab = new InputEventKey { Keycode = Key.Tab, Pressed = true };
+            foreach (var expected in new[] { !original, original })
+            {
+                _UnhandledInput(tab);
+                if (_lodProbe.UsesImagery != expected || _globe.UsesImagery != expected ||
+                    _lodProbe.SelectedRegion != target || _campaign.Meta.ActiveRegionIndex != before)
+                    return false;
+            }
+            GD.Print("navigation smoke: LOD imagery toggle and selection · PASS");
+        }
         timer.Restart();
         using var enter = new InputEventKey { Keycode = Key.Enter, Pressed = true };
         _UnhandledInput(enter);
@@ -2946,6 +2960,7 @@ public partial class Main : Node2D
         _lodProbe = new LodProbe
         {
             Coast = _coast,
+            SurfaceMap = _imagery?.LodTexture,
             Visible = false,
             ProcessMode = ProcessModeEnum.Disabled,
         };
@@ -3015,6 +3030,8 @@ public partial class Main : Node2D
         }
         _shell.SetVisualLod(_settings.EnableVisualLod);
 
+        // Prepare the optional map when the setting is enabled, before zooming.
+        if (enabled) _ = _imagery?.LodTexture;
         if (!_started || _mode != Mode.Globe)
             return;
 
@@ -3380,6 +3397,7 @@ public partial class Main : Node2D
         if (_mode == Mode.Globe)
         {
             _globe.SetImageryOverlay(mode == RegionViewMode.Imagery);
+            if (_globeLodActive) _lodProbe!.SyncOverlay();
         }
         else if (_mode == Mode.Management)
         {
@@ -3463,7 +3481,9 @@ public partial class Main : Node2D
             $"focus {new H3Index(LodFocusRegionIndex())} · Res {_lodProbe?.CurrentResolution ?? _world.RegionResolution} · zoom {_lodProbe?.Zoom ?? 1f:F1}",
             HorizontalAlignment.Left, -1, 12, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 78),
-            $"Res {_world.FineResolution} biomes · zoom out for regional data",
+            _lodProbe?.UsesImagery == true
+                ? (_world.BodyKey == KnownBodies.Earth ? "True Color · NASA Blue Marble" : "Surface imagery") + " · Tab"
+                : _imagery?.LodTexture is not null ? "Biomes · Tab for surface imagery" : "Biomes",
             HorizontalAlignment.Left, -1, 12, AccentText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 100),
             _globe.SelectedRegion is ulong locked ? $"Locked {new H3Index(locked)} · Enter/A" : "Click to lock · Enter/A opens area",

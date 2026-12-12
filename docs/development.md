@@ -420,6 +420,7 @@ data/moon/            # or data/mars/ or data/earth/
 ├─ fine.bin           # 54.6 MB: 4-byte record per fine hex, region tiles concatenated
 ├─ color.bin          # optional 42.4 MB: 3 RGB bytes per fine hex, same child order
 ├─ imagery.json       # optional provenance + validation metadata
+├─ lod.jpg            # optional continuous LOD texture from real imagery
 ├─ fluid.bin          # optional 14.1 MB for Earth: 1 flow byte per fine hex
 ├─ fluid.json         # optional provenance + validation metadata
 └─ preview_*.png      # optional equirectangular previews
@@ -430,7 +431,12 @@ data/moon/            # or data/mars/ or data/earth/
 existing manifest, refuses a body/resolution/region-count mismatch and never
 writes `manifest.json` or `fine.bin`. The runtime validates the body key,
 resolutions, hex count, file length and `colorSha256`; any failure logs a warning
-and falls back to biome colours. `bake_fluid.py` takes `--body`, `--out` and `--synthetic`. Without `--synthetic`
+and falls back to biome colours. Re-run just the imagery step to add LOD
+to an older imagery bake. The default 16 ppd Earth bake samples the LOD map
+separately at 22 ppd. The optional `lodTexture` metadata stores dimensions and
+SHA-256 for `lod.jpg`. A missing or invalid map leaves per-hex colours intact.
+
+`bake_fluid.py` takes `--body`, `--out` and `--synthetic`. Without `--synthetic`
 it derives flow directions and widths from the authoritative `earth.river`
 biome byte for a real Earth bake, and fails closed for other bodies. It writes
 `fluid.bin`/`fluid.json` with the same validation shape and never changes the

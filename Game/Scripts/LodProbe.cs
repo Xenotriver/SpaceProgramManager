@@ -78,9 +78,18 @@ public partial class LodProbe : Node2D
     private ImageTexture _white = null!;
 
     private readonly Dictionary<H3Index, ParentTile> _tiles = new();
-    private readonly Queue<TierBuild> _buildQueue = new();
+    private readonly PriorityQueue<TierBuild, float> _buildQueue = new();
     private readonly HashSet<(H3Index, int)> _queued = new();
     private ShaderMaterial? _backdrop;
+    public ImageTexture? SurfaceMap { get; init; }
+    public bool UsesImagery { get; private set; }
+
+    public void SyncOverlay()
+    {
+        UsesImagery = SurfaceMap is not null && _globe.UsesImagery;
+        _backdrop!.SetShaderParameter("show_imagery", UsesImagery);
+        _terrain.Visible = !UsesImagery;
+    }
     private MoonGlobe _globe = null!;
     private Node2D _terrain = null!;
     private Rect2 _loadedPlane;
@@ -198,18 +207,21 @@ public partial class LodProbe : Node2D
         {
             _backdrop = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/GlobeCells.gdshader") };
             _backdrop.SetShaderParameter("local_map", true);
+            if (SurfaceMap is not null)
+                _backdrop.SetShaderParameter("surface_map", SurfaceMap);
             AddChild(new MeshInstance2D { Mesh = globe.BiomeMesh, Material = _backdrop, ZIndex = 8 });
             _terrain = new Node2D();
             AddChild(_terrain);
             GetViewport().SizeChanged += OnViewportChanged;
         }
-        RefreshTiles(immediate: cameraCenter is null);
+        SyncOverlay();
+        RefreshTiles(immediate: holdFadeFraction >= 0f || (cameraCenter is null && !UsesImagery));
         ApplyTransforms();
         TrackMemory();
 
         GD.Print($"lod probe: anchor={_anchor} focus={_focus} zoom={_zoom:F2} " +
                  $"tiers={TierChain()} focusTier={_focusTier} " +
-                 $"overscan={Overscan:P0} tiles={_tiles.Count} pan={_pan}");
+                 $"overscan={Overscan:P0} tiles={_tiles.Count} pan={_pan} imagery={UsesImagery}");
         GD.Print($"lod memory: working set {WorkingSetMegabytes()} MB after initial build; " +
                  $"loads={_loads} maxLoad={_maxLoadMs} ms");
 
@@ -378,7 +390,9 @@ public partial class LodProbe : Node2D
         var projected = (screen - origin) / new Vector2(radius * _zoom, -radius * _zoom);
         var unit = (_center + _east * projected.X + _north * projected.Y).Normalized();
         var cell = CellFor(unit, _world.RegionResolution);
-        if (_tiles.TryGetValue(cell, out var tile) && tile.Wanted && tile.CurrentTier >= 0)
+        if (UsesImagery)
+            cell = HexGrid.Region(CellFor(unit, CurrentResolution), _world.RegionResolution);
+        else if (_tiles.TryGetValue(cell, out var tile) && tile.Wanted && tile.CurrentTier >= 0)
         {
             var hit = CellFor(unit, ResolutionFor(VisibleTier(tile)));
             cell = HexGrid.Region(hit, _world.RegionResolution);
@@ -543,9 +557,9 @@ public partial class LodProbe : Node2D
                _loadedPlane.Size.Y <= required.Size.Y * 1.6f;
     }
 
-    private IEnumerable<H3Index> WindowParents()
+    private IEnumerable<(H3Index Cell, float Priority)> WindowParents()
     {
-        yield return _focus;
+        yield return (_focus, -1f);
         if (_focusTier == 0) yield break; // The globe mesh already covers Res3.
 
         // Test the sphere against four side planes, including parents whose
@@ -554,6 +568,7 @@ public partial class LodProbe : Node2D
         var right = (_center * _loadedPlane.End.X - _east).Normalized();
         var top = (-_north - _center * _loadedPlane.Position.Y).Normalized();
         var bottom = (_center * _loadedPlane.End.Y + _north).Normalized();
+        var view = ViewPlane(0f);
         for (var i = 0; i < _world.Regions.Count; i++)
         {
             var unit = _globe.RegionCentroid(i);
@@ -562,7 +577,10 @@ public partial class LodProbe : Node2D
                 unit.Dot(bottom) < -ParentReach)
                 continue;
             var id = _world.Regions[i].Index;
-            if (id != (ulong)_focus) yield return new H3Index(id);
+            if (id == (ulong)_focus) continue;
+            var point = Project(unit) * new Vector2(1f, -1f);
+            var delta = (point - view.GetCenter()).Abs() * 2f / view.Size;
+            yield return (new H3Index(id), Mathf.Max(delta.X, delta.Y));
         }
     }
 
@@ -575,7 +593,10 @@ public partial class LodProbe : Node2D
             tile.Wanted = false;
 
         var wanted = 0;
-        foreach (var cell in WindowParents())
+        // On cold entry there is no previous detailed tier to preserve.
+        // Show the centre first instead of holding it behind offscreen work.
+        if (_displayTier < 0) _displayTier = MeshTier;
+        foreach (var (cell, priority) in WindowParents())
         {
             if (!_tiles.TryGetValue(cell, out var tile))
             {
@@ -588,7 +609,7 @@ public partial class LodProbe : Node2D
             tile.LastUsed = ++_clock;
             tile.DesiredTier = MeshTier;
             if (tile.Tiers[MeshTier] is null)
-                QueueTierBuild(tile, MeshTier);
+                QueueTierBuild(tile, MeshTier, priority);
         }
 
         // Evict only off-screen history. Even a very wide window keeps all
@@ -599,7 +620,7 @@ public partial class LodProbe : Node2D
 
         foreach (var tile in _tiles.Values)
         {
-            if (tile.Wanted && MeshTier == _displayTier)
+            if (tile.Wanted && (MeshTier == _displayTier || tile.CurrentTier < 0))
                 MaybeStartFade(tile);
             ApplyTileAppearance(tile);
         }
@@ -618,7 +639,7 @@ public partial class LodProbe : Node2D
             if (tile.Wanted) MaybeStartFade(tile);
     }
 
-    private void QueueTierBuild(ParentTile tile, int tier)
+    private void QueueTierBuild(ParentTile tile, int tier, float priority = -1f)
     {
         if (tier < 0 || tier >= TierResolutions.Length)
             return;
@@ -626,7 +647,7 @@ public partial class LodProbe : Node2D
             return;
         if (!_queued.Add((tile.Index, tier)))
             return;
-        _buildQueue.Enqueue(new TierBuild(tile, tier));
+        _buildQueue.Enqueue(new TierBuild(tile, tier), priority);
     }
 
     private bool ProcessBuildQueue(bool unlimited = false)
@@ -649,7 +670,8 @@ public partial class LodProbe : Node2D
 
             EnsureTier(request.Tile, request.Tier);
             built = true;
-            if (_displayTier == MeshTier) MaybeStartFade(request.Tile);
+            if (_displayTier == MeshTier || request.Tile.CurrentTier < 0)
+                MaybeStartFade(request.Tile);
 
             if (!unlimited && stopwatch.Elapsed.TotalMilliseconds >= LoadBudgetMs)
                 break;

@@ -4,6 +4,7 @@ The output of this module is presentation-only::
 
     data/<body>/color.bin       3 bytes per fine hex, in fine.bin child order
     data/<body>/imagery.json    provenance + validation metadata
+    data/<body>/lod.jpg         optional continuous map for real imagery
 
 ``manifest.json``, ``fine.bin``, the tile format and the save fingerprint are
 never written or modified.  A missing or corrupt sidecar is handled by the
@@ -284,6 +285,16 @@ def synthetic_rgb(body: BodyDef, grid: hexify.Grid) -> np.ndarray:
     return out
 
 
+def write_lod_texture(image: np.ndarray, out_dir: Path) -> dict:
+    """Keep the sampler's north-up, 0..360 registration for the LOD shader."""
+    texture = Image.fromarray(image)
+    if texture.width > 8192:
+        texture = texture.resize((8192, 4096), Image.Resampling.LANCZOS)
+    path = out_dir / "lod.jpg"
+    texture.save(path, quality=95, subsampling=0)
+    return {"width": texture.width, "height": texture.height, "sha256": _sha256(path)}
+
+
 def write_sidecar(
     rgb: np.ndarray,
     body: BodyDef,
@@ -292,6 +303,7 @@ def write_sidecar(
     *,
     source: dict,
     generated_utc: str,
+    lod_texture: dict | None = None,
 ) -> tuple[Path, Path]:
     """Write ``color.bin`` and ``imagery.json``; never touch the tile bake."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -313,6 +325,8 @@ def write_sidecar(
         "source": source,
         "colorSha256": hashlib.sha256(color_bytes).hexdigest().upper(),
     }
+    if lod_texture is not None:
+        imagery["lodTexture"] = lod_texture
     imagery_path = out_dir / IMAGERY_FILE
     imagery_path.write_text(json.dumps(imagery, indent=2), encoding="utf-8")
     return color_path, imagery_path
@@ -328,6 +342,7 @@ def run(args: argparse.Namespace) -> tuple[Path, Path]:
     validate_manifest(manifest, body, grid, out_dir)
     _log(f"{body.key}: {grid.region_ids.size} regions, {grid.total} fine hexes")
 
+    lod_texture = None
     if args.synthetic:
         _log("building deterministic synthetic colour fixture")
         rgb = synthetic_rgb(body, grid)
@@ -355,6 +370,11 @@ def run(args: argparse.Namespace) -> tuple[Path, Path]:
         _log(f"sampling imagery at {args.ppd} ppd")
         image = load_source_rgb(source_path, args.ppd)
         rgb = aggregate_to_hex(grid, image, jobs=args.jobs, block_rows=args.block_rows)
+        # Keep the default Earth raster sharper than the per-hex sampler
+        # while staying under an 8192 px texture limit. Leave low-memory
+        # 4 ppd bakes and the authoritative child colours untouched.
+        lod_image = load_source_rgb(source_path, 22) if body.key == "earth" and args.ppd == 16 else image
+        lod_texture = write_lod_texture(lod_image, out_dir)
         source = {
             "name": info["name"],
             "product": info["product"],
@@ -380,6 +400,7 @@ def run(args: argparse.Namespace) -> tuple[Path, Path]:
         out_dir,
         source=source,
         generated_utc=generated_utc,
+        lod_texture=lod_texture,
     )
     _log(f"wrote {color_path.name} ({color_path.stat().st_size} bytes) and {imagery_path.name}")
     return color_path, imagery_path
