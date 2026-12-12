@@ -156,6 +156,7 @@ public partial class MoonGlobe : Node2D
     }
 
     public int RegionCount => _regions.Length;
+    internal Vector3 RegionCentroid(int ordinal) => _regions[ordinal].Centroid;
 
     /// <summary>True when the globe is currently showing per-region imagery means.</summary>
     public bool UsesImagery => _imagery is not null && _imageryEnabled;

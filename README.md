@@ -248,7 +248,8 @@ operational local pad is still required to authorize a flight.
 | `Backspace` | Clear the selected rover and return to the globe |
 
 The navigation order is **globe → area → region → site**. Enable Visual LOD
-preview in Settings to explore baked biomes at high zoom. Click and press
+preview in Settings to explore baked biomes at high zoom. The selected detail
+level covers the viewport and a margin for panning. Click and press
 `Enter`, or start with `--region`, to open an area. The default two rings
 include up to 6,517 fine hexes. In that window LMB opens the
 clicked region's true region view, RMB recentres on it, `Enter` opens the

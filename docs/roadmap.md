@@ -665,7 +665,8 @@ cells while preserving the original tile bake and placement rules.
 Coastal relief passed manual visual inspection on 2026-12-12. The geography
 provider now supplies LOD biome aggregation and one to three area rings.
 Globe and LOD clicks lock focus before explicit entry. Real and synthetic
-navigation smokes passed.
+navigation smokes passed. The LOD window now covers the full viewport
+at a single detail level and preloads 16% beyond each edge for panning.
 
 **2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
 taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds

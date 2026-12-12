@@ -86,6 +86,11 @@ The coastal relief fix (`c15f47b`) passed manual visual inspection on
    action passes the same selection to Area/Diorama. Future landing, settlement
    and orbital planning tools can query the same authoritative coordinates.
 3. The local map projects the globe's Res3 mesh behind the detailed window.
+   A single zoom tier covers the viewport plus 16% of its width and height
+   beyond each edge. Panning or zooming out triggers a window refresh when
+   the remaining margin falls below 8%. Res3 parent bounds include children
+   that extend across the edge. Only spare parents count toward the 96-entry
+   history limit. A new zoom tier starts its fade when the batch is ready.
    The closest zoom band retains Res6 with coastline geometry loaded.
    Otherwise Res7 children inherit the Res6 biome.
 
@@ -122,12 +127,23 @@ $common = @('--body=earth','--nosave','--region=591179639586553855','--frame-bud
 & $godot --headless --path Game -- @common --view=globe --smoke-navigation
 & $godot --headless --path Game -- @common --lod --lod-zoom=32 --smoke-navigation
 & $godot --headless --path Game -- @common --lod --lod-zoom=8 --lod-sweep=1.5
+& $godot --headless --path Game -- @common --lod --lod-zoom=23.4 --lod-stress=1.5
 ```
+
+During fixed-zoom drag tests, check the cumulative `coverageMisses` counter.
+It samples a 9 by 5 grid once per second, extending 5% past the viewport.
+Each sampled H3 child should have an active parent at the requested resolution.
 
 The click must leave campaign selection unchanged until Enter. The area must
 match the provider's 7/19/37-region windows at the Cape and switch to isometric.
 The sweep traverses all five tiers. Each run gates p95 at 20 ms after 12 warmup
-frames. Measurements on 2026-12-12 in ms, with coastline detail on real Earth:
+frames. In the 480-frame full-viewport follow-up at Florida region
+`591179089830739967`, headless p95 was 7.26 ms while panning at 23.4×,
+8.33 ms at 4.5× and 11.67 ms during the zoom sweep. Both drag runs
+reported zero sampled coverage misses. The 1600×900 render at 23.4×
+included 180 parents with overscan.
+
+Earlier measurements before viewport expansion, in ms, with coastline detail on real Earth:
 
 | Input | Globe → Area p95 | LOD → Area p95 | Zoom sweep p95 |
 |---|---:|---:|---:|

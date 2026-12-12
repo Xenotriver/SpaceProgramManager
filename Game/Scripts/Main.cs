@@ -3068,7 +3068,7 @@ public partial class Main : Node2D
         _lodProbe.SelectedRegion = _globe.SelectedRegion;
         _lodProbe.Initialize(
             _world,
-            _globe.BiomeMesh,
+            _globe,
             _globeLodForced ? null : _globe.CameraFocusUnit,
             _globeLodForced ? ForcedLodRegionIndex() : GlobeFocusRegionIndex(),
             LodStartZoom(),

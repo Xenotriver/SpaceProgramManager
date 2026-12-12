@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Linq;
 using Godot;
 using H3;
-using H3.Algorithms;
 using H3.Extensions;
 using H3.Model;
 using Sim.Hex;
@@ -13,19 +12,9 @@ using Sim.World;
 /// <summary>
 /// Opt-in visual LOD preview for the H3 region window (D49–D53).
 ///
-/// Five tiers (Res 3/4/5/6/7) are selected automatically from camera zoom with
-/// threshold hysteresis. A core of Res 3 parents is drawn at the selected tier;
-/// one outer ring is drawn one tier coarser so the density change moves away
-/// from the focus point. The core radius is tier-dependent and capped by the
-/// measured one-shot build budget. Tier builds are queued and drained against a
-/// per-frame millisecond budget so a boundary crossing cannot spike a frame.
-///
-/// The coarse tier stays opaque underneath while the finer tier fades over it,
-/// which avoids the mid-crossfade brightness dip of a two-way cross-dissolve.
-/// Every tier is projected through one fixed gnomonic basis, so a boundary
-/// shared by two parents maps to the same screen polyline regardless of tier.
-/// A single coalesced Res 3 underlay mesh fills the active parent window, so
-/// raster cracks between independent tier meshes never expose the background.
+/// One zoom tier covers the viewport and an overscan margin. The globe mesh
+/// remains underneath while budgeted builds prepare the next zoom tier.
+/// All parent meshes share a gnomonic basis and a single pan/zoom transform.
 ///
 /// Nothing here is authoritative simulation state: no Sim, save, manifest or
 /// fingerprint changes are involved.
@@ -45,14 +34,13 @@ public partial class LodProbe : Node2D
     private const float MaxZoom = 128f;
     private const float Hysteresis = 0.95f;
     private const float LoadBudgetMs = 8f;
-    private const int ParentCapacity = 96;
+    private const int SpareParents = 96;
+    private const float Overscan = 0.16f;
+    // Conservative unit-sphere chord bound including the jagged footprint
+    // of Res3 descendants (a parent edge is roughly 0.011 radians).
+    private const float ParentReach = 0.018f;
 
     private static readonly int[] TierResolutions = { 3, 4, 5, 6, 7 };
-
-    // Radius in Res 3 parent hexes. Chosen so a full core rebuild stays under
-    // the 100 ms tile-load target: Res 4/5 use 61 parents, Res 6 uses 19 and
-    // Res 7 uses 7. The outer ring is one tier coarser.
-    private static readonly int[] ParentRadii = { 4, 4, 4, 2, 1 };
 
     private static readonly float[] UpThresholds = BuildUpThresholds();
     private static readonly float[] DownThresholds =
@@ -92,11 +80,11 @@ public partial class LodProbe : Node2D
     private readonly Dictionary<H3Index, ParentTile> _tiles = new();
     private readonly Queue<TierBuild> _buildQueue = new();
     private readonly HashSet<(H3Index, int)> _queued = new();
-    private readonly List<ulong> _underlayIds = new();
-    private MeshInstance2D? _underlayNode;
     private ShaderMaterial? _backdrop;
-    private ArrayMesh? _underlayMesh;
-    private int _underlayBuilds;
+    private MoonGlobe _globe = null!;
+    private Node2D _terrain = null!;
+    private Rect2 _loadedPlane;
+    private int _displayTier = -1;
     private ulong _clock;
     private H3Index _focus;
     private int _focusTier;
@@ -107,6 +95,7 @@ public partial class LodProbe : Node2D
     private float _stressSeconds;
     private float _stressTime;
     private float _logTime;
+    private int _coverageMisses;
 
     private bool _dragging;
     private Vector2 _lastMouse;
@@ -141,6 +130,9 @@ public partial class LodProbe : Node2D
     /// <summary>H3 resolution drawn at the focus.</summary>
     public int CurrentResolution => ResolutionFor(_focusTier);
 
+    // Both closest bands use the same Res6 mesh when coast geometry is present.
+    private int MeshTier => CurrentResolution - TierResolutions[0];
+
     private int ResolutionFor(int tier) => Coast is null
         ? TierResolutions[tier] : Math.Min(TierResolutions[tier], _world.FineResolution);
 
@@ -168,7 +160,7 @@ public partial class LodProbe : Node2D
     /// <summary>Binds the probe to one region and builds the initial focus neighbourhood.</summary>
     public void Initialize(
         BodyWorld world,
-        ArrayMesh globeMesh,
+        MoonGlobe globe,
         Vector3? cameraCenter,
         ulong parentIndex,
         float zoom,
@@ -180,10 +172,12 @@ public partial class LodProbe : Node2D
     {
         ClearTiles();
         _world = world;
+        _globe = globe;
         _anchor = parentIndex != 0 ? new H3Index(parentIndex) : new H3Index(world.Regions[0].Index);
         _zoom = Mathf.Clamp(zoom, MinZoom, MaxZoom);
         _sweepSeconds = Mathf.Max(0f, sweepSeconds);
         _stressSeconds = Mathf.Max(0f, stressSeconds);
+        _coverageMisses = 0;
         _pan = new Vector2(panX, panY);
         _dragging = false;
         _hoverRegion = 0;
@@ -204,16 +198,18 @@ public partial class LodProbe : Node2D
         {
             _backdrop = new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/GlobeCells.gdshader") };
             _backdrop.SetShaderParameter("local_map", true);
-            AddChild(new MeshInstance2D { Mesh = globeMesh, Material = _backdrop, ZIndex = 8 });
-            GetViewport().SizeChanged += ApplyTransforms;
+            AddChild(new MeshInstance2D { Mesh = globe.BiomeMesh, Material = _backdrop, ZIndex = 8 });
+            _terrain = new Node2D();
+            AddChild(_terrain);
+            GetViewport().SizeChanged += OnViewportChanged;
         }
-        RefreshTiles(immediate: true);
+        RefreshTiles(immediate: cameraCenter is null);
         ApplyTransforms();
         TrackMemory();
 
         GD.Print($"lod probe: anchor={_anchor} focus={_focus} zoom={_zoom:F2} " +
                  $"tiers={TierChain()} focusTier={_focusTier} " +
-                 $"radius={ParentRadii[_focusTier]} tiles={_tiles.Count} pan={_pan}");
+                 $"overscan={Overscan:P0} tiles={_tiles.Count} pan={_pan}");
         GD.Print($"lod memory: working set {WorkingSetMegabytes()} MB after initial build; " +
                  $"loads={_loads} maxLoad={_maxLoadMs} ms");
 
@@ -253,8 +249,11 @@ public partial class LodProbe : Node2D
             {
                 _logTime = 0f;
                 TrackMemory();
+                if (_sweepSeconds == 0f && _focusTier > 0)
+                    CheckCoverage();
                 GD.Print($"lod stress: t={_stressTime:F1}s focus={_focus} tier={_focusTier} " +
-                         $"radius={ParentRadii[_focusTier]} tiles={_tiles.Count} " +
+                         $"overscan={Overscan:P0} tiles={_tiles.Count} " +
+                         $"coverageMisses={_coverageMisses} " +
                          $"queue={_buildQueue.Count} loads={_loads} evictions={_evictions} " +
                          $"focusChanges={_focusChanges} maxLoad={_maxLoadMs}ms " +
                          $"workingSet={WorkingSetMegabytes()}MB");
@@ -333,6 +332,23 @@ public partial class LodProbe : Node2D
         }
     }
 
+    // Sample actual H3 descendants independently of the frustum bounds,
+    // including points 5% beyond each edge during automated drag runs.
+    private void CheckCoverage()
+    {
+        var plane = ViewPlane(0.05f);
+        for (var y = 0; y <= 4; y++)
+        for (var x = 0; x <= 8; x++)
+        {
+            var p = plane.Position + plane.Size * new Vector2(x / 8f, y / 4f);
+            var unit = (_center + _east * p.X - _north * p.Y).Normalized();
+            var parent = HexGrid.Region(CellFor(unit, CurrentResolution), _world.RegionResolution);
+            if (!_tiles.TryGetValue(parent, out var tile) || !tile.Wanted ||
+                tile.CurrentTier < 0 || ResolutionFor(VisibleTier(tile)) != CurrentResolution)
+                _coverageMisses++;
+        }
+    }
+
     private void UpdateHover(Vector2 screen)
     {
         var hit = TryRegionAt(screen, out var regionIndex, out var biomeId, out var hexCount)
@@ -388,7 +404,7 @@ public partial class LodProbe : Node2D
         _zoom = next;
         if (tier != _focusTier)
             GD.Print($"lod tier: {_focusTier}->{tier} at zoom {_zoom:F2} · " +
-                     $"radius {ParentRadii[tier]} · working set {WorkingSetMegabytes()} MB");
+                     $"working set {WorkingSetMegabytes()} MB");
         UpdateFocus();
         ApplyTransforms();
         QueueRedraw();
@@ -427,7 +443,8 @@ public partial class LodProbe : Node2D
     {
         var cell = CellFor(CameraGround());
         var tier = TierForZoom(_zoom, _focusTier);
-        if (cell == _focus && tier == _focusTier)
+        var changedTier = tier != _focusTier;
+        if (cell == _focus && !changedTier && HasMargin())
             return;
 
         if (cell != _focus)
@@ -449,7 +466,8 @@ public partial class LodProbe : Node2D
             return;
         }
 
-        RefreshTiles();
+        if (changedTier || !HasMargin() || !_tiles.TryGetValue(cell, out var tile) || !tile.Wanted)
+            RefreshTiles();
     }
 
     private bool ShouldRebase(H3Index cell)
@@ -464,11 +482,13 @@ public partial class LodProbe : Node2D
         if (cell == _anchor)
             return;
 
+        var ground = CameraGround();
         ClearTiles();
         _anchor = cell;
         _focus = cell;
-        _pan = Vector2.Zero;
         BuildBasis(_anchor);
+        var size = GetViewportRect().Size;
+        _pan = Project(ground) * new Vector2(-1, 1) * (Mathf.Min(size.X, size.Y) * 0.42f * _zoom);
         // Queue the rebuild: a rebase is rare and must not put a full window
         // build into one 20 ms frame.
         RefreshTiles();
@@ -495,80 +515,107 @@ public partial class LodProbe : Node2D
         _buildQueue.Clear();
         _queued.Clear();
 
-        if (_underlayNode is not null)
-        {
-            _underlayNode.Mesh = null;
-            _underlayNode.QueueFree();
-            _underlayNode = null;
-        }
+        _displayTier = -1;
+    }
 
-        if (_underlayMesh is not null)
-        {
-            _underlayMesh.Dispose();
-            _underlayMesh = null;
-        }
+    private void OnViewportChanged()
+    {
+        if (!Visible) return;
+        UpdateFocus();
+        ApplyTransforms();
+    }
 
-        _underlayIds.Clear();
+    // Same plane as Project, with Y pointing down. Refresh before the visible
+    // rectangle consumes the last half of the prefetched margin.
+    private Rect2 ViewPlane(float margin)
+    {
+        var size = GetViewportRect().Size;
+        var scale = Mathf.Min(size.X, size.Y) * 0.42f * _zoom;
+        return new Rect2((-size * (0.5f + margin) - _pan) / scale,
+            size * (1f + 2f * margin) / scale);
+    }
+
+    private bool HasMargin()
+    {
+        var required = ViewPlane(Overscan * 0.5f);
+        return _loadedPlane.Encloses(required) &&
+               _loadedPlane.Size.X <= required.Size.X * 1.6f &&
+               _loadedPlane.Size.Y <= required.Size.Y * 1.6f;
+    }
+
+    private IEnumerable<H3Index> WindowParents()
+    {
+        yield return _focus;
+        if (_focusTier == 0) yield break; // The globe mesh already covers Res3.
+
+        // Test the sphere against four side planes, including parents whose
+        // centres are outside the rectangle but whose children can overlap it.
+        var left = (_east - _center * _loadedPlane.Position.X).Normalized();
+        var right = (_center * _loadedPlane.End.X - _east).Normalized();
+        var top = (-_north - _center * _loadedPlane.Position.Y).Normalized();
+        var bottom = (_center * _loadedPlane.End.Y + _north).Normalized();
+        for (var i = 0; i < _world.Regions.Count; i++)
+        {
+            var unit = _globe.RegionCentroid(i);
+            if (unit.Dot(_center) <= 0f || unit.Dot(left) < -ParentReach ||
+                unit.Dot(right) < -ParentReach || unit.Dot(top) < -ParentReach ||
+                unit.Dot(bottom) < -ParentReach)
+                continue;
+            var id = _world.Regions[i].Index;
+            if (id != (ulong)_focus) yield return new H3Index(id);
+        }
     }
 
     private void RefreshTiles(bool immediate = false)
     {
+        _loadedPlane = ViewPlane(Overscan);
+        _buildQueue.Clear();
+        _queued.Clear();
         foreach (var tile in _tiles.Values)
             tile.Wanted = false;
 
-        var radius = ParentRadii[_focusTier];
-        var extent = radius + (_focusTier > 0 ? 1 : 0);
-
-        foreach (var entry in _focus.GridDiskDistances(extent))
+        var wanted = 0;
+        foreach (var cell in WindowParents())
         {
-            if (entry.Distance > extent)
-                continue;
-
-            var cell = entry.Index;
             if (!_tiles.TryGetValue(cell, out var tile))
             {
                 tile = new ParentTile { Index = cell, BaseColor = ColorFor(cell) };
                 _tiles.Add(cell, tile);
             }
 
-            var tier = entry.Distance <= radius
-                ? _focusTier
-                : Math.Max(0, _focusTier - 1);
+            wanted++;
             tile.Wanted = true;
             tile.LastUsed = ++_clock;
-            tile.DesiredTier = tier;
-
-            if (tile.Tiers[tier] is null)
-                QueueTierBuild(tile, tier);
-            else
-                MaybeStartFade(tile);
+            tile.DesiredTier = MeshTier;
+            if (tile.Tiers[MeshTier] is null)
+                QueueTierBuild(tile, MeshTier);
         }
 
-        // Cached meshes outside the window must not cover the current tiers.
-        foreach (var tile in _tiles.Values)
-            ApplyTileAppearance(tile);
-
-        // Keep recently used parents around so a short pan-back is a cache hit.
-        // Only overflow eviction is needed; wanted parents are never victims.
-        while (_tiles.Count > ParentCapacity)
-        {
-            var victim = _tiles.Values
-                .Where(t => !t.Wanted)
-                .OrderBy(t => t.LastUsed)
-                .FirstOrDefault()
-                ?? _tiles.Values
-                    .Where(t => t.Index != _focus)
-                    .OrderBy(t => t.LastUsed)
-                    .FirstOrDefault();
-            if (victim is null)
-                break;
+        // Evict only off-screen history. Even a very wide window keeps all
+        // of its parents, regardless of the size of the spare cache.
+        foreach (var victim in _tiles.Values.Where(t => !t.Wanted)
+                     .OrderBy(t => t.LastUsed).Take(_tiles.Count - wanted - SpareParents).ToArray())
             Evict(victim);
-        }
 
-        RebuildUnderlay();
+        foreach (var tile in _tiles.Values)
+        {
+            if (tile.Wanted && MeshTier == _displayTier)
+                MaybeStartFade(tile);
+            ApplyTileAppearance(tile);
+        }
         if (immediate)
             ProcessBuildQueue(unlimited: true);
-        TrackMemory();
+        PublishReadyTier();
+    }
+
+    // Start the zoom crossfade together so a partially built tier never
+    // advances across the screen in manifest order.
+    private void PublishReadyTier()
+    {
+        if (_buildQueue.Count != 0 || _displayTier == MeshTier) return;
+        _displayTier = MeshTier;
+        foreach (var tile in _tiles.Values)
+            if (tile.Wanted) MaybeStartFade(tile);
     }
 
     private void QueueTierBuild(ParentTile tile, int tier)
@@ -602,11 +649,12 @@ public partial class LodProbe : Node2D
 
             EnsureTier(request.Tile, request.Tier);
             built = true;
-            MaybeStartFade(request.Tile);
+            if (_displayTier == MeshTier) MaybeStartFade(request.Tile);
 
             if (!unlimited && stopwatch.Elapsed.TotalMilliseconds >= LoadBudgetMs)
                 break;
         }
+        PublishReadyTier();
         return built;
     }
 
@@ -693,7 +741,8 @@ public partial class LodProbe : Node2D
             Texture = _white,
             ZIndex = 10 + tier,
         };
-        AddChild(node);
+        node.Visible = false;
+        _terrain.AddChild(node);
 
         stopwatch.Stop();
         tile.Tiers[tier] = new TierMesh
@@ -706,7 +755,7 @@ public partial class LodProbe : Node2D
         _loads++;
         _lastLoadMs = stopwatch.ElapsedMilliseconds;
         _maxLoadMs = Math.Max(_maxLoadMs, _lastLoadMs);
-        if (tier > 0 || _lastLoadMs >= 5 || _loads <= 7)
+        if (_lastLoadMs >= 5 || _loads <= 7)
             GD.Print($"lod load: parent={tile.Index} tier={tier} res={resolution} " +
                      $"cells={cells.Length} ms={_lastLoadMs}");
     }
@@ -726,70 +775,6 @@ public partial class LodProbe : Node2D
         _evictions++;
         if (_evictions % 10 == 0)
             GD.Print($"lod evict: parent={tile.Index} (#{_evictions}) tiles={_tiles.Count}");
-    }
-
-    // D48-style seam cover: one mesh containing every wanted Res 3 parent,
-    // built from the same H3 boundary vectors as the tier meshes. Independent
-    // MeshInstance2D nodes still rasterise their edges separately, so without
-    // this underlay a sub-pixel crack can show the dark canvas between parents.
-    private void RebuildUnderlay()
-    {
-        var parents = _tiles.Values.Where(tile => tile.Wanted).ToArray();
-        var ids = parents.Select(tile => (ulong)tile.Index).OrderBy(id => id).ToList();
-        if (ids.SequenceEqual(_underlayIds))
-            return;
-
-        _underlayIds.Clear();
-        _underlayIds.AddRange(ids);
-
-        var vertices = new List<Vector3>(parents.Length * 18);
-        var colors = new List<Color>(parents.Length * 18);
-        foreach (var tile in parents)
-        {
-            var boundary = tile.Index.GetCellBoundaryVertices().ToList();
-            var sum = Vector3.Zero;
-            foreach (var vertex in boundary)
-                sum += ToUnitVector(vertex);
-
-            var origin = Project(sum.Normalized());
-            for (var v = 0; v < boundary.Count; v++)
-            {
-                WriteVertex(origin, tile.BaseColor, vertices, colors);
-                WriteVertex(Project(ToUnitVector(boundary[v])), tile.BaseColor, vertices, colors);
-                WriteVertex(
-                    Project(ToUnitVector(boundary[(v + 1) % boundary.Count])),
-                    tile.BaseColor,
-                    vertices,
-                    colors);
-            }
-        }
-
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = vertices.ToArray();
-        arrays[(int)Mesh.ArrayType.Color] = colors.ToArray();
-
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-
-        if (_underlayNode is null)
-        {
-            _underlayNode = new MeshInstance2D
-            {
-                // Below every tier node (10 + tier).
-                ZIndex = 9,
-                Texture = _white,
-            };
-            AddChild(_underlayNode);
-        }
-
-        _underlayNode.Mesh = mesh;
-        var previous = _underlayMesh;
-        _underlayMesh = mesh;
-        previous?.Dispose();
-        _underlayBuilds++;
-        if (_underlayBuilds == 1)
-            GD.Print($"lod underlay: enabled · {parents.Length} parents · {vertices.Count} vertices");
     }
 
     private ArrayMesh BuildMesh(H3Index[] cells, ParentTile tile, int resolution)
@@ -947,22 +932,8 @@ public partial class LodProbe : Node2D
         _backdrop?.SetShaderParameter("globe_center", origin);
         _backdrop?.SetShaderParameter("globe_scale", scale.X);
 
-        if (_underlayNode is not null)
-        {
-            _underlayNode.Position = origin;
-            _underlayNode.Scale = scale;
-        }
-
-        foreach (var tile in _tiles.Values)
-        {
-            foreach (var tier in tile.Tiers)
-            {
-                if (tier is null)
-                    continue;
-                tier.Node.Position = origin;
-                tier.Node.Scale = scale;
-            }
-        }
+        _terrain.Position = origin;
+        _terrain.Scale = scale;
     }
 
     private static void ApplyTileAppearance(ParentTile tile)
