@@ -650,6 +650,20 @@ public partial class ShellOverlay : Node2D
         return true;
     }
 
+    internal bool ClickLaunchForSmoke(ShellCommand command)
+    {
+        // Use the configured viewport because the headless backend reports 64 × 64.
+        var viewport = new Vector2(
+            (int)ProjectSettings.GetSetting("display/window/size/viewport_width"),
+            (int)ProjectSettings.GetSetting("display/window/size/viewport_height"));
+        var layout = BuildLayout(viewport);
+        var row = layout.Rows.FirstOrDefault(candidate => candidate.Command == command);
+        if (row is null || !row.Enabled || !new Rect2(Vector2.Zero, viewport).HasPoint(row.Rect.GetCenter()))
+            return false;
+        HandleClick(row.Rect.GetCenter(), layout);
+        return true;
+    }
+
     public void OpenMissionReplay(MissionFlightRecord flight)
     {
         ArgumentNullException.ThrowIfNull(flight);

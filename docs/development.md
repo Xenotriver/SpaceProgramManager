@@ -146,6 +146,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--flight-control[=manufacturing\|assembly\|flight]` | Open Mission Control or one of its production, assembly or flight pages. |
 | `--moon-window` | On Earth, compute a DE440 lunar window and numerical close-approach preview; does not launch. |
 | `--smoke-lunar-click[=Flyby\|Orbit\|Landing]` | Click lunar authorization, compare the reloaded outcome and verify that playback and skipping preserve the save. An explicit goal expects success unless `--smoke-lunar-expected` selects another outcome. Use a disposable writable Earth slot with a powered pad and a suitable vehicle. |
+| `--smoke-launch-click=orbital\|vertical` | Click the Flight Control orbital authorization or the Hardware vertical test launch row. Verify the successful flight in a disposable writable slot. |
 | `--orbit-map` | Open the active body's orbital map with baked surface colours, satellite tracks and coverage. `O` opens it in gameplay. |
 
 For the current M6 integration gate, run `dotnet build SpaceProgramManager.slnx`,
@@ -180,6 +181,10 @@ are kept under `output/m6-acceptance-*`.
 ```powershell
 & tools/accept-m6.ps1 -Godot $godot
 ```
+
+Add `-LaunchButtonsOnly` to run only the orbital and vertical button checks.
+The vertical fixture produces an engine and assembles its rocket before the
+click.
 
 For a manual landing attempt, open a Moon site, note its displayed hexadecimal
 H3 index, and return to an Earth pad on the same slot. Grant the lunar landing

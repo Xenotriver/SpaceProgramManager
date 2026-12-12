@@ -531,9 +531,66 @@ public partial class Main : Node2D
         if (!skipCli && (HasArgument("--rockets") || HasArgument("--rocket-assemble") || HasArgument("--rocket-launch")))
             ApplyRocketAutomation();
 
+        if (!skipCli && ArgumentValue("--smoke-launch-click") is { } launchSmoke
+            && !VerifyLaunchButton(launchSmoke))
+        {
+            GetTree().Quit(1);
+            return;
+        }
+
         var shotPath = FindShotPath();
         if (shotPath is not null)
             CaptureAndQuit(shotPath);
+    }
+
+    private bool VerifyLaunchButton(string mode)
+    {
+        if (_agencyStore is null || _campaignService.Store is null || _agency is null
+            || string.IsNullOrWhiteSpace(ArgumentValue("--save")))
+        {
+            GD.PushError("launch button smoke: use a disposable writable slot with --save.");
+            return false;
+        }
+        if (mode == "orbital")
+        {
+            _shell.OpenMissionControlPage("flight");
+            var before = _agency.Flights.Count;
+            if (_shell.ClickLaunchForSmoke(ShellCommand.LaunchOrbitalMission)
+                && _agency.Flights.Count == before + 1
+                && _agency.Flights[^1] is { Result.OrbitAchieved: true } flight)
+            {
+                var saved = _agencyStore.Load(_fingerprints);
+                if (saved.Flights.Count == before + 1 && saved.Flights[^1].Id == flight.Id
+                    && saved.Flights[^1].Result.OrbitAchieved
+                    && saved.Body(flight.BodyKey).Launchers.Any(item => item.Id == flight.LauncherId && item.Launched))
+                {
+                    GD.Print($"launch button smoke: orbital achieved and reloaded · periapsis {flight.Result.FinalPeriapsisKm:0.##} km");
+                    return true;
+                }
+            }
+        }
+        else if (mode == "vertical")
+        {
+            _shell.OpenRockets();
+            var before = _campaign.Rockets.Where(rocket => rocket.Flight is null).Select(rocket => rocket.Id).ToHashSet();
+            if (_shell.ClickLaunchForSmoke(ShellCommand.LaunchRocket))
+            {
+                var flown = _campaign.Rockets.Where(rocket => before.Contains(rocket.Id) && rocket.Flight is not null).ToArray();
+                if (flown is [{ Flight: { LiftedOff: true } result } rocket])
+                {
+                    var reloaded = new CampaignState(_world, _registry);
+                    reloaded.RestoreMeta(_campaignService.Store.LoadMeta(_fingerprints[_world.BodyKey]));
+                    var saved = reloaded.Rockets.SingleOrDefault(item => item.Id == rocket.Id);
+                    if (saved?.Flight == result)
+                    {
+                        GD.Print($"launch button smoke: vertical flight and reloaded · apogee {result.ApogeeKm:0.##} km");
+                        return true;
+                    }
+                }
+            }
+        }
+        GD.PushError($"launch button smoke: {mode} did not record and reload a successful flight.");
+        return false;
     }
 
     private string ResolveStartupSlot()

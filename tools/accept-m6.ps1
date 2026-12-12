@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string] $Godot
+    [string] $Godot,
+    [switch] $LaunchButtonsOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,6 +27,21 @@ $successWindow = @('--advance=1849', '--smoke-lunar-coast=1.3497928385277778')
 
 Push-Location $repo
 try {
+    $orbitalSlot = Join-Path $runRoot 'orbital-button'
+    Invoke-GodotGate 'orbital-button' ($earthPad + "--save=$orbitalSlot" + @('--advance=673',
+        '--grant-test-launcher=quick-orbit', '--smoke-launch-click=orbital') + $frames) 'launch button smoke: orbital achieved and reloaded'
+
+    $verticalSlot = Join-Path $runRoot 'vertical-button'
+    Invoke-GodotGate 'vertical-button' ($earthPad + "--save=$verticalSlot" + @('--place=3,-2,engine_factory',
+        '--place=0,2,solar_array_small', '--advance=673', '--factory-tool=xlr11_rmi6000c4',
+        '--factory-queue=xlr11_rmi6000c4', '--factory-work=12', '--rocket-assemble=xlr11_rmi6000c4',
+        '--smoke-launch-click=vertical') + $frames) 'launch button smoke: vertical flight and reloaded'
+
+    if ($LaunchButtonsOnly) {
+        Write-Output "Both launch button checks passed. Logs and test slots: $runRoot"
+        return
+    }
+
     foreach ($goal in @('Flyby', 'Orbit', 'Landing')) {
         $slot = Join-Path $runRoot $goal
         $setup = if ($goal -eq 'Landing') {

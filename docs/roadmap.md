@@ -547,6 +547,11 @@ tanks and payload, contract progress, Earth capsule recovery, constellation
 deployment across launches, and agency migrations. The local test procedure
 and coverage boundaries are in [the M6 checklist](m6-m65-plan.md).
 
+The local gate also clicks the Earth Flight Control orbital authorization and
+the Hardware vertical launch button. The orbital fixture recorded a
+187.48 km periapsis. The vertical fixture recorded a 111.70 km apogee with a
+produced XLR11. Both results survived reload.
+
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
 catalogued tanks and uncrewed payloads; local FIFO part production; staged
