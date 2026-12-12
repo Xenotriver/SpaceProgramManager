@@ -622,8 +622,10 @@ public partial class ShellOverlay : Node2D
         QueueRedraw();
     }
 
-    internal bool ClickLunarAuthorizationForSmoke(LunarMissionGoal goal)
+    internal bool ClickLunarAuthorizationForSmoke(LunarMissionGoal goal, double altitude, ulong? landingHex)
     {
+        _missionLunarApproachAltitudeKm = altitude;
+        _missionLandingHex = landingHex;
         // The headless display backend exposes a 64 × 64 viewport.
         var viewport = new Vector2(
             (int)ProjectSettings.GetSetting("display/window/size/viewport_width"),
@@ -671,6 +673,15 @@ public partial class ShellOverlay : Node2D
 
     private double LunarReplayDuration => _lunarReplay?.Descent is { Samples.Count: > 0 } ? 22
         : _lunarReplay?.InjectionBurn is not null ? 16 : 6;
+
+    internal bool FinishLunarReplayForSmoke()
+    {
+        if (_screen != Screen.MissionReplay || _lunarReplay is null) return false;
+        var duration = LunarReplayDuration;
+        for (var frame = 0; frame < Math.Ceiling(duration * 4); frame++)
+            _Process(0.25);
+        return _missionReplaySeconds >= duration;
+    }
 
     internal void SkipLunarReplayForSmoke()
     {

@@ -31,12 +31,22 @@ where it agrees with the current res-6 fine hex / res-3 region bake.
    and entry model. Multi-launch constellations use a common nominal orbit.
    Flight programs award contracts for measured milestones. Satellite and
    ground network availability feed site suitability and Flight Control.
-9. The local delivery gate passed the solution build, 335 C# tests, 22 Python
-   tests, and Godot on Earth, Moon and Mars. The C# suite covers record reload,
-   v7 migration and bake fingerprint rejection. The Godot row-click fixture
-   records a failed transfer and verifies that skipping playback leaves the
-   save unchanged. The successful landing is covered by the C# mission fixture.
-   Earth rebake, batteries and refined sunlight remain in M6.5.
+9. The acceptance gate checks the solution build, C#, Python and Godot on all
+   three bodies. The Godot matrix covers a flyby, lunar orbit, selected-hex
+   landing, failed transfer and lunar miss through the authorization row. It
+   checks save equality after playback and skipping, dispatches the landed
+   rover, reopens its saved fleet, and verifies that a pending decision
+   prevents a future departure. It also checks factory queue resume and
+   assembly. The C# landing fixture produces tanks and payload, assembles and
+   launches the vehicle from supplied engine inventory, and reloads the
+   landing and completed contract. Save tests cover v7 migration and bake
+   mismatch rejection. Earth rebake, batteries and refined sunlight remain
+   in M6.5.
+
+The UI matrix uses prepared lunar test launchers and fixed departure windows.
+It covers representative failures and does not play a new unfunded campaign
+from its first factory through every flight result. The seed and real Earth
+and Moon regions used by this local gate are in `tools/accept-m6.ps1`.
 
 The descent uses a mean lunar sphere and the target tile elevation. It does
 not model intervening terrain, irregular gravity or detailed lunar orientation.

@@ -412,10 +412,45 @@ public partial class Main : Node2D
                 GetTree().Quit(1);
                 return;
             }
+            var requested = ArgumentValue("--smoke-lunar-click");
+            var goal = LunarMissionGoal.Orbit;
+            if (requested is not null && (!Enum.TryParse(requested, true, out goal) || !Enum.IsDefined(goal)))
+            {
+                GD.PushError("lunar click smoke: choose Flyby, Orbit or Landing.");
+                GetTree().Quit(1);
+                return;
+            }
+            ulong? landingHex = null;
+            if (goal == LunarMissionGoal.Landing)
+            {
+                var target = ArgumentValue("--smoke-lunar-hex");
+                if (!ulong.TryParse(target, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var hex)
+                    || !TryReadLunarLandingSite(hex, out _))
+                {
+                    GD.PushError("lunar click smoke: provide a Moon fine H3 index with --smoke-lunar-hex.");
+                    GetTree().Quit(1);
+                    return;
+                }
+                landingHex = hex;
+            }
             var before = _agency?.LunarFlights.Count ?? 0;
-            PrepareImmediateLunarSmokeWindow();
-            if (_agencyStore is null || _agency is null
-                || !_shell.ClickLunarAuthorizationForSmoke(LunarMissionGoal.Orbit)
+            var beforeHour = _agency?.GameTimeHours;
+            var expectWait = HasArgument("--smoke-lunar-wait");
+            var altitude = DoubleArgument("--smoke-lunar-altitude", 10_000);
+            PrepareLunarSmokeWindow(altitude, DoubleArgument("--smoke-lunar-coast", 0.8), expectWait);
+            var clicked = _agencyStore is not null && _agency is not null
+                && _shell.ClickLunarAuthorizationForSmoke(goal, altitude, landingHex);
+            if (expectWait)
+            {
+                var blocked = clicked && _agency is not null && _campaign.Meta.PendingEvents.Count > 0
+                    && _agency.LunarFlights.Count == before && _agency.GameTimeHours == beforeHour
+                    && _agency.Body(KnownBodies.Earth).Launchers is [{ Launched: false }];
+                if (blocked) GD.Print("lunar wait smoke: pending decision preserved clock and launcher");
+                else GD.PushError("lunar wait smoke: expected a pending decision to block a future departure.");
+                GetTree().Quit(blocked ? 0 : 1);
+                return;
+            }
+            if (!clicked || _agencyStore is null || _agency is null
                 || _agency.LunarFlights.Count != before + 1)
             {
                 var view = CurrentMissionControlView();
@@ -424,11 +459,40 @@ public partial class Main : Node2D
                 return;
             }
             var flight = _agency.LunarFlights[^1];
+            var expected = goal switch
+            {
+                LunarMissionGoal.Flyby => LunarFlightOutcome.Flyby,
+                LunarMissionGoal.Orbit => LunarFlightOutcome.Orbit,
+                _ => LunarFlightOutcome.Landed,
+            };
+            var expectedArgument = ArgumentValue("--smoke-lunar-expected");
+            if (expectedArgument is not null
+                && (!Enum.TryParse(expectedArgument, true, out expected) || !Enum.IsDefined(expected)))
+            {
+                GD.PushError("lunar click smoke: invalid expected outcome.");
+                GetTree().Quit(1);
+                return;
+            }
+            if ((requested is not null || expectedArgument is not null) && flight.Outcome != expected)
+            {
+                GD.PushError($"lunar click smoke: expected {expected}, got {flight.Outcome} ({flight.Descent?.Outcome}).");
+                GetTree().Quit(1);
+                return;
+            }
             var beforeReplay = File.ReadAllText(_agencyStore.MetaPath);
+            if (!_shell.FinishLunarReplayForSmoke() || File.ReadAllText(_agencyStore.MetaPath) != beforeReplay)
+            {
+                GD.PushError("lunar click smoke: playing replay changed the saved campaign.");
+                GetTree().Quit(1);
+                return;
+            }
+            _shell.OpenLunarReplay(flight);
             _shell.SkipLunarReplayForSmoke();
             var saved = _agencyStore.Load(_fingerprints).LunarFlights.LastOrDefault();
             if (saved?.Id != flight.Id || saved.Outcome != flight.Outcome
-                || saved.Insertion != flight.Insertion || saved.InjectionBurn != flight.InjectionBurn)
+                || saved.Insertion != flight.Insertion || saved.InjectionBurn != flight.InjectionBurn
+                || saved.LandingTarget != flight.LandingTarget
+                || !(saved.Descent?.Samples ?? []).SequenceEqual(flight.Descent?.Samples ?? []))
             {
                 GD.PushError("lunar click smoke: last saved flight differs from the recorded flight.");
                 GetTree().Quit(1);
@@ -522,6 +586,8 @@ public partial class Main : Node2D
         if (_agencyStore is not null && (fresh || !File.Exists(_agencyStore.MetaPath)))
         {
             _agency.Name = slotName;
+            if (HasArgument("--smoke-lunar-click") && UlongArgument("--smoke-lunar-seed") is var seed and > 0)
+                _agency.RngState = _agency.RngSeed = seed;
             _agencyStore.Save(_agency);
         }
         var bodyDirectory = Path.Combine(slotDirectory, "bodies",
@@ -1832,15 +1898,16 @@ public partial class Main : Node2D
             _campaign.TryQueueEngine(manager.Region, manager.FactoryId, manager.PresetId, out _);
     }
 
-    private void PrepareImmediateLunarSmokeWindow()
+    private void PrepareLunarSmokeWindow(double altitude, double coastHours, bool futureDeparture)
     {
         SyncAgencyFromActiveBody(_campaign.Meta);
         var view = CurrentMissionControlView();
         _moonParking = MissionProfiles.Target(KnownBodies.Earth, 0, view.LaunchLatitudeDeg);
         _moonWindow = MoonWindowFinder.Evaluate(_moonParking,
-            view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, view.CurrentUtc, 0.8);
+            view.LaunchLatitudeDeg, view.LaunchLongitudeDeg,
+            futureDeparture ? view.CurrentUtc.AddHours(1) : view.CurrentUtc, coastHours);
         _moonApproach = TranslunarTrajectory.Solve(_moonWindow, _moonParking,
-            view.LaunchLatitudeDeg, view.LaunchLongitudeDeg);
+            view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, altitude);
         _moonLaunchRegion = view.LaunchRegion;
     }
 

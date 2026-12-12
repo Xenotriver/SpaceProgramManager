@@ -145,7 +145,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--missions` | Open the contracts and events screen after startup. |
 | `--flight-control[=manufacturing\|assembly\|flight]` | Open Mission Control or one of its production, assembly or flight pages. |
 | `--moon-window` | On Earth, compute a DE440 lunar window and numerical close-approach preview; does not launch. |
-| `--smoke-lunar-click` | Authorize a lunar orbital attempt through the Flight Control row, skip playback, and verify the outcome against the saved record. Use a disposable writable Earth slot with a powered pad and an orbiter. |
+| `--smoke-lunar-click[=Flyby\|Orbit\|Landing]` | Click lunar authorization, compare the reloaded outcome and verify that playback and skipping preserve the save. An explicit goal expects success unless `--smoke-lunar-expected` selects another outcome. Use a disposable writable Earth slot with a powered pad and a suitable vehicle. |
 | `--orbit-map` | Open the active body's orbital map with baked surface colours, satellite tracks and coverage. `O` opens it in gameplay. |
 
 For the current M6 integration gate, run `dotnet build SpaceProgramManager.slnx`,
@@ -169,8 +169,17 @@ On the real Earth bake, a disposable fixture for the authorization smoke can
 be created in one run. Use the Windows console Godot executable for headless
 output. The smoke sets an immediate departure window to isolate authorization
 from the game events that can interrupt a future launch wait. It accepts a
-recorded flight failure as an outcome and fails
-if the click does not dispatch, the save differs, or replay writes to the save.
+recorded flight failure when invoked without an explicit goal or expected
+outcome. It fails if the click does not dispatch, the save differs or replay
+writes to the save.
+
+Run the complete local Godot M6 matrix from the repository root with the
+real Earth, Moon and Mars bakes available. Logs and independent test slots
+are kept under `output/m6-acceptance-*`.
+
+```powershell
+& tools/accept-m6.ps1 -Godot $godot
+```
 
 For a manual landing attempt, open a Moon site, note its displayed hexadecimal
 H3 index, and return to an Earth pad on the same slot. Grant the lunar landing

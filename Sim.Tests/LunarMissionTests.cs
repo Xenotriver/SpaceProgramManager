@@ -17,29 +17,41 @@ public class LunarMissionTests
             ["earth"] = new("earth", 6, 3, 41162, "earth-bake"),
             ["moon"] = new("moon", 6, 3, 41162, "moon-bake"),
         });
-        Assert.True(agency.TryGrantTestLauncher("earth", "lunar-landing", out var launcher, out var granted), granted);
-        var parking = new OrbitTarget("earth", 200, 200, 28.5);
-        var window = MoonWindowFinder.Recommend(parking, 28.5, -80.6, agency.CurrentDateUtc);
-        var approach = TranslunarTrajectory.Solve(window, parking, 28.5, -80.6, 100);
-        var ascent = GuidedFlight.Simulate(VehicleAssembly.Manifest(launcher!), parking,
-            28.5, -80.6, 3.5, launchUtc: window.LaunchUtc);
-        var flown = TranslunarTrajectory.Solve(window, parking, 28.5, -80.6, 100, ascent: ascent);
-        var encounter = flown.Samples.MinBy(sample => sample.MoonDistanceKm)!;
-        var rover = MissionParts.Payload("lunar_rover")!;
-        var insertion = Assert.IsType<LunarInsertionResult>(LunarInsertion.Execute(encounter, rover));
-        var insertionDate = window.BurnUtc.AddHours(encounter.HoursAfterBurn);
-        var viable = Enumerable.Range(0, 24)
-            .Select(index => new LunarLandingSite((ulong)HexGrid.FromLatLon(0, index * 15 - 180, 6), 125))
-            .FirstOrDefault(candidate => LunarDescent.Execute(encounter, insertion, rover, candidate, insertionDate)
-                .Outcome == LunarDescentOutcome.Landed);
-        var site = Assert.IsType<LunarLandingSite>(viable);
+        var earth = agency.Body("earth");
+        agency.Credits = 100_000_000;
+        earth.Stockpile["metals"] = 2_000;
+        var stages = LunarLauncherTemplates.OrbiterLuna;
+        foreach (var group in stages.GroupBy(stage => stage.EnginePresetId))
+            earth.EngineInventory[group.Key] = group.Sum(item => item.EngineCount);
+        foreach (var group in stages.GroupBy(stage => stage.TankPartId!))
+            Assert.True(agency.TryQueuePart("earth", ProducedPartKind.Tank, group.Key,
+                group.Sum(stage => stage.TankCount), true, out var order), order);
+        Assert.True(agency.TryQueuePart("earth", ProducedPartKind.Payload, "lunar_rover", 1,
+            true, out var roverOrder), roverOrder);
+        agency.AdvanceProduction(1849, _ => true);
+        Assert.Empty(earth.PartOrders);
+        Assert.True(agency.TryAssembleLauncher("earth", "Lunar delivery", stages, out var launcher, out var assembly),
+            assembly);
+        Assert.True(agency.TryIntegratePayload("earth", launcher!.Id, "lunar_rover", out var integration), integration);
+
+        var contract = new CampaignContract
+        {
+            DefId = ContractCatalogue.LunarSurfaceId, AcceptedGameHour = 1849, DeadlineGameHour = 2500,
+        };
+        agency.Contracts.Add(contract);
+        var (lat, lon) = HexGrid.ToLatLon(new H3.H3Index(591169675262427135));
+        var parking = MissionProfiles.Target("earth", 0, lat);
+        var window = MoonWindowFinder.Evaluate(parking, lat, lon, agency.CurrentDateUtc, 1.3497928385277778);
+        var approach = TranslunarTrajectory.Solve(window, parking, lat, lon, 100);
+        var site = new LunarLandingSite(605711434470391807, 125);
         Assert.True(agency.TryLaunchLunar(launcher!.Id, LunarMissionGoal.Landing, parking,
-            window, approach, 28.5, -80.6, 3.5, true, true, out var flight, out var reason,
+            window, approach, lat, lon, 3.5, true, true, out var flight, out var reason,
             landingTarget: site), reason);
         Assert.True(flight!.Outcome == LunarFlightOutcome.Landed,
             $"{reason} Approach: {flight.ActualApproachAltitudeKm:0} km. Descent: {flight.Descent?.Outcome}.");
         var surface = Assert.Single(agency.LunarSurfacePayloads());
         Assert.Equal(site.Hex, surface.Hex);
+        Assert.Equal(ContractStatus.Completed, contract.Status);
         var directory = Path.Combine(Path.GetTempPath(), "spm-landing-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -47,6 +59,7 @@ public class LunarMissionTests
             store.Save(agency);
             var restored = store.Load(agency.Fingerprints);
             Assert.Equal(surface, Assert.Single(restored.LunarSurfacePayloads()));
+            Assert.Equal(ContractStatus.Completed, Assert.Single(restored.Contracts).Status);
             var reloaded = Assert.Single(restored.LunarFlights);
             Assert.Equal(flight.Descent!.Samples, reloaded.Descent!.Samples);
         }

@@ -460,7 +460,7 @@ fingerprint, tile format or LOD behaviour changed. D56–D59 then shipped the
 M6 hardware slices; city flags remain a separate presentation-only sidecar
 follow-up.
 
-### M6 — Hardware designer and mission operations
+### M6 — Hardware designer and mission operations (accepted)
 
 The detailed remaining acceptance checklist is in
 [`m6-m65-plan.md`](m6-m65-plan.md).
@@ -537,11 +537,15 @@ Tab cycles map overlays and toggles site footprints. Escape handles menus,
 Backspace returns to the preceding world view, and Delete refunds the full
 construction cost of the removed installation.
 
-The local delivery gate passed the solution build, 335 C# tests and 22 Python
-tests. Godot frame p95 measured 6.67 ms on the Earth authorization and reload
-smoke, and 6.94 ms on each orbital map on Moon and Mars. The C# suite verifies
-a completed landing, a capsule built from produced parts and recovered on Earth,
-constellation deployment across separate launches, and agency migrations.
+**Acceptance (2026-12-12).** The solution build, 335 C# tests and 22 Python
+tests passed. The local Godot matrix exercises authorization and reload for
+flyby, orbit, landing, no transfer and miss. It checks replay save equality,
+dispatch and reload of the delivered rover, a departure blocked by a pending
+decision, and factory resume and assembly. All measured scenarios passed the
+20 ms p95 frame limit. The C# suite also verifies a lunar landing from produced
+tanks and payload, contract progress, Earth capsule recovery, constellation
+deployment across launches, and agency migrations. The local test procedure
+and coverage boundaries are in [the M6 checklist](m6-m65-plan.md).
 
 **M6 core progress:** `Sim/Mission` now has persistent satellite slots,
 constellation phasing, finite service life and geometric surface visibility;
