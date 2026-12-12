@@ -358,7 +358,7 @@ pipeline/.venv/Scripts/python pipeline/bake_moon.py --dem 64 --jobs 4
 pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16
 pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16 --jobs 4
 
-# Earth bakes real geography: Natural Earth vectors + NOAA ETOPO1 relief +
+# Earth bakes real geography: Natural Earth and RESOLVE vectors + NOAA ETOPO1 relief +
 # NASA Blue Marble colour. Run the three stages in order after any source change.
 pipeline/.venv/Scripts/python pipeline/bake_earth.py
 pipeline/.venv/Scripts/python pipeline/bake_imagery.py --body=earth --ppd=16
@@ -449,6 +449,46 @@ current Mars bake was regenerated after the empty-hex elevation fix
 intentionally incompatible. The real Earth bake likewise changes Earth's
 `generatedUtc` fingerprint; existing Earth slots are refused and left untouched,
 and fresh slots must be created.
+
+### Verify Earth cold biomes (issue #1)
+
+The real bake adapts [RESOLVE Ecoregions 2017](https://ecoregions.world/)
+([Dinerstein et al.](https://doi.org/10.1093/biosci/bix014),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Retain the
+attribution and modification notice in `manifest.json` when distributing tiles.
+The [source archive](https://storage.googleapis.com/teow2016/Ecoregions2017.zip)
+is 149,248,653 bytes. The local SHA-256 pin in `spm/fetch.py` is
+`BE36D6209E443038D02E309F0447C6E7F2A62F5FE60C605FFE90D064952F2A60`.
+
+These are ecological zones, not measurements of current tree cover. We rasterise
+`Boreal Forests/Taiga` and `Tundra` at 60 pixels per degree and sample the pixel
+at each fine H3 centroid. Matching names excludes Rock and Ice, which shares
+number 11 with tundra. Natural Earth water and shores, ETOPO1 mountains above
+950 m and the existing polar caps from ±66.5° take precedence. Elsewhere,
+including gaps, Blue Marble greenness and relief still select forest, hills
+or plains. No new biome IDs or synthetic fixture changes are needed.
+
+Run this isolated check from the repository root before replacing playable data.
+The first bake downloads missing inputs. The tests read the exported bytes at
+16 sites listed in `pipeline/tests/test_earth_real.py`, including Canadian taiga
+at 64°N 110°W and tundra at 64°N 105°W.
+
+```powershell
+$env:SPM_REAL_EARTH = 'pipeline/.cache/check-earth'
+pipeline/.venv/Scripts/python pipeline/bake_earth.py --out $env:SPM_REAL_EARTH
+pipeline/.venv/Scripts/python -m unittest discover -s pipeline/tests
+pipeline/.venv/Scripts/python pipeline/bake_earth.py --out pipeline/.cache/repeat-earth
+Get-FileHash pipeline/.cache/check-earth/fine.bin, pipeline/.cache/repeat-earth/fine.bin
+Remove-Item Env:SPM_REAL_EARTH
+```
+
+Both default-resolution runs produced SHA-256
+`4E33544B81D0ADB7DD38D9A4785AF40448FA54B9AB95E46BC8ADA63387BDD378`.
+Only `generatedUtc` differed between manifests. To install, preserve the old
+Earth bake if needed for existing saves, then run all three Earth stages above
+and start a new Earth slot.
+
+### H3 compatibility
 
 The pipeline's H3 (`h3==4.5.0`) and the runtime's (`pocketken.H3 4.5.0.1`) must
 stay on the same H3 major version — the child-order test guards the tile layout,

@@ -217,7 +217,7 @@ def _run_real_earth(
     fine_res: int,
     region_res: int,
 ) -> Path:
-    """Bake Earth from pinned public-domain geography instead of the fixture."""
+    """Bake Earth from pinned geography instead of the fixture."""
     _log("fetching real Earth inputs (cached)")
     paths = earth_real.ensure_inputs(force=args.force)
 

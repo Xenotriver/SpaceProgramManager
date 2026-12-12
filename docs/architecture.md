@@ -397,7 +397,7 @@ projected cell centre within a radius, not polygon containment.
   forbidden on water, while `offshore_pad` and `barge_port` opt in. Fluid sidecar
   data is ignored by gameplay; rivers are drawn as flat surface strokes.
 - Real Earth bakes read pinned Natural Earth 1:10m land/lake/river vectors, NOAA
-  ETOPO1 relief and NASA Blue Marble colour through
+  ETOPO1 relief, RESOLVE Ecoregions 2017 cold biomes and NASA Blue Marble colour through
   `pipeline/spm/earth_real.py`; the deterministic synthetic field remains only
   for `--synthetic` CI fixtures. Both paths sample every fine hex centroid, so
   biome, elevation and colour stay aligned. The globe still resolves one mean

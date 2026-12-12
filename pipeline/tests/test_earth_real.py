@@ -1,12 +1,14 @@
 """Unit tests for the pinned real-Earth sampler.
 
-These tests never download or read the large source rasters.  They exercise the
+These tests never download inputs. They exercise the
 geographic conventions and the per-hex classification with small in-memory
 stand-ins, so the real bake can be verified without network access.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -37,6 +39,57 @@ def tiny_grid() -> hexify.Grid:
 
 
 class EarthRealTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("SPM_REAL_EARTH"), "set SPM_REAL_EARTH to a real bake")
+    def test_real_bake_at_resolution_six(self) -> None:
+        import h3.api.basic_int as h3
+
+        root = Path(os.environ["SPM_REAL_EARTH"])
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("RESOLVE", manifest["sources"]["ecoregions"])
+        regions = {int(r["index"]): r for r in manifest["regions"]}
+        samples = [
+            ("France", 49, 3, "forest"),
+            ("Germany", 52, 13, "forest"),
+            ("Poland", 52, 20, "plains"),
+            ("Alps", 46.5, 10, "mountains"),
+            ("Finland", 62, 26, "taiga"),
+            ("Siberia", 62, 130, "taiga"),
+            ("Canada west of treeline", 64, -110, "taiga"),
+            ("Canada east of treeline", 64, -105, "tundra"),
+            ("Lake Superior", 47.7, -87, "lake"),
+            ("Atlantic", 0, -30, "ocean"),
+            ("Sahara", 23, 15, "hills"),
+            ("Amazon", -4, -63, "forest"),
+            ("Australia", -25, 135, "plains"),
+            ("Tierra del Fuego", -54, -68, "forest"),
+            ("Arctic", 70, 10, "pole_north"),
+            ("Antarctica", -80, 10, "pole_south"),
+        ]
+        with (root / manifest["tilesFile"]).open("rb") as tiles:
+            for name, lat, lon, expected in samples:
+                with self.subTest(name=name):
+                    cell = h3.latlng_to_cell(lat, lon, 6)
+                    region = regions[h3.cell_to_parent(cell, 3)]
+                    pos = h3.cell_to_child_pos(cell, 3)
+                    tiles.seek(region["offset"] + manifest["tileHeaderBytes"]
+                               + pos * manifest["recordBytes"])
+                    code = tiles.read(1)[0]
+                    self.assertEqual(manifest["biomes"][code]["id"], "earth." + expected)
+
+    def test_ecoregions_distinguish_rock_and_ice_from_tundra(self) -> None:
+        import geopandas as gpd
+        from shapely.geometry import box
+
+        frame = gpd.GeoDataFrame(
+            {"BIOME_NAME": ["Boreal Forests/Taiga", "Tundra", "N/A"],
+             "BIOME_NUM": [6, 11, 11]},
+            geometry=[box(x, 60, x + 1, 61) for x in (-1, 0, 1)],
+            crs="EPSG:4326",
+        )
+        with mock.patch.object(gpd, "read_file", return_value=frame):
+            mask = earth_real.read_ecoregions(Path("source.zip"), ppd=1)
+        np.testing.assert_array_equal(mask[29, [-1, 0, 1]], [6, 11, 0])
+
     def test_indices_use_zero_to_360_north_up_convention(self) -> None:
         lat = np.array([90.0, 0.0, -90.0])
         lon = np.array([0.0, 180.0, 359.9])
@@ -72,6 +125,36 @@ class EarthRealTests(unittest.TestCase):
         self.assertEqual(int(mask[170, 690]), 1)
         self.assertEqual(int(mask[170, 100]), 0)
 
+    def test_cold_classes_respect_relief_and_water_at_same_latitude(self) -> None:
+        shape = (180, 360)
+        land = np.ones(shape, dtype=bool)
+        land[30, 0] = False
+        lakes = np.zeros_like(land)
+        lakes[30, 4] = True
+        rivers = np.zeros_like(land)
+        rivers[30, 5] = True
+        elevation = np.zeros(shape, dtype=np.float32)
+        elevation[30, 6] = 1200
+        cold = np.full(shape, 11, dtype=np.uint8)
+        cold[30, 7:9] = [6, 0]
+        batches = [(0, 9, np.full(9, 60.0), np.arange(9))]
+        with (
+            mock.patch.object(earth_real, "read_mask", side_effect=[land, lakes, rivers]),
+            mock.patch.object(earth_real, "read_ecoregions", return_value=cold),
+            mock.patch.object(earth_real, "read_elevation", return_value=elevation),
+            mock.patch.object(earth_real.imagery, "load_source_rgb",
+                              return_value=np.zeros((*shape, 3))),
+            mock.patch.object(synthetic_earth, "latlon_batches", return_value=batches),
+        ):
+            paths = {key.removeprefix("earth_"): Path(key) for key in earth_real.FETCH_KEYS}
+            codes, _ = earth_real.sample(EARTH, mock.Mock(total=9), paths,
+                                         land_ppd=1, raster_ppd=1)
+        self.assertEqual(
+            [EARTH.biomes[int(code)].id for code in codes],
+            ["earth.ocean", "earth.shore", "earth.shore", "earth.tundra",
+             "earth.lake", "earth.river", "earth.mountains", "earth.taiga", "earth.plains"],
+        )
+
     def test_sample_classifies_real_land_and_water(self) -> None:
         grid = tiny_grid()
         land = np.zeros((360, 720), dtype=bool)
@@ -93,6 +176,7 @@ class EarthRealTests(unittest.TestCase):
             mock.patch.object(
                 earth_real, "read_mask", side_effect=[land, lakes, rivers]
             ),
+            mock.patch.object(earth_real, "read_ecoregions", return_value=np.zeros_like(land)),
             mock.patch.object(earth_real, "read_elevation", return_value=elevation),
             mock.patch.object(earth_real.imagery, "load_source_rgb", return_value=colour),
             mock.patch.object(synthetic_earth, "latlon_batches", return_value=batches),

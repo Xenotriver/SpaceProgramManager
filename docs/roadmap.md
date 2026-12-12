@@ -657,18 +657,20 @@ higher-pass simulation becomes too slow, consult the player before reducing
 fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.
 
-### M6.5 — Earth biomes and body-aware site/movement scoring (planned)
+### M6.5 — Earth biomes and body-aware site/movement scoring (in progress)
+
+**2026-12-12** — Issue #1 implemented. RESOLVE Ecoregions 2017 now supplies
+taiga and tundra in real Earth bakes. Two isolated full bakes agreed byte for
+byte on tiles, with 16 global sample checks. [Rebake instructions](development.md#verify-earth-cold-biomes-issue-1).
 
 **Implementation update (2026-12-06):** rover route cost now uses sampled
 fine-hex elevation difference divided by leg distance, including region
 crossings. Site scoring averages daylight across the day and seasonal cycle,
 using the selected body's tilt; the old polar 100%-light shortcut is removed.
-Terrain horizon, current solar output, batteries, satellite-aware comms and
-WorldCover/Köppen Earth rebake are still pending.
+Terrain horizon, current solar output, batteries and satellite-aware comms
+are still pending.
 
-After M6, replace Earth latitude-only taiga/tundra classification with
-verified global land-cover/climate data and test representative regions on
-multiple continents. Fix sunlight scoring's polar 100%-light shortcut and
+Fix sunlight scoring's polar 100%-light shortcut and
 missing day/night cycle, including lunar terrain horizon and per-body tilt;
 replace Moon-only static-Earth comms with body-aware visibility; and use
 fine-hex elevation differences plus distance for rover grades rather than

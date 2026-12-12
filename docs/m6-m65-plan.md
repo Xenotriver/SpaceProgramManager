@@ -113,11 +113,10 @@ orbit. Those gameplay approximations are described in the architecture guide.
   1946 to 2200. Refuse new transfers outside the data range. An approximate
   patched-conic delta-v budget is already implemented, but does not satisfy
   the launch-window or flight-simulation requirement.
-- Earth rebake: sample ESA WorldCover 2021 land cover and the 1991–2020 Köppen
-  climate map. Preserve Natural Earth water as the authoritative water mask.
-  Add desert, savanna and tropical forest biomes, and verify representative
-  locations on several continents. Stream source rasters rather than loading
-  all source tiles into memory.
+- Earth cold biomes (#1) verified with RESOLVE Ecoregions 2017, which directly
+  maps taiga and tundra. Natural Earth remains authoritative for water.
+  See [the repeat bake and global checks](development.md#verify-earth-cold-biomes-issue-1).
+  Desert, savanna and tropical forest catalogue additions remain separate work.
 - Site solar score is long-term usable-light fraction, including local day,
   seasons, body tilt and terrain horizon. Runtime power uses current sunlight,
   with batteries that charge, discharge and persist. Lunar polar horizon uses

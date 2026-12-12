@@ -403,7 +403,7 @@ pipeline/.venv/Scripts/python pipeline/bake_moon.py --dem 64 --jobs 4
 # Mars uses the same resolutions with MOLA / USGS geology / Robbins craters
 pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16
 
-# Earth uses the same resolutions with real Natural Earth / ETOPO1 / Blue Marble data
+# Earth uses Natural Earth / RESOLVE / ETOPO1 / Blue Marble data
 pipeline/.venv/Scripts/python pipeline/bake_earth.py
 pipeline/.venv/Scripts/python pipeline/bake_imagery.py --body=earth --ppd=16
 pipeline/.venv/Scripts/python pipeline/bake_fluid.py --body=earth
@@ -435,7 +435,10 @@ lunar craters; MOLA MEGDR 16 ppd, USGS Mars 15M Geologic Map and Robbins & Hynek
 USGS Viking MDIM 2.1 colorized Mars mosaic; both are public-domain/non-copyright
 US government imagery with attribution recorded in `imagery.json`. Earth bakes
 real coastlines and water from Natural Earth 1:10m vectors, relief from NOAA
-ETOPO1 and colour from NASA Blue Marble Next Generation, all pinned by SHA-256;
+ETOPO1 and colour from NASA Blue Marble Next Generation. Taiga and tundra are
+adapted from [RESOLVE Ecoregions 2017](https://ecoregions.world/) by Dinerstein
+et al. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+All inputs are pinned by SHA-256. Rebuild Earth to see the new biomes.
 `--synthetic` still produces the D45 CI fixture. Sidecars are presentation-only
 and never change `manifest.json`, `fine.bin` or a save. See
 [`docs/development.md`](docs/development.md).
