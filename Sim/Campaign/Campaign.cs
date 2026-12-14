@@ -508,7 +508,7 @@ public sealed partial class CampaignState
         if (!state.TryGetAt(tile.Cells[hexOrdinal], localCell, out removed) || removed is null)
             return false;
 
-        if (HasEngineOrders(removed))
+        if (HasEngineOrders(removed) || HasLocalOffices(regionIndex, removed.Id))
         {
             removed = null;
             return false;
@@ -642,6 +642,7 @@ public sealed partial class CampaignState
                 occupancy[cell] = building;
         }
 
+        ValidateOffices(accepted);
         GetRegion(regionIndex).ReplaceAll(accepted);
         TrackRegion(regionIndex);
         MarkVisited(regionIndex);
@@ -960,7 +961,7 @@ public sealed partial class CampaignState
                 var consumer = active
                     .Where(candidate => candidate.Def.ThroughputPerHour.GetValueOrDefault(resource) < 0.0)
                     .OrderBy(candidate => ConsumptionPriority(candidate.Def.Category))
-                    .ThenBy(candidate => candidate.Def.CrewCapacity)
+                    .ThenBy(candidate => candidate.Building.CrewCapacity(candidate.Def))
                     .ThenBy(candidate => candidate.Building.Id.ToString("D"), StringComparer.Ordinal)
                     .FirstOrDefault();
 

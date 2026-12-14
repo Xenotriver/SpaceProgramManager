@@ -35,6 +35,7 @@ See the development guide for verification commands.
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
 | Infrastructure reliability | **Done (M7.C1)** — research reduces off-world faults, minor damage reduces output, and `X` shows repair bills and operational problems |
 | Environmental events | **Done (M7.C2)** — regional storms and impacts affect power, surface communications, damage and vehicle travel |
+| Administration | **Done (M7.C3)** — upgrade habitats and staff regional headquarters and local offices |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
 | Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
@@ -309,11 +310,19 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 |---|---|
 | Wheel / right drag | Zoom / pan |
 | Hover | Preview the active building's local footprint |
+| `U` | Upgrade the hovered operational large habitat to SOM Headquarters or a small habitat to Local Administration |
+| `J` | Hire the hovered office's Site Operations Manager or local administrator |
 | Left click | Select a local cell and place the active building there |
 | `,` / `.` | Cycle the active building definition |
 | `Tab` | Toggle filled installation footprints on the site surface |
 | `Delete` | Remove the selected or hovered installation and refund its full construction cost |
 | `Backspace` | Back to the region or colony view |
+
+On Moon and Mars, upgrade a large habitat first. A local office needs an
+operational headquarters in the same region. Staff headquarters before hiring
+local administrators. Offices retain 70% of housing capacity and suspend work
+when their habitat or headquarters goes offline. Remove local offices before
+demolishing their headquarters.
 
 Region and colony views are **inspectors**: they draw one aggregate marker per
 occupied fine hex with a count and the most urgent status. All placement and

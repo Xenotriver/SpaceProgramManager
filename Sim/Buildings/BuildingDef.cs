@@ -454,6 +454,11 @@ public sealed record BuildingInstance
     /// </summary>
     public BuildingFailure? Failure { get; set; }
 
+    public AdministrationOffice? Office { get; internal set; }
+
+    public double CrewCapacity(BuildingDef definition) =>
+        definition.CrewCapacity * (Office is null ? 1 : 0.7);
+
     public bool HasDamage => Failure is { RepairCompleteGameHour: null }
         || Status is BuildingStatus.Damaged or BuildingStatus.Destroyed;
 

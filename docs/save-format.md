@@ -26,6 +26,17 @@ The optional Earth-orbit contract uses the existing shared contract progress
 map with counter `orbit:earth:200`; its definition and payout remain static
 catalogue data, so it adds no save field.
 
+## Habitat offices in v6 region shards
+
+An installation may carry an `office` object. Missing or null means an
+ordinary habitat, so earlier shards load without conversion. An empty object
+on a large habitat is a vacant SOM Headquarters. A small habitat office
+requires `headquartersId`, the GUID of a large habitat office in that region.
+Optional `specialistId` records a filled position. The host supplies the
+role and location. Load validates links and unique assignments within the
+shard before installation. Activity and housing capacity are derived.
+No root, fingerprint, or slot cache changes are required.
+
 ## v8 root layout
 
 ```

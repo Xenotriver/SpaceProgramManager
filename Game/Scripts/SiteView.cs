@@ -276,8 +276,13 @@ public partial class SiteView : Node2D
         if (_campaign is null || _tile is null)
             return false;
 
-        if (_campaign.TryGetAt(_tile, _hexOrdinal, cell, out var selected)
-            && selected?.DefId == EngineFactoryState.BuildingId
+        _campaign.TryGetAt(_tile, _hexOrdinal, cell, out var selected);
+        if (selected?.Office != null && _campaign.HasLocalOffices(_tile.Entry.Index, selected.Id))
+        {
+            EmitSignal(SignalName.PlacementFeedback, false, "Remove subordinate local offices first.");
+            return false;
+        }
+        if (selected?.DefId == EngineFactoryState.BuildingId
             && _campaign.Factory(selected.Id) is { Queue.Count: > 0 })
         {
             EmitSignal(SignalName.PlacementFeedback, false, "Cancel this factory's orders in Hardware → Factories before removing it.");
@@ -303,6 +308,34 @@ public partial class SiteView : Node2D
     {
         var index = _selected >= 0 ? _selected : _hovered;
         return index >= 0 && index < _cells.Length && RemoveAt(_cells[index].Q, _cells[index].R);
+    }
+
+    private BuildingInstance? HoveredInstallation => _hovered >= 0 && _campaign != null
+        && _campaign.TryGetAt(_tile, _hexOrdinal, _cells[_hovered], out var building) ? building : null;
+
+    public void ManageHabitat(bool hire)
+    {
+        if (_campaign == null || HoveredInstallation is not { } host)
+        {
+            EmitSignal(SignalName.PlacementFeedback, false, "Hover over a habitat first.");
+            return;
+        }
+        var result = hire ? _campaign.TryHireAdministrator(_tile.Entry.Index, host.Id)
+            : _campaign.TryUpgradeHabitat(_tile.Entry.Index, host.Id);
+        EmitSignal(SignalName.PlacementFeedback, result.Success, result.Message);
+        QueueRedraw();
+    }
+
+    public string? HabitatHint()
+    {
+        if (_campaign == null || HoveredInstallation is not { } host
+            || CampaignState.OfficeName(host.DefId) is not string name
+            || !_campaign.Registry.TryGet(host.DefId, out var def) || def == null)
+            return null;
+        if (host.Office == null) return $"U · {name} (−30% housing)";
+        var status = host.Office.SpecialistId == null ? "J · hire"
+            : _campaign.IsOfficeActive(_tile.Entry.Index, host.Id) ? "active" : "suspended";
+        return $"{name} · {host.CrewCapacity(def):0.#} crew · {status}";
     }
 
     public bool ShowsFootprints { get; private set; }
@@ -689,15 +722,16 @@ public partial class SiteView : Node2D
         var cell = _cells[_hovered];
         var anchor = ToScreen(IsoProjection.Project(AxialToPlane(cell), 0f), scale)
                      + new Vector2(14f, -10f);
-        var text = _ghostValid
+        var hint = HabitatHint();
+        var text = hint ?? (_ghostValid
             ? $"{_activeBuilding!.DisplayName} · place"
-            : _ghostError;
+            : _ghostError);
 
         if (text.Length > 64)
             text = text[..61] + "...";
 
         DrawString(_font, anchor, text, HorizontalAlignment.Left, -1, 11,
-            _ghostValid ? new Color(0.65f, 1f, 0.72f) : new Color(1f, 0.68f, 0.62f));
+            hint != null || _ghostValid ? new Color(0.65f, 1f, 0.72f) : new Color(1f, 0.68f, 0.62f));
     }
 
     private void DrawCellOutline(LocalCell cell, Color color, float width, float scale, Color? fill = null)

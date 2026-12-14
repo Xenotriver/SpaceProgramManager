@@ -605,6 +605,7 @@ public sealed class CampaignStore
             }
         }
 
+        CampaignState.ValidateOffices(buildings);
         return new RegionLoadResult(regionIndex, buildings, warnings);
     }
 
@@ -658,6 +659,7 @@ public sealed class CampaignStore
             ConstructionCompleteTime = stored.ConstructionCompleteTime,
             State = state,
             Failure = ToFailure(stored.Failure),
+            Office = stored.Office,
         };
     }
 
@@ -763,6 +765,7 @@ public sealed class CampaignStore
             ConstructionStartTime = building.ConstructionStartTime,
             ConstructionCompleteTime = building.ConstructionCompleteTime,
             State = state.Count > 0 ? state : null,
+            Office = building.Office,
             Failure = building.Failure is null ? null : new FailureDto
             {
                 Cause = building.Failure.Cause,
@@ -1232,6 +1235,7 @@ public sealed class CampaignStore
         public double? ConstructionCompleteTime { get; set; }
         public Dictionary<string, object>? State { get; set; }
         public FailureDto? Failure { get; set; }
+        public AdministrationOffice? Office { get; set; }
     }
 
     private sealed class FailureDto

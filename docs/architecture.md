@@ -3,6 +3,25 @@
 The pipeline bakes Moon, Mars and Earth. Earth is the launch default when its
 bake exists. See the [roadmap](roadmap.md) and [save contract](save-format.md).
 
+## Habitat administration
+
+`CampaignState.TryUpgradeHabitat` adds an office to an operational Moon or
+Mars habitat in place. The installation ID, region, parent H3 cell and local
+centre locate it. Power, storage, maintenance, footprint and life support
+still use the habitat definition. Effective crew capacity retains 70% without
+rounding (11.2 large, 2.8 small) for aggregate housing and shortage priority.
+
+Local Administration links to an operational SOM Headquarters in the same
+region. The site view chooses staffed headquarters first, then lowest GUID.
+The simulation also accepts an explicit parent ID. Remove subordinate habitats
+before removing headquarters. Clearing a region removes the entire hierarchy.
+
+`TryHireAdministrator` fills the role fixed by habitat size. A local hire
+requires an active parent. `IsOfficeActive` checks staffing, operation, pause
+and damage capacity up the chain. Restoring operation resumes the assignment.
+Upgrades and hires are immediate and free. Jurisdiction, automation policies
+and individual specialist careers and payroll remain separate work.
+
 ## Infrastructure reliability
 
 Every developed region uses the same fixed step. Earth skips the technical
