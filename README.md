@@ -36,6 +36,7 @@ See the development guide for verification commands.
 | Infrastructure reliability | **Done (M7.C1)** — research reduces off-world faults, minor damage reduces output, and `X` shows repair bills and operational problems |
 | Environmental events | **Done (M7.C2)** — regional storms and impacts affect power, surface communications, damage and vehicle travel |
 | Administration | **Done (M7.C3)** — upgrade habitats and staff regional headquarters and local offices |
+| Jurisdiction | **Done (M7.C5)** — connected H3 districts, first claim and manual transfers in Sim |
 | Specialists | **Done (M7.C4)** — transfer or dismiss administrators, pay salaries and grow capacity through experience |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
 | Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
@@ -322,8 +323,11 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | `Backspace` | Back to the region or colony view |
 
 On Moon and Mars, upgrade a large habitat first. A local office needs an
-operational headquarters in the same region. Staff headquarters before hiring
-local administrators. Offices retain 70% of housing capacity and suspend work
+headquarters in its region or an active district reaching its region.
+Staff headquarters before hiring local administrators. Headquarters cover
+two H3 rings. Each connected local office adds its own one-ring disk.
+The [simulation API](docs/architecture.md#administrative-coverage-and-jurisdiction)
+supports reassignment. Map controls are outside this milestone. Offices retain 70% of housing capacity and suspend work
 when their habitat or headquarters goes offline. Remove local offices before
 demolishing their headquarters.
 

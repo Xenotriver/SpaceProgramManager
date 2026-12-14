@@ -31,7 +31,16 @@ catalogue data, so it adds no save field.
 An installation may carry an `office` object. Missing or null means an
 ordinary habitat, so earlier shards load without conversion. An empty object
 on a large habitat is a vacant SOM Headquarters. A small habitat office
-requires `headquartersId`, the GUID of a large habitat office in that region.
+requires `headquartersId`, the GUID of its large habitat office. M7.C5 adds
+optional `headquartersRegion` for a remote parent. Absence means the host
+region. Optional `claims` lists directly assigned regions. Both use decimal
+H3 strings. Earlier offices start with no claims and acquire unassigned
+regions after all developed shards load. Agency simulation startup rejects
+missing parents, duplicate office IDs, duplicate claims and claims outside
+the host disk. Connected coverage is rebuilt from the fingerprinted bake,
+office links, staffing and host status. An outage preserves assignments.
+These optional v6 fields migrate in memory on load and persist on next save.
+
 Optional `specialistId` records a filled position. M7.C4 adds `staff` to
 that office with matching `id`, role name, host `assignmentId`,
 `baseCompetence`, `experienceHours`, `hourlySalary` and `unpaid`. An

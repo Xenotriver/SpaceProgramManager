@@ -12,9 +12,9 @@ still use the habitat definition. Effective crew capacity retains 70% without
 rounding (11.2 large, 2.8 small) for aggregate housing and shortage priority.
 
 Local Administration links to an operational SOM Headquarters in the same
-region. The site view chooses staffed headquarters first, then lowest GUID.
+region or to one whose active district reaches the host. The site view chooses staffed headquarters first, then lowest GUID.
 The simulation also accepts an explicit parent ID. Remove subordinate habitats
-before removing headquarters. Clearing a region removes the entire hierarchy.
+before removing headquarters. Clearing a headquarters region is blocked while remote subordinates exist.
 
 `TryHireAdministrator` fills the role fixed by habitat size. A local hire
 requires an active parent. `IsOfficeActive` checks staffing, operation, pause
@@ -43,7 +43,32 @@ Each hour of paid active duty adds 0.0005 to competence, starting at
 efficiency and capacity. Otherwise management efficiency equals competence
 times the host's physical capacity fraction. Administrative capacity is
 20 times efficiency at headquarters or 8 times efficiency locally.
-Jurisdiction and coverage remain separate work (#12).
+
+## Administrative coverage and jurisdiction
+
+`CampaignState.AdministrativeCoverage(officeId)` returns a snapshot of H3
+region IDs. SOM Headquarters start with two rings (normally 19 regions).
+A local office adds one ring (normally 7 including its centre) when its host
+is reachable from its own SOM. Both use `GeographyProvider.Window`, including
+pentagon distortion and bake boundaries. A queue expands each SOM's district
+through paid, operating offices until no new centres are reachable. All
+locals report directly to the SOM regardless of distance. An isolated cycle
+cannot sustain coverage. Payroll settles across the body before duty accrues.
+
+`Jurisdiction()` maps each claimed region to its SOM, direct office and
+activity. `ResponsibleOffice(region, installationId)` uses that assignment
+for every installation there. These are operational duties only. Each office
+claims unassigned regions in its own disk, centre first, at 0.5 capacity
+per region. Full-strength recruits can cover their base disks. Damage can
+limit new claims. Existing claims survive loss of capacity, pay or connection,
+with suspended offices marked inactive. Demolition releases their claims.
+When several offices first qualify together, headquarters precede relays,
+with stable GUID order for headquarters and colocated relays.
+
+`TryReassignRegion(region, officeId)` moves the direct duty to a reachable
+office with capacity in its own disk. The same operation delegates within
+a district or transfers between SOMs. Overlap alone never moves a claim.
+The renderer can consume these snapshots without loading additional tiles.
 
 ## Infrastructure reliability
 

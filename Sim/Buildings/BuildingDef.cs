@@ -455,6 +455,7 @@ public sealed record BuildingInstance
     public BuildingFailure? Failure { get; set; }
 
     public AdministrationOffice? Office { get; internal set; }
+    internal ulong[] ClaimedRegions { get; set; } = Array.Empty<ulong>();
 
     public double CrewCapacity(BuildingDef definition) =>
         definition.CrewCapacity * (Office is null ? 1 : 0.7);
