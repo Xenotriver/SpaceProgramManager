@@ -4216,6 +4216,10 @@ public partial class Main : Node2D
             return line;
 
         var economy = _campaign.GetEconomy(index);
+        if (_campaign.ActiveEnvironment(index) is { } hazard)
+            line += $" · {hazard.Name}";
+        if (!_campaign.HasSurfaceLink(index))
+            line += " · surface link offline";
         line += $" · power {economy.SupplyKw:F0}/{economy.DemandKw:F0} kW · {economy.IdleCount} idle";
 
         // A consumer's power deficit can be a symptom of a failed generator.

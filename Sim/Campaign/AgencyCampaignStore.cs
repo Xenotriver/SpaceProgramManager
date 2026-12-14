@@ -95,6 +95,10 @@ public sealed class AgencyCampaignStore
             || state.PendingEvents is null || state.EventLog is null)
             throw new InvalidDataException("Invalid agency scenario, calendar or economy.");
         if (state.PendingEvents.Any(e => e is null || e.BodyKey is { } key && !state.Bodies.ContainsKey(key))
+            || state.EventLog.Any(e => e is null || (e.BodyKey is null) != (e.TargetRegion is null)
+                || e.BodyKey is { } bodyKey && (!state.Bodies.ContainsKey(bodyKey)
+                    || !ValidTargetRegion(e.TargetRegion!.Value, bodyKey, state)
+                    || !NonNegativeFinite(e.GameHour) || e.GameHour > state.GameTimeHours))
             || state.ScheduledPauses is null || state.ScheduledPauses.Any(op => op is null
                 || string.IsNullOrEmpty(op.BodyKey) || !state.Bodies.ContainsKey(op.BodyKey)
                 || !ValidTargetRegion(op.Region, op.BodyKey, state) || op.BuildingId == Guid.Empty

@@ -927,6 +927,8 @@ public sealed class CampaignStore
 
     private static EventLogDto ToDto(CampaignEventLogEntry entry) => new()
     {
+        BodyKey = entry.BodyKey,
+        TargetRegion = HexString(entry.TargetRegion),
         GameHour = entry.GameHour,
         DefId = entry.DefId,
         Choice = entry.Choice,
@@ -935,6 +937,8 @@ public sealed class CampaignStore
 
     private static CampaignEventLogEntry ToEventLogEntry(EventLogDto stored) => new()
     {
+        BodyKey = stored.BodyKey,
+        TargetRegion = TryParseHex(stored.TargetRegion, out var region) ? (ulong)region : null,
         GameHour = stored.GameHour,
         DefId = stored.DefId,
         Choice = stored.Choice,
@@ -1166,6 +1170,8 @@ public sealed class CampaignStore
 
     private sealed class EventLogDto
     {
+        public string? BodyKey { get; set; }
+        public string? TargetRegion { get; set; }
         public double GameHour { get; set; }
         public string DefId { get; set; } = string.Empty;
         public string? Choice { get; set; }

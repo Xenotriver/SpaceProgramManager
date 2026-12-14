@@ -75,9 +75,10 @@ public static class EventCatalogue
     public static EventDefinition DustStorm { get; } = new()
     {
         Id = DustStormId,
+        // Legacy pending decisions remain resolvable. New storms run on the environmental clock.
         DisplayName = "Dust Storm",
         Description = "A regional front is rolling across the outpost. Power output will suffer until it passes.",
-        Weight = 3.0,
+        Weight = 0.0,
         TargetsRegion = true,
         Choices = new[]
         {
@@ -235,7 +236,7 @@ public static class EventCatalogue
     {
         var total = All.Sum(item => Math.Max(0.0, item.Weight));
         if (total <= 0.0)
-            return DustStorm;
+            return SupplyDrop;
 
         var cursor = Math.Clamp(roll, 0.0, 0.999999999) * total;
         foreach (var item in All)

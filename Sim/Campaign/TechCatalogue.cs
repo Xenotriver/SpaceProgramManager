@@ -74,7 +74,7 @@ public static class TechCatalogue
         {
             Id = "advanced_habitats",
             DisplayName = "Advanced Habitats",
-            Description = "Pressurised modules for larger crews.",
+            Description = "Larger modules and shielding that halves dust and impact losses.",
             Tier = 1,
             ScienceCost = 60.0,
             UnlockedBuildingIds = new[] { "habitat_module_large" },
@@ -112,7 +112,7 @@ public static class TechCatalogue
         {
             Id = "deep_space_comms",
             DisplayName = "Deep Space Comms",
-            Description = "Relay network for interplanetary operations.",
+            Description = "Relay towers, storm-resistant radios and half the solar storm power loss.",
             Tier = 3,
             ScienceCost = 150.0,
             Prerequisites = new[] { "radio_astronomy" },
