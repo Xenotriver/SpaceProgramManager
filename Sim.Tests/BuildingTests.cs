@@ -502,7 +502,7 @@ public class BuildingTests
     [Fact]
     public void MoonBuildings_AllowedBiomeIdsExistInRealBake()
     {
-        var root = TryFindRealDataRoot();
+        var root = TestBakes.Find();
         if (root is null)
             return;
 
@@ -594,7 +594,7 @@ public class BuildingTests
     [Fact]
     public void EarthBuildings_AllowedBiomeIdsExistInRealBake()
     {
-        var root = TryFindRealDataRoot("earth");
+        var root = TestBakes.Find("earth");
         if (root is null)
             return;
 
@@ -648,7 +648,7 @@ public class BuildingTests
     [Fact]
     public void MarsBuildings_AllowedBiomeIdsExistInRealBake()
     {
-        var root = TryFindRealDataRoot("mars");
+        var root = TestBakes.Find("mars");
         if (root is null)
             return;
 
@@ -705,21 +705,6 @@ public class BuildingTests
         }
 
         throw new InvalidOperationException("Test region has no boundary cell.");
-    }
-
-    private static string? TryFindRealDataRoot(string bodyKey = "moon")
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "data", bodyKey, "manifest.json")))
-                return Path.Combine(directory.FullName, "data");
-
-            directory = directory.Parent;
-        }
-
-        return null;
     }
 
     [Fact]

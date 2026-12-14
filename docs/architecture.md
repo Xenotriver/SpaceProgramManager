@@ -272,6 +272,13 @@ finds the data root (explicit path, `SPM_DATA`, or upward search), loads
 The manifest's `bodyKey`, resolutions, region count and `generatedUtc` form the
 bake fingerprint used by the save gate.
 
+The [surface integration tests](development.md#surface-integration) select
+one data root per run. In CI the pipeline writes synthetic fixtures to
+`SPM_DATA`. At matching coordinates the tests compare H3 identity, biome
+access, signed heights, score factors and travel times. Only real Earth
+uses named geographic expectations. See [D63](decisions.md#d63--verify-surface-data-and-simulation-together)
+for the model limits and save policy.
+
 ### Tile format (v1)
 
 `manifest.json` lists every region with `index`, `dominantBiome`, `hexCount`,

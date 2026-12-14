@@ -225,6 +225,15 @@ jobs:
           run_smoke earth earth-area-iso --view=area --region=590500691156402175 --projection=iso
           run_smoke earth earth-fleet --view=area --fleet
 
+          # M6.5: run the site overlay and timed fine-cell routing together.
+          for body in moon mars earth; do
+            region=589971619905011711
+            if [ "$body" = earth ]; then region=590500691156402175; fi
+            run_smoke "$body" "$body-site-route" --view=region "--region=$region" --overlay=score --route=84,85
+            grep -Fq 'site scores: 343 hexes' "$RUNNER_TEMP/spm-ci-$body-site-route.log"
+            grep -Eq 'route: 84 -> 85 · [1-9][0-9]* legs' "$RUNNER_TEMP/spm-ci-$body-site-route.log"
+          done
+
           # M6 agency flight centre and offline lunar trajectory preview.
           run_smoke earth earth-mission-assembly --flight-control=assembly
           grep -q 'flight control: body=earth' "$RUNNER_TEMP/spm-ci-earth-mission-assembly.log"
