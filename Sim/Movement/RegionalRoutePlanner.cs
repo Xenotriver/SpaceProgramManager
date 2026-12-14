@@ -1,6 +1,5 @@
 using H3;
 using H3.Algorithms;
-using Sim.Biomes;
 using Sim.Hex;
 using Sim.World;
 
@@ -36,330 +35,173 @@ public sealed record RegionalRoutePlan(
 }
 
 /// <summary>
-/// Fastest fine-hex route between two cells anywhere on a body.
-///
-/// Region tiles stay opaque and are loaded on demand through <see cref="BodyWorld"/>.
-/// The planner first A*-s over the coarse H3 region graph, then reuses
-/// <see cref="RoutePlanner"/> inside each region between the chosen border hexes.
-/// Edge costs use the same <see cref="MovementModel"/> as the existing local
-/// preview, including the destination crater and biome rank change.
+/// Select a corridor on the region graph, then optimise travel time on all
+/// fine cells in that corridor, including the approaches to each crossing.
 /// </summary>
-public sealed class RegionalRoutePlanner
+public static class RegionalRoutePlanner
 {
-    private readonly BodyWorld _world;
-    private readonly double _speedKmh;
-    private readonly TerrainMode _mode;
-    private readonly Dictionary<ulong, RegionTile> _tiles = new();
-    private readonly Dictionary<ulong, Dictionary<ulong, int>> _ordinals = new();
-    private readonly Dictionary<ulong, int[][]> _adjacency = new();
-    private readonly Dictionary<(ulong From, ulong To), BorderCrossing> _crossings = new();
-    private readonly Dictionary<ulong, H3Index> _centers = new();
+    private readonly record struct Cell(RegionTile Tile, int Ordinal)
+    {
+        public H3Index Index => Tile.Cells[Ordinal];
+        public ulong Region => Tile.Entry.Index;
+    }
 
-    private RegionalRoutePlanner(BodyWorld world, double speedKmh, TerrainMode mode)
+    /// <summary>Single-tile preview. Local ids are the original tile ordinals.</summary>
+    public static RoutePlan? PlanLocal(BodyWorld world, RegionTile tile, int start, int goal,
+        double baseSpeedKmh, TerrainMode mode = TerrainMode.Land)
+    {
+        var cells = Cells([tile]);
+        return PlanFine(world, cells, start, goal, baseSpeedKmh, mode);
+    }
+
+    public static RegionalRoutePlan? Plan(
+        BodyWorld world, ulong fromRegion, ulong fromHex, ulong toRegion, ulong toHex,
+        double baseSpeedKmh, TerrainMode mode = TerrainMode.Land)
     {
         ArgumentNullException.ThrowIfNull(world);
-        if (speedKmh <= 0.0)
-            throw new ArgumentOutOfRangeException(nameof(speedKmh), "Base speed must be positive.");
+        if (!double.IsFinite(baseSpeedKmh) || baseSpeedKmh <= 0)
+            throw new ArgumentOutOfRangeException(nameof(baseSpeedKmh));
 
-        _world = world;
-        _speedKmh = speedKmh;
-        _mode = mode;
-    }
-
-    /// <summary>Plans a route, or returns <see langword="null"/> when unreachable.</summary>
-    public static RegionalRoutePlan? Plan(
-        BodyWorld world,
-        ulong fromRegion,
-        ulong fromHex,
-        ulong toRegion,
-        ulong toHex,
-        double baseSpeedKmh,
-        TerrainMode mode = TerrainMode.Land)
-        => new RegionalRoutePlanner(world, baseSpeedKmh, mode)
-            .Plan(fromRegion, fromHex, toRegion, toHex);
-
-    private RegionalRoutePlan? Plan(ulong fromRegion, ulong fromHex, ulong toRegion, ulong toHex)
-    {
-        if (!_world.TryGetRegionEntry(fromRegion, out _)
-            || !_world.TryGetRegionEntry(toRegion, out _))
-            return null;
-
-        if (!TryOrdinal(fromRegion, fromHex, out var fromOrdinal)
-            || !TryOrdinal(toRegion, toHex, out var toOrdinal))
-            return null;
-
-        if (!MovementModel.CanEnter(BiomeAt(fromRegion, fromOrdinal), _mode)
-            || !MovementModel.CanEnter(BiomeAt(toRegion, toOrdinal), _mode))
-            return null;
-
-        var legs = new List<RegionalRouteLeg>();
-
-        if (fromRegion == toRegion)
+        var tiles = new Dictionary<ulong, RegionTile>();
+        RegionTile Tile(ulong region)
         {
-            var direct = LocalPlan(fromRegion, fromOrdinal, toOrdinal);
-            if (direct is null)
-                return null;
-
-            AddLocal(legs, fromRegion, direct);
-            return Finish(legs);
+            if (!tiles.TryGetValue(region, out var tile))
+                tiles[region] = tile = world.GetRegion(region);
+            return tile;
         }
 
-        var regionPath = PlanRegionPath(fromRegion, toRegion);
-        if (regionPath is null)
-            return null;
-
-        var entryRegion = fromRegion;
-        var entryOrdinal = fromOrdinal;
-
-        for (var i = 0; i < regionPath.Count - 1; i++)
+        bool ValidEndpoint(ulong region, ulong hex)
         {
-            var current = regionPath[i];
-            var next = regionPath[i + 1];
-            var crossing = Crossing(current, next);
-            if (crossing is null)
-                return null;
-
-            var edge = crossing.Value;
-            var local = LocalPlan(entryRegion, entryOrdinal, edge.FromOrdinal);
-            if (local is null)
-                return null;
-
-            AddLocal(legs, entryRegion, local);
-            legs.Add(new RegionalRouteLeg(
-                current,
-                (ulong)Tile(current).Cells[edge.FromOrdinal],
-                next,
-                (ulong)Tile(next).Cells[edge.ToOrdinal],
-                edge.DistanceKm,
-                edge.Hours));
-
-            entryRegion = next;
-            entryOrdinal = edge.ToOrdinal;
+            if (!world.TryGetRegionEntry(region, out _)) return false;
+            var tile = Tile(region);
+            for (int i = 0; i < tile.HexCount; i++)
+                if ((ulong)tile.Cells[i] == hex)
+                    return MovementModel.CanEnter(tile.Biome(i, world.Biomes), mode);
+            return false;
         }
 
-        var last = LocalPlan(toRegion, entryOrdinal, toOrdinal);
-        if (last is null)
+        if (!ValidEndpoint(fromRegion, fromHex) || !ValidEndpoint(toRegion, toHex))
             return null;
 
-        AddLocal(legs, toRegion, last);
-        return Finish(legs);
+        var corridor = RegionPath(world, fromRegion, toRegion, mode, Tile);
+        if (corridor is null) return null;
+        var cells = Cells(IncludeAlternatives(world, corridor).Select(Tile));
+        var start = Array.FindIndex(cells, c => (ulong)c.Index == fromHex);
+        var goal = Array.FindIndex(cells, c => (ulong)c.Index == toHex);
+        var route = PlanFine(world, cells, start, goal, baseSpeedKmh, mode);
+        if (route is null) return null;
+
+        var legs = route.Legs.Select(leg =>
+        {
+            var a = cells[leg.From];
+            var b = cells[leg.To];
+            return new RegionalRouteLeg(a.Region, (ulong)a.Index, b.Region, (ulong)b.Index,
+                leg.DistanceKm, leg.Hours);
+        }).ToArray();
+        return new RegionalRoutePlan(legs, route.TotalDistanceKm, route.TotalHours);
     }
 
-    private static RegionalRoutePlan Finish(List<RegionalRouteLeg> legs)
-        => new(
-            legs,
-            legs.Sum(leg => leg.DistanceKm),
-            legs.Sum(leg => leg.Hours));
+    private static Cell[] Cells(IEnumerable<RegionTile> tiles)
+        => tiles.SelectMany(tile => tile.Cells.Select((_, i) => new Cell(tile, i))).ToArray();
 
-    private static void AddLocal(
-        List<RegionalRouteLeg> legs,
-        ulong region,
-        RoutePlan local)
+    // At a bend either of two regions can connect the same pair of tiles.
+    // Let fine A* choose between them using actual grades and water access.
+    private static IEnumerable<ulong> IncludeAlternatives(BodyWorld world, List<ulong> path)
     {
-        foreach (var leg in local.Legs)
+        var seen = new HashSet<ulong>(path);
+        foreach (var region in path) yield return region;
+        for (int i = 2; i < path.Count; i++)
         {
-            legs.Add(new RegionalRouteLeg(
-                region, (ulong)leg.From, region, (ulong)leg.To,
-                leg.DistanceKm, leg.Hours));
+            var exits = HexGrid.Neighbors(new H3Index(path[i]));
+            foreach (var entry in HexGrid.Neighbors(new H3Index(path[i - 2])))
+            {
+                var id = (ulong)entry;
+                if (exits.Any(exit => (ulong)exit == id) && seen.Add(id) && world.TryGetRegionEntry(id, out _))
+                    yield return id;
+            }
         }
     }
 
-    private RoutePlan? LocalPlan(ulong region, int from, int to)
+    private static RoutePlan? PlanFine(BodyWorld world, Cell[] cells, int start, int goal,
+        double speedKmh, TerrainMode mode)
     {
-        var tile = Tile(region);
-        if (from == to)
-            return new RoutePlan(Array.Empty<RouteLeg>(), 0.0, 0.0);
+        var ids = new Dictionary<ulong, int>(cells.Length);
+        for (int i = 0; i < cells.Length; i++)
+            ids.Add((ulong)cells[i].Index, i);
 
-        var adjacency = Adjacency(region);
-        return RoutePlanner.Plan(
-            from,
-            to,
-            adjacency,
-            ordinal => BiomeAt(region, ordinal),
-            ordinal => tile.Crater(ordinal),
-            (a, b) => HexGrid.DistanceKm(tile.Cells[a], tile.Cells[b], _world.Manifest.Body.RadiusKm),
-            _speedKmh,
-            _mode,
-            ordinal => tile.ElevationM(ordinal));
+        var adjacency = new int[cells.Length][];
+        for (int i = 0; i < cells.Length; i++)
+        {
+            var adjacent = new List<int>(6);
+            foreach (var n in cells[i].Index.GridDiskDistances(1))
+                if (n.Distance == 1 && ids.TryGetValue((ulong)n.Index, out var id))
+                    adjacent.Add(id);
+            adjacency[i] = adjacent.ToArray();
+        }
+
+        return RoutePlanner.Plan(start, goal, adjacency,
+            i => cells[i].Tile.Biome(cells[i].Ordinal, world.Biomes),
+            i => cells[i].Tile.Crater(cells[i].Ordinal),
+            (a, b) => HexGrid.DistanceKm(cells[a].Index, cells[b].Index, world.Manifest.Body.RadiusKm),
+            speedKmh, mode, i => cells[i].Tile.ElevationM(cells[i].Ordinal));
     }
 
-    private Biome BiomeAt(ulong region, int ordinal)
-        => _world.Biomes[Tile(region).BiomeCode(ordinal)];
-
-    private List<ulong>? PlanRegionPath(ulong start, ulong goal)
+    // Coarse A* uses kilometres for both edge weights and the great-circle
+    // lower bound. Only fine-cell travel times contribute to the actual ETA.
+    private static List<ulong>? RegionPath(BodyWorld world, ulong start, ulong goal,
+        TerrainMode mode, Func<ulong, RegionTile> tile)
     {
-        var best = new Dictionary<ulong, double> { [start] = 0.0 };
-        var cameFrom = new Dictionary<ulong, ulong>();
+        if (start == goal) return [start];
+        var unrestricted = world.Biomes.All.All(b => MovementModel.CanEnter(b, mode));
+        var best = new Dictionary<ulong, double> { [start] = 0 };
+        var previous = new Dictionary<ulong, ulong>();
         var closed = new HashSet<ulong>();
         var open = new PriorityQueue<ulong, double>();
-        open.Enqueue(start, Heuristic(start));
-
+        open.Enqueue(start, 0);
         while (open.TryDequeue(out var current, out _))
         {
-            if (!closed.Add(current))
-                continue;
-
+            if (!closed.Add(current)) continue;
             if (current == goal)
             {
                 var path = new List<ulong> { goal };
-                for (var node = goal; node != start; node = cameFrom[node])
-                {
-                    if (!cameFrom.TryGetValue(node, out var previous))
-                        return null;
-
-                    path.Add(previous);
-                }
-
+                for (var node = goal; node != start; node = previous[node])
+                    path.Add(previous[node]);
                 path.Reverse();
                 return path;
             }
 
-            foreach (var neighbour in HexGrid.Neighbors(new H3Index(current)))
+            var center = new H3Index(current);
+            foreach (var neighbour in HexGrid.Neighbors(center))
             {
                 var next = (ulong)neighbour;
-                if (closed.Contains(next) || !_world.TryGetRegionEntry(next, out _))
-                    continue;
-
-                var crossing = Crossing(current, next);
-                if (crossing is null)
-                    continue;
-
-                var tentative = best[current] + crossing.Value.Hours;
-                if (tentative >= best.GetValueOrDefault(next, double.PositiveInfinity))
-                    continue;
-
-                best[next] = tentative;
-                cameFrom[next] = current;
-                open.Enqueue(next, tentative + Heuristic(next));
+                if (closed.Contains(next) || !world.TryGetRegionEntry(next, out _)) continue;
+                var km = best[current] + HexGrid.DistanceKm(center, neighbour, world.Manifest.Body.RadiusKm);
+                if (km >= best.GetValueOrDefault(next, double.PositiveInfinity)) continue;
+                if (!unrestricted && !HasCrossing(tile(current), tile(next), world, mode)) continue;
+                best[next] = km;
+                previous[next] = current;
+                var remaining = next == goal ? 0 :
+                    HexGrid.DistanceKm(neighbour, new H3Index(goal), world.Manifest.Body.RadiusKm);
+                open.Enqueue(next, km + remaining);
             }
         }
-
         return null;
-
-        double Heuristic(ulong region)
-            => HexGrid.DistanceKm(Center(region), Center(goal), _world.Manifest.Body.RadiusKm)
-               / (_speedKmh * MovementModel.MaxSpeedMultiplier(_mode));
     }
 
-    private BorderCrossing? Crossing(ulong fromRegion, ulong toRegion)
+    private static bool HasCrossing(RegionTile from, RegionTile to, BodyWorld world, TerrainMode mode)
     {
-        var key = (fromRegion, toRegion);
-        if (_crossings.TryGetValue(key, out var cached))
-            return cached;
+        var destinations = new HashSet<ulong>();
+        for (int i = 0; i < to.HexCount; i++)
+            if (MovementModel.CanEnter(to.Biome(i, world.Biomes), mode))
+                destinations.Add((ulong)to.Cells[i]);
+        if (destinations.Count == 0) return false;
 
-        var from = Tile(fromRegion);
-        var to = Tile(toRegion);
-        var toOrdinals = Ordinals(toRegion);
-        var radiusKm = _world.Manifest.Body.RadiusKm;
-
-        BorderCrossing? best = null;
-
-        for (var i = 0; i < from.Cells.Count; i++)
+        for (int i = 0; i < from.HexCount; i++)
         {
-            foreach (var neighbour in from.Cells[i].GridDiskDistances(1))
-            {
-                if (neighbour.Distance != 1
-                    || (ulong)HexGrid.Region(neighbour.Index, _world.RegionResolution) != toRegion
-                    || !toOrdinals.TryGetValue((ulong)neighbour.Index, out var destination))
-                    continue;
-
-                var km = HexGrid.DistanceKm(from.Cells[i], neighbour.Index, radiusKm);
-                var multiplier = MovementModel.SpeedMultiplierFromGrade(
-                    BiomeAt(fromRegion, i),
-                    BiomeAt(toRegion, destination),
-                    from.ElevationM(i),
-                    to.ElevationM(destination),
-                    km,
-                    to.Crater(destination),
-                    _mode);
-                if (multiplier <= 0.0)
-                    continue;
-
-                var hours = MovementModel.TravelTimeHours(km, _speedKmh, multiplier);
-
-                if (best is not null && hours >= best.Value.Hours)
-                    continue;
-
-                best = new BorderCrossing(i, destination, km, hours);
-            }
+            if (!MovementModel.CanEnter(from.Biome(i, world.Biomes), mode)) continue;
+            foreach (var n in from.Cells[i].GridDiskDistances(1))
+                if (n.Distance == 1 && destinations.Contains((ulong)n.Index)) return true;
         }
-
-        if (best is not null)
-            _crossings[key] = best.Value;
-
-        return best;
-    }
-
-    private readonly record struct BorderCrossing(
-        int FromOrdinal,
-        int ToOrdinal,
-        double DistanceKm,
-        double Hours);
-
-    private bool TryOrdinal(ulong region, ulong hex, out int ordinal)
-        => Ordinals(region).TryGetValue(hex, out ordinal);
-
-    private Dictionary<ulong, int> Ordinals(ulong region)
-    {
-        if (!_ordinals.TryGetValue(region, out var map))
-        {
-            var tile = Tile(region);
-            map = new Dictionary<ulong, int>(tile.HexCount);
-            for (var i = 0; i < tile.Cells.Count; i++)
-                map[(ulong)tile.Cells[i]] = i;
-
-            _ordinals[region] = map;
-        }
-
-        return map;
-    }
-
-    private int[][] Adjacency(ulong region)
-    {
-        if (!_adjacency.TryGetValue(region, out var adjacency))
-        {
-            var cells = Tile(region).Cells;
-            var ordinals = Ordinals(region);
-            adjacency = new int[cells.Count][];
-
-            for (var i = 0; i < cells.Count; i++)
-            {
-                var neighbours = new List<int>(6);
-                foreach (var neighbour in cells[i].GridDiskDistances(1))
-                {
-                    if (neighbour.Distance == 1
-                        && ordinals.TryGetValue((ulong)neighbour.Index, out var ordinal))
-                        neighbours.Add(ordinal);
-                }
-
-                adjacency[i] = neighbours.ToArray();
-            }
-
-            _adjacency[region] = adjacency;
-        }
-
-        return adjacency;
-    }
-
-    private RegionTile Tile(ulong region)
-    {
-        if (!_tiles.TryGetValue(region, out var tile))
-        {
-            tile = _world.GetRegion(region);
-            _tiles[region] = tile;
-        }
-
-        return tile;
-    }
-
-    private H3Index Center(ulong region)
-    {
-        if (!_centers.TryGetValue(region, out var center))
-        {
-            center = new H3Index(region);
-            _centers[region] = center;
-        }
-
-        return center;
+        return false;
     }
 }

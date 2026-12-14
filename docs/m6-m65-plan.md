@@ -127,8 +127,9 @@ orbit. Those gameplay approximations are described in the architecture guide.
   with batteries that charge, discharge and persist. Refine the polar horizon with
   the LOLA terrain source at a finer angular scale than the fine hex when
   available.
-- Rover grades use the elevation difference and travelled distance, including
-  cross-region legs. This is implemented; route timing needs gameplay review.
+- **Rover grade complete (#4).** Preview and dispatch share [directed grade
+  costs](architecture.md#rover-and-barge-routing). Tests cover elevation-driven
+  detours, boundary crossings, missing samples and water-only barge travel.
 
 ## Save and delivery sequence
 

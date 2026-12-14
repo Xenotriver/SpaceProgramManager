@@ -21,6 +21,65 @@ namespace Sim.Tests;
 /// </summary>
 public class RoverTests
 {
+    [Theory]
+    [InlineData(false, TerrainMode.Land)]
+    [InlineData(true, TerrainMode.Waterborne)]
+    public void BorderLegMatchesLocalGradeAndUsesRealHexIds(bool water, TerrainMode mode)
+    {
+        using var fixture = new RoverFixture(water, secondElevation: 30);
+        using var world = fixture.Open();
+        var first = (ulong)fixture.FirstRegion;
+        var second = (ulong)fixture.SecondRegion;
+        var a = world.GetRegion(first);
+        var b = world.GetRegion(second);
+        var pair = (from cell in a.Cells
+                    from adjacent in HexGrid.Neighbors(cell)
+                    where (ulong)HexGrid.Region(adjacent, world.RegionResolution) == second
+                    select (From: (ulong)cell, To: (ulong)adjacent)).First();
+        RegionalRoutePlan Forward() => RegionalRoutePlanner.Plan(world, first, pair.From,
+            second, pair.To, 8, mode)!;
+        var forward = Forward();
+        var reverse = RegionalRoutePlanner.Plan(world, second, pair.To, first, pair.From, 8, mode)!;
+        var crossing = Assert.Single(forward.Legs);
+        Assert.Single(reverse.Legs);
+        Assert.Equal(pair.From, crossing.FromHex);
+        Assert.Equal(pair.To, crossing.ToHex);
+        Assert.Equal(crossing, Assert.Single(Forward().Legs));
+        var km = HexGrid.DistanceKm(new H3Index(pair.From), new H3Index(pair.To), world.Manifest.Body.RadiusKm);
+        var local = RoutePlanner.Plan(0, 1, [[1], [0]], i => (i == 0 ? a : b).Biome(0, world.Biomes),
+            _ => CraterKind.None, (_, _) => km, 8, mode, i => 30 * i)!;
+        Assert.Equal(local.TotalHours, forward.TotalHours);
+        Assert.Equal(local.TotalDistanceKm, forward.TotalDistanceKm);
+        if (water)
+        {
+            Assert.Equal(km / (8 * 1.1), forward.TotalHours);
+            Assert.Equal(forward.TotalHours, reverse.TotalHours);
+        }
+        else
+            Assert.True(forward.TotalHours > reverse.TotalHours);
+    }
+
+    [Fact]
+    public void RaisingTheArrivalCellAtTheBorderMovesTheCrossing()
+    {
+        using var fixture = new RoverFixture();
+        RegionalRoutePlan Plan()
+        {
+            using var world = fixture.Open();
+            return RegionalRoutePlanner.Plan(world,
+                (ulong)fixture.FirstRegion, (ulong)fixture.FirstCells[fixture.FirstCenter],
+                (ulong)fixture.SecondRegion, (ulong)fixture.SecondCells[fixture.SecondCenter], 8)!;
+        }
+
+        var flat = Plan();
+        var ridge = flat.Legs.First(l => l.FromRegion != l.ToRegion).ToHex;
+        Assert.NotEqual(flat.GoalHex, ridge);
+        fixture.Save(raisedHex: ridge);
+        var detour = Plan();
+        Assert.DoesNotContain(detour.Legs, leg => leg.ToHex == ridge);
+        Assert.Equal(detour.Legs.ToArray(), Plan().Legs.ToArray());
+    }
+
     [Fact]
     public void RegionalRoute_CrossesAdjacentRegionsWithMovementCosts()
     {
@@ -40,6 +99,13 @@ public class RoverTests
         Assert.True(plan.RegionCrossings >= 1);
         Assert.Equal((ulong)fixture.FirstRegion, plan.StartRegion);
         Assert.Equal((ulong)fixture.SecondRegion, plan.GoalRegion);
+        Assert.Equal((ulong)fixture.FirstCells[fixture.FirstCenter], plan.StartHex);
+        Assert.Equal((ulong)fixture.SecondCells[fixture.SecondCenter], plan.GoalHex);
+        Assert.Equal(plan.Legs.Sum(l => l.Hours), plan.TotalHours);
+        for (int i = 1; i < plan.LegCount; i++)
+            Assert.Equal(plan.Legs[i - 1].ToHex, plan.Legs[i].FromHex);
+        foreach (var leg in plan.Legs)
+            Assert.Equal(1, HexGrid.GridDistance(new H3Index(leg.FromHex), new H3Index(leg.ToHex)));
         Assert.True(plan.TotalDistanceKm > 0.0);
         Assert.True(plan.TotalHours > 0.0);
         Assert.All(plan.Legs, leg => Assert.True(leg.DistanceKm > 0.0 && leg.Hours > 0.0));
@@ -89,6 +155,11 @@ public class RoverTests
 
         Assert.NotNull(plan);
         Assert.Equal(0, plan.RegionCrossings);
+        var preview = RegionalRoutePlanner.PlanLocal(world, world.GetRegion((ulong)fixture.FirstRegion),
+            0, fixture.FirstCells.Count - 1, CampaignDefaults.DefaultRoverSpeedKmh)!;
+        Assert.Equal(preview.TotalDistanceKm, plan.TotalDistanceKm);
+        Assert.Equal(preview.TotalHours, plan.TotalHours);
+        Assert.Equal(preview.Legs.Select(l => (ulong)fixture.FirstCells[l.To]), plan.Legs.Select(l => l.ToHex));
         Assert.All(plan.Legs, leg => Assert.Equal((ulong)fixture.FirstRegion, leg.FromRegion));
     }
 
@@ -348,7 +419,7 @@ public class RoverTests
         private const int RegionResolution = 3;
         private const string BodyKey = "rover-test";
 
-        public RoverFixture(bool water = false)
+        public RoverFixture(bool water = false, short secondElevation = 0)
         {
             Water = water;
             FirstRegion = HexGrid.FromLatLon(0.41590091884368713, 0.23004777276206262, RegionResolution);
@@ -365,7 +436,7 @@ public class RoverTests
 
             Root = Path.Combine(Path.GetTempPath(), "spm-rover-tests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(Root, BodyKey));
-            Save();
+            Save(secondElevation);
         }
 
         public H3Index FirstRegion { get; }
@@ -429,7 +500,7 @@ public class RoverTests
                     .All(cell => ordinals.ContainsKey((ulong)cell.Index)));
         }
 
-        private void Save()
+        public void Save(short secondElevation = 0, ulong? raisedHex = null)
         {
             var regions = new[] { FirstRegion, SecondRegion };
             var lengths = new List<long>();
@@ -455,7 +526,9 @@ public class RoverTests
                     record[0] = Water ? (byte)1 : (byte)0;
                     for (var i = 0; i < cells.Count; i++)
                     {
-                        BinaryPrimitives.WriteInt16LittleEndian(record.AsSpan(1), 0);
+                        var height = region == SecondRegion ? secondElevation : (short)0;
+                        if ((ulong)cells[i] == raisedHex) height = 1000;
+                        BinaryPrimitives.WriteInt16LittleEndian(record.AsSpan(1), height);
                         record[3] = 0;
                         stream.Write(record);
                     }

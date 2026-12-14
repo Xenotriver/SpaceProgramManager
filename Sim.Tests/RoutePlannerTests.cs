@@ -30,9 +30,8 @@ public class RoutePlannerTests
     };
 
     [Fact]
-    public void UphillReturn_IsSlowerThanDownhillLeg()
+    public void MissingSamples_DoNotInventASlopeFromBiomeRanks()
     {
-        // 0 = mare, 1 = midlands: one leg up, the same leg back down.
         var neighbours = new[] { new[] { 1 }, new[] { 0 } };
         var biomes = new[] { Mare, Midlands };
 
@@ -41,9 +40,9 @@ public class RoutePlannerTests
 
         Assert.NotNull(up);
         Assert.NotNull(down);
-        Assert.Equal(MovementModel.UphillSpeedMultiplier, up!.Legs[0].SpeedMultiplier);
-        Assert.Equal(MovementModel.DownhillSpeedMultiplier, down!.Legs[0].SpeedMultiplier);
-        Assert.True(down.TotalHours < up.TotalHours);
+        Assert.Equal(1, up.Legs[0].SpeedMultiplier);
+        Assert.Equal(1, down.Legs[0].SpeedMultiplier);
+        Assert.Equal(up.TotalHours, down.TotalHours);
     }
 
     [Fact]
@@ -73,31 +72,26 @@ public class RoutePlannerTests
         var plan = RoutePlanner.Plan(
             0, 1, neighbours, id => biomes[id],
             id => id == 1 ? CraterKind.SingleCell : CraterKind.None,
-            (_, _) => 1.0, 10.0);
+            (_, _) => 1.0, 10.0, elevationM: id => 200 * id);
 
         Assert.NotNull(plan);
         Assert.Equal(MovementModel.SingleCellCraterSpeedMultiplier, plan!.Legs[0].SpeedMultiplier);
     }
 
     [Fact]
-    public void PrefersLongerFlatDetourOverShortUphillClimb()
+    public void RaisedRidgeChangesTheFastestRouteWithinOneBiome()
     {
-        // 0 -> 2 is a short uphill climb; 0 -> 1 -> 2 is two flat steps of the
-        // same length each, so it must win on time.
-        var neighbours = new[]
-        {
-            new[] { 1, 2 },
-            new[] { 0, 2 },
-            new[] { 0, 1 },
-        };
-        var biomes = new[] { Mare, Mare, Highlands };
-        var distance = (int from, int to) => from == 0 && to == 2 ? 3.0 : 1.0;
-
-        var plan = RoutePlanner.Plan(0, 2, neighbours, id => biomes[id], _ => CraterKind.None, distance, 10.0);
-
-        Assert.NotNull(plan);
-        Assert.Equal(2, plan!.LegCount);
-        Assert.Equal(new[] { 0, 1, 2 }, new[] { plan.Start, plan.Legs[0].To, plan.Goal });
+        int[][] neighbours = [[1, 3], [0, 2], [1, 3], [0, 2]];
+        double[] x = [0, 1, 2, 1], y = [0, 0, 0, 0.75];
+        double Distance(int a, int b) => Math.Sqrt(Math.Pow(x[a] - x[b], 2) + Math.Pow(y[a] - y[b], 2));
+        RoutePlan Plan(double rise) => RoutePlanner.Plan(0, 2, neighbours, _ => Mare,
+            _ => CraterKind.None, Distance, 10, elevationM: id => id == 1 ? rise : 0)!;
+        Assert.Equal(1, Plan(0).Legs[0].To);
+        var detour = Plan(200);
+        Assert.Equal(3, detour.Legs[0].To);
+        Assert.Equal(2.5, detour.TotalDistanceKm);
+        Assert.Equal(0.25, detour.TotalHours);
+        Assert.Equal(detour.Legs.ToArray(), Plan(200).Legs.ToArray());
     }
 
     [Fact]

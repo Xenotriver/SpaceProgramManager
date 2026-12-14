@@ -13,7 +13,7 @@ public enum CraterKind
 /// <summary>
 /// Vessel-speed movement model (design doc §2.3).
 ///
-/// Speed is modified by the terrain rank difference between two hexes and by a crater
+/// Speed is modified by the directed grade between two hexes and by a crater
 /// overlay. The crater penalty does <b>not</b> stack with the terrain modifier: on a
 /// crater hex only the crater multiplier applies.
 /// </summary>
@@ -22,10 +22,7 @@ public static class MovementModel
     /// <summary>Steepest uphill speed is bounded so every traversable edge has finite cost.</summary>
     public const double MinimumUphillSpeedMultiplier = 0.25;
 
-    /// <summary>Uphill (moving to a higher rank): 20% speed penalty.</summary>
-    public const double UphillSpeedMultiplier = 0.80;
-
-    /// <summary>Downhill (moving to a lower rank): 15% speed bonus.</summary>
+    /// <summary>Maximum downhill speed bonus, reached at a 5% descent.</summary>
     public const double DownhillSpeedMultiplier = 1.15;
 
     /// <summary>Single-cell crater: 30% speed penalty.</summary>
@@ -64,11 +61,11 @@ public static class MovementModel
     public static double MaxSpeedMultiplier(TerrainMode mode) => mode switch
     {
         TerrainMode.Amphibious => Math.Max(DownhillSpeedMultiplier, AmphibiousWaterSpeedMultiplier),
-        TerrainMode.Waterborne => Math.Max(DownhillSpeedMultiplier, WaterborneWaterSpeedMultiplier),
+        TerrainMode.Waterborne => WaterborneWaterSpeedMultiplier,
         _ => DownhillSpeedMultiplier,
     };
 
-    /// <summary>Speed multiplier for moving from <paramref name="from"/> to <paramref name="to"/>.</summary>
+    /// <summary>Access, water and crater rules. Missing elevation means level ground.</summary>
     public static double SpeedMultiplier(
         Biome from,
         Biome to,
@@ -78,7 +75,7 @@ public static class MovementModel
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
 
-        if (!CanEnter(to, mode))
+        if (!CanEnter(from, mode) || !CanEnter(to, mode))
             return 0.0;
 
         if (to.IsWater || from.IsWater)
@@ -98,12 +95,6 @@ public static class MovementModel
                 : MultiCellCraterSpeedMultiplier;
         }
 
-        if (to.ElevationRank > from.ElevationRank)
-            return UphillSpeedMultiplier;
-
-        if (to.ElevationRank < from.ElevationRank)
-            return DownhillSpeedMultiplier;
-
         return 1.0;
     }
 
@@ -122,12 +113,11 @@ public static class MovementModel
         CraterKind crater = CraterKind.None,
         TerrainMode mode = TerrainMode.Land)
     {
-        if (!double.IsFinite(fromElevationM) || !double.IsFinite(toElevationM)
-            || !double.IsFinite(distanceKm) || distanceKm <= 0)
-            throw new ArgumentOutOfRangeException(nameof(distanceKm), "Finite elevations and positive distance are required.");
-        if (!CanEnter(to, mode)) return 0.0;
-        if (from.IsWater || to.IsWater || crater != CraterKind.None)
-            return SpeedMultiplier(from, to, crater, mode);
+        if (!double.IsFinite(distanceKm) || distanceKm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(distanceKm));
+        var terrain = SpeedMultiplier(from, to, crater, mode);
+        if (terrain != 1.0 || !double.IsFinite(fromElevationM) || !double.IsFinite(toElevationM))
+            return terrain;
 
         var grade = (toElevationM - fromElevationM) / (distanceKm * 1000.0);
         return grade >= 0
@@ -141,7 +131,9 @@ public static class MovementModel
     /// </summary>
     public static double TravelTimeHours(double distanceKm, double baseSpeedKmh, double speedMultiplier)
     {
-        if (baseSpeedKmh <= 0)
+        if (!double.IsFinite(distanceKm) || distanceKm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(distanceKm));
+        if (!double.IsFinite(baseSpeedKmh) || baseSpeedKmh <= 0)
             throw new ArgumentOutOfRangeException(nameof(baseSpeedKmh), "Base speed must be positive.");
 
         if (speedMultiplier <= 0.0)

@@ -21,7 +21,7 @@ public sealed record RoutePlan(IReadOnlyList<RouteLeg> Legs, double TotalDistanc
 /// The grid is passed in as plain integer ids plus delegates, so the planner is
 /// engine-free and testable without H3. Edge cost is the travel time of entering
 /// a cell: distance / (base speed × speed multiplier), where the multiplier comes
-/// from the terrain-rank difference and the <b>destination</b> cell's crater.
+/// from directed grade or the <b>destination</b> cell's crater.
 /// </summary>
 public static class RoutePlanner
 {
@@ -30,9 +30,10 @@ public static class RoutePlanner
     /// or returns <see langword="null"/> when the goal cannot be reached.
     /// </summary>
     /// <param name="neighbours">Adjacency list, indexed by cell id.</param>
-    /// <param name="biomeOf">Biome of a cell (drives the uphill/downhill modifier).</param>
+    /// <param name="biomeOf">Biome of a cell (land or water access).</param>
     /// <param name="craterOf">Crater overlay of a cell (penalty applies on entry).</param>
-    /// <param name="distanceKm">Centre-to-centre distance between two adjacent cells.</param>
+    /// <param name="distanceKm">Surface distance for any pair, including the heuristic to goal.</param>
+    /// <param name="elevationM">Height in metres. Missing or non-finite samples give a flat leg.</param>
     public static RoutePlan? Plan(
         int start,
         int goal,
@@ -49,7 +50,7 @@ public static class RoutePlanner
         ArgumentNullException.ThrowIfNull(craterOf);
         ArgumentNullException.ThrowIfNull(distanceKm);
 
-        if (baseSpeedKmh <= 0)
+        if (!double.IsFinite(baseSpeedKmh) || baseSpeedKmh <= 0)
             throw new ArgumentOutOfRangeException(nameof(baseSpeedKmh), "Base speed must be positive.");
 
         var count = neighbours.Count;
@@ -69,10 +70,9 @@ public static class RoutePlanner
         var bestMultiplier = MovementModel.MaxSpeedMultiplier(mode);
 
         var best = new double[count];
-        var cameFrom = new int[count];
+        var incoming = new RouteLeg[count];
         var closed = new bool[count];
         Array.Fill(best, double.PositiveInfinity);
-        Array.Fill(cameFrom, -1);
 
         var open = new PriorityQueue<int, double>();
         best[start] = 0.0;
@@ -84,7 +84,7 @@ public static class RoutePlanner
                 continue;
 
             if (current == goal)
-                return Reconstruct(cameFrom, start, goal, biomeOf, craterOf, distanceKm, baseSpeedKmh, mode, elevationM);
+                return Reconstruct(incoming, start, goal);
 
             closed[current] = true;
             var currentBiome = biomeOf(current);
@@ -99,10 +99,8 @@ public static class RoutePlanner
                     continue;
 
                 var km = distanceKm(current, next);
-                var multiplier = elevationM is null
-                    ? MovementModel.SpeedMultiplier(currentBiome, nextBiome, craterOf(next), mode)
-                    : MovementModel.SpeedMultiplierFromGrade(currentBiome, nextBiome,
-                        elevationM(current), elevationM(next), km, craterOf(next), mode);
+                var multiplier = MovementModel.SpeedMultiplierFromGrade(currentBiome, nextBiome,
+                    elevationM?.Invoke(current) ?? 0, elevationM?.Invoke(next) ?? 0, km, craterOf(next), mode);
                 if (multiplier <= 0.0)
                     continue;
 
@@ -113,7 +111,7 @@ public static class RoutePlanner
                     continue;
 
                 best[next] = tentative;
-                cameFrom[next] = current;
+                incoming[next] = new RouteLeg(current, next, km, multiplier, hours);
                 open.Enqueue(next, tentative + Heuristic(next));
             }
         }
@@ -121,50 +119,17 @@ public static class RoutePlanner
         return null;
 
         double Heuristic(int cell)
-            => distanceKm(cell, goal) / (baseSpeedKmh * bestMultiplier);
+            => cell == goal ? 0 : distanceKm(cell, goal) / (baseSpeedKmh * bestMultiplier);
     }
 
-    private static RoutePlan Reconstruct(
-        int[] cameFrom,
-        int start,
-        int goal,
-        Func<int, Biome> biomeOf,
-        Func<int, CraterKind> craterOf,
-        Func<int, int, double> distanceKm,
-        double baseSpeedKmh,
-        TerrainMode mode,
-        Func<int, double>? elevationM)
+    private static RoutePlan Reconstruct(RouteLeg[] incoming, int start, int goal)
     {
-        var path = new List<int>();
-        for (var cell = goal; cell >= 0; cell = cameFrom[cell])
-        {
-            path.Add(cell);
-            if (cell == start)
-                break;
-        }
+        // Keep the exact directed costs that won the search.
+        var legs = new List<RouteLeg>();
+        for (var cell = goal; cell != start; cell = incoming[cell].From)
+            legs.Add(incoming[cell]);
 
-        path.Reverse();
-
-        var legs = new RouteLeg[Math.Max(0, path.Count - 1)];
-        var totalKm = 0.0;
-        var totalHours = 0.0;
-
-        for (var i = 0; i < legs.Length; i++)
-        {
-            var from = path[i];
-            var to = path[i + 1];
-            var km = distanceKm(from, to);
-            var multiplier = elevationM is null
-                ? MovementModel.SpeedMultiplier(biomeOf(from), biomeOf(to), craterOf(to), mode)
-                : MovementModel.SpeedMultiplierFromGrade(biomeOf(from), biomeOf(to),
-                    elevationM(from), elevationM(to), km, craterOf(to), mode);
-            var hours = MovementModel.TravelTimeHours(km, baseSpeedKmh, multiplier);
-
-            legs[i] = new RouteLeg(from, to, km, multiplier, hours);
-            totalKm += km;
-            totalHours += hours;
-        }
-
-        return new RoutePlan(legs, totalKm, totalHours);
+        legs.Reverse();
+        return new RoutePlan(legs, legs.Sum(leg => leg.DistanceKm), legs.Sum(leg => leg.Hours));
     }
 }

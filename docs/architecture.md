@@ -56,7 +56,7 @@ Projects: `SpaceProgramManager.slnx` → `Sim`, `Sim.Tests`, `Game`.
 |---|---|
 | `Sim/Hex` | `HexGrid`: H3 index ↔ lat/long, neighbours, parent/children, distance |
 | `Sim/Biomes` | `Biome`, `WaterKind`, `WaterPlacement`, `DominantBiomeResolver` (area share → neighbour majority → distance → priority); `Biome.IsWater` derives from the authoritative byte |
-| `Sim/Movement` | `MovementModel` (uphill ×0.8, downhill ×1.15, crater penalty, no stacking, waterborne multipliers), `TerrainMode`, `RoutePlanner` (cheapest intra-region path), `RegionalRoutePlanner` (coarse H3 region A* plus local legs) |
+| `Sim/Movement` | `MovementModel` (directed grade, crater and water rules), `TerrainMode`, `RoutePlanner` (minimum-time A*), `RegionalRoutePlanner` (H3 corridor and fine-cell graph) |
 | `Sim/World` | `BodyManifest`, `BodyWorld`, `KnownBodies`, `RegionTile`, `HexRecord`, `TileFormat`, `BiomeRegistry` |
 | `Sim/Site` | `LocalGrid` (37-cell axial disk), `SiteScore`, `SiteFactors`, `SiteScorerConfig`, `RegionTileScoring` (sunlight, comms, terrain, resources, crater clearance, water exclusion by default) |
 | `Sim/Buildings` | `BuildingDef` (18 shared IDs including `engine_factory`, plus Earth `offshore_pad`/`barge_port`), `BuildingCatalogue`, `BuildingRegistry`, `BuildingInstance` (`ParentHex` + `LocalCenter`), `BuildingStatus`, per-body biome restrictions, `buildOnWater` and local placement validation |
@@ -160,9 +160,40 @@ The interactive window search runs on a worker task and returns to the Godot
 main loop when ready. The CLI smoke path computes synchronously before frame
 sampling so its output is deterministic.
 
-For M6.5, regional rover routes now pass actual fine-hex elevations into the
-movement model, and site sunlight uses a seasonal/daylight average with the
-selected body's axial tilt. Runtime solar power remains separate work.
+### Rover and barge routing
+
+The region preview and fleet dispatch share the same fine-cell A* search.
+For each adjacent pair, `HexGrid.DistanceKm` measures great-circle distance
+between cell centres using the manifest radius in km. Directed grade
+`g = (destination metres − origin metres) / (1000 × distance km)` is a ratio.
+Leg time in hours is `km / (base speed in km/h × multiplier)`.
+
+| Leg | Speed multiplier |
+|---|---|
+| Level or climbing | max(0.25, 1 − 4g) |
+| Descending | min(1.15, 1 − 3g) |
+| Entering a single-cell / multi-cell crater on land | 0.70 / 0.80, replacing grade |
+| Waterborne, both cells water | 1.10 regardless of depth or crater |
+| Amphibious, either cell water | 0.65 regardless of grade or crater |
+
+Both endpoints must allow the unit. Land rovers cannot cross water and
+barges cannot touch land. A 50 m rise over 1 km yields 0.80, over 2 km
+0.90. A missing elevation provider or a non-finite endpoint implies zero
+grade for that leg. Access and crater rules still apply. The bake stores
+signed metre values, including valid zero and negative heights, without
+a missing-value marker. Biome ranks play no role. Non-positive or non-finite
+leg distances and base speeds are invalid. Cell means cannot resolve cliffs
+or obstacles inside a hex.
+
+For distant trips, coarse A* selects a corridor using region-centre
+distances in km and checks for traversable borders on mixed terrain.
+Alternative middle regions connecting the same two-step endpoints are
+included. Fine A* then compares approaches, crossings and exits together.
+Its time lower bound uses direct distance at the fastest permitted speed
+(×1.15 on land or amphibious, ×1.10 for barges). Only the winning fine
+legs count toward arrival. Each regional leg carries actual H3 cell IDs.
+The search is optimal within this corridor. A faster or only connected
+route outside it can be missed, for example along a winding coastline.
 
 ### Site sunlight
 
