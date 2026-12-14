@@ -116,7 +116,6 @@ public partial class ManagementView : Node2D
     private Color[] _siteFills = Array.Empty<Color>();
     private Color[] _buildingFills = Array.Empty<Color>();
     private Color[] _fills = Array.Empty<Color>();
-    private double[]? _siteScores;
     private double _siteScoreMs;
     private double _siteScoreMin;
     private double _siteScoreMax = 1.0;
@@ -287,7 +286,6 @@ public partial class ManagementView : Node2D
 
         _buildingFills = new Color[count];
         _siteFills = Array.Empty<Color>();
-        _siteScores = null;
         _siteScoreMs = 0;
         _biomeIds = new string[count];
         _ordinalByIndex.Clear();
@@ -415,7 +413,7 @@ public partial class ManagementView : Node2D
         QueueRedraw();
     }
 
-    /// <summary>Switches the colour overlay; site scores are computed on first use.</summary>
+    /// <summary>Refreshes site scores when switching to the score overlay.</summary>
     public void SetOverlay(RegionViewMode mode)
     {
         // Never show a labelled imagery overlay over biome fallback colours.
@@ -428,7 +426,7 @@ public partial class ManagementView : Node2D
         Overlay = mode;
 
         if (mode == RegionViewMode.SiteScore)
-            EnsureSiteScores();
+            RefreshSiteScores();
 
         UpdateFills();
         _meshDirty = true;
@@ -688,9 +686,9 @@ public partial class ManagementView : Node2D
         };
     }
 
-    private void EnsureSiteScores()
+    private void RefreshSiteScores()
     {
-        if (_tile is null || _siteScores is not null)
+        if (_tile is null)
             return;
 
         var count = _tile.HexCount;
@@ -698,9 +696,10 @@ public partial class ManagementView : Node2D
         var buildable = new bool[count];
 
         var stopwatch = Stopwatch.StartNew();
+        var batch = new RegionTileScoring.Batch(_world, SiteConfig);
         for (var i = 0; i < count; i++)
         {
-            var score = _tile.ScoreSite(i, _world, SiteConfig);
+            var score = batch.Score(_tile, i);
             scores[i] = score.CompositeWith(SiteConfig.Weights);
             buildable[i] = score.Factors.Buildable;
         }
@@ -741,7 +740,6 @@ public partial class ManagementView : Node2D
             fills[i] = SiteScorePalette.For(t, buildable[i]);
         }
 
-        _siteScores = scores;
         _siteFills = fills;
         UpdateFills();
         _meshDirty = true;

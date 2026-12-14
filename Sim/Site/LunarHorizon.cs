@@ -8,15 +8,15 @@ namespace Sim.Site;
 /// <summary>Local skyline from two rings of baked fine-cell elevations.</summary>
 internal static class LunarHorizon
 {
-    public static double Calculate(RegionTile tile, H3Index cell, Dictionary<ulong, int> ordinals,
-        SiteScorerConfig config)
+    public static double[] Calculate(RegionTile tile, H3Index cell, Dictionary<ulong, int> ordinals,
+        double radiusKm)
     {
         const int sectors = 24;
         var horizon = new double[sectors];
-        Array.Fill(horizon, config.MinSunElevationDeg);
+        Array.Fill(horizon, -90);
         var (lat, lon) = HexGrid.ToLatLon(cell);
         var (sinLat, cosLat) = Math.SinCos(lat * Math.PI / 180);
-        var radius = config.BodyRadiusKm * 1000;
+        var radius = radiusKm * 1000;
         var observer = radius + tile.ElevationM(ordinals[(ulong)cell]);
         foreach (var neighbor in cell.GridDiskDistances(2))
         {
@@ -33,7 +33,6 @@ internal static class LunarHorizon
             var r = radius + tile.ElevationM(i);
             var angle = Math.Atan2(r * up - observer, r * Math.Sqrt(east * east + north * north))
                 * 180 / Math.PI;
-            if (angle <= config.MinSunElevationDeg) continue;
 
             // Six neighbours in ring one, twelve in ring two. Centre each
             // approximate angular footprint on its true bearing clockwise from north.
@@ -46,7 +45,6 @@ internal static class LunarHorizon
                 horizon[bin] = Math.Max(horizon[bin], angle);
             }
         }
-        return SolarExposure.AnnualDaylightFraction(lat, config.AxialTiltDeg,
-            config.MinSunElevationDeg, horizon);
+        return horizon;
     }
 }

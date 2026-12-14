@@ -355,7 +355,7 @@ public partial class RegionView : Node2D
         _selected = -1;
 
         if (ViewMode == RegionViewMode.SiteScore)
-            EnsureSiteScores();
+            RefreshSiteScores();
 
         UpdateActiveFills();
 
@@ -761,7 +761,7 @@ public partial class RegionView : Node2D
             : Array.Empty<BuildingInstance>();
     }
 
-    /// <summary>Switches the colour overlay. Site scores are computed on first use.</summary>
+    /// <summary>Refreshes site scores when switching to the score overlay.</summary>
     public void SetViewMode(RegionViewMode mode)
     {
         // Never show a labelled imagery overlay over biome fallback colours.
@@ -774,7 +774,7 @@ public partial class RegionView : Node2D
         ViewMode = mode;
 
         if (mode == RegionViewMode.SiteScore)
-            EnsureSiteScores();
+            RefreshSiteScores();
 
         UpdateActiveFills();
         EmitSignal(SignalName.ViewModeChanged, (int)mode);
@@ -796,9 +796,9 @@ public partial class RegionView : Node2D
         }
     }
 
-    private void EnsureSiteScores()
+    private void RefreshSiteScores()
     {
-        if (_tile is null || _siteScores is not null)
+        if (_tile is null)
             return;
 
         var count = _tile.HexCount;
@@ -807,9 +807,10 @@ public partial class RegionView : Node2D
         var buildable = new bool[count];
 
         var stopwatch = Stopwatch.StartNew();
+        var batch = new RegionTileScoring.Batch(_world, SiteConfig);
         for (var i = 0; i < count; i++)
         {
-            var score = _tile.ScoreSite(i, _world, SiteConfig);
+            var score = batch.Score(_tile, i);
             scores[i] = score.CompositeWith(SiteConfig.Weights);
             _sunlight[i] = score.Factors.Sunlight;
             buildable[i] = score.Factors.Buildable;

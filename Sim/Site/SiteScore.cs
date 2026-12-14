@@ -1,4 +1,5 @@
 using H3;
+using Sim.Mission;
 using Sim.World;
 
 namespace Sim.Site;
@@ -11,7 +12,7 @@ public readonly record struct SiteFactors
     /// <summary>Fraction of the year with usable sunlight (0..1).</summary>
     public double Sunlight { get; init; }
 
-    /// <summary>Line-of-sight quality to Earth/relay (0..1). 1 = always visible.</summary>
+    /// <summary>Mean best link quality over one rotation (0..1).</summary>
     public double Comms { get; init; }
 
     /// <summary>Terrain suitability: inverse of slope/roughness (0..1).</summary>
@@ -128,7 +129,10 @@ public sealed record SiteScorerConfig
 
     /// <summary>Axial tilt in degrees (Moon ~1.54°, Earth ~23.44°).</summary>
     public double AxialTiltDeg { get; init; } = 1.54;
+    /// <summary>Local station quality at latitude and longitude in degrees, held over the forecast.</summary>
     public Func<double, double, double>? NetworkCoverage { get; init; }
+    public IReadOnlyList<SatelliteAsset> Satellites { get; init; } = [];
+    public Func<double>? GameHour { get; init; }
 
     /// <summary>Minimum sun elevation angle for "usable" power (degrees).</summary>
     public double MinSunElevationDeg { get; init; } = 5.0;

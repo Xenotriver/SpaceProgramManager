@@ -684,8 +684,12 @@ using the selected body's tilt; the old polar 100%-light shortcut is removed.
 **2026-12-14 · #2 complete.** The [site sunlight model](architecture.md#site-sunlight)
 includes directional lunar shadows from two rings of in-region fine hexes.
 The region inspector shows annual usable sunlight on the score overlay.
-Higher-resolution horizons, current solar output, batteries and body-aware
-satellite communications remain open. Retain the bake fingerprint gate and protect existing
+
+**2026-12-14 · #3 complete.** [Site communications](architecture.md#site-communications)
+use station coverage on Earth, lunar libration and terrain, Martian rotation
+and operational satellite passes. Scores average one rotation.
+Higher-resolution horizons, current solar output and batteries remain open.
+Retain the bake fingerprint gate and protect existing
 Earth saves before any rebake. The detailed acceptance brief lives in
 `~/.opencode/plan/game_development_plan.md` §11.
 
