@@ -36,11 +36,11 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
-Power diagnostics: a saved damaged solar array remains offline after reload;
-the region HUD now points to the failed producer and the `X` repair screen
-before showing a dependent factory's power deficit. No save migration is needed.
-The early-testing spontaneous hazard was reduced 50× to 0.00002 per active
-building-hour; event-choice damage and existing failures still apply.
+**M7.C1 complete (#8).** The region HUD identifies damaged generators and
+`X` distinguishes physical damage from reversible operating problems. Minor
+damage reduces production across observed and background regions. Earth has
+no spontaneous faults. Off-world research cuts technical risk by up to 80%.
+See [infrastructure reliability](architecture.md#infrastructure-reliability).
 Test tooling: `I` / Pause → Test resources provides a paged, explicit sandbox
 override of every defined stockpile material plus credits/science; edits are
 validated and saved to the active campaign, without changing the save schema.

@@ -274,8 +274,11 @@ are camelCase. Hex indices are decimal strings; RNG values are numeric `ulong`s.
   `data/earth/fluid.bin` and `fluid.json` are presentation-only and are never read
   by the campaign store or included in `BakeFingerprint`.
 - An installation's `failure` record is kept after a completed repair with
-  `repairCompleteGameHour` set; `status` says whether it is currently broken. A
-  later failure replaces the record. M5 C4 uses the existing shard fields only:
+  `repairCompleteGameHour` set. An open record indicates physical damage even
+  when `status` is `Operational` or `Idle`. M7.C1 derives capacity from severity
+  and repair state. Legacy `Damaged` records with minor damage can resume at
+  reduced capacity on the next step. Untyped damage stays offline. A later
+  failure replaces the completed record. The shard schema is unchanged.
   repair duration is derived from the static cause and severity, so no ETA is
   persisted.
 - IDs in these blocks are stable strings; definition data, rewards and event

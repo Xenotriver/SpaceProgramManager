@@ -1,10 +1,28 @@
 # Architecture
 
-How the pipeline, the simulation core, the Godot runtime, and persistence fit
-together. The runtime bakes and plays three bodies: Moon, Mars and Earth. Earth
-is the launch default when its bake exists. For
-*what is planned next*, see [`roadmap.md`](roadmap.md); for the save contract,
-see [`save-format.md`](save-format.md).
+The pipeline bakes Moon, Mars and Earth. Earth is the launch default when its
+bake exists. See the [roadmap](roadmap.md) and [save contract](save-format.md).
+
+## Infrastructure reliability
+
+Every developed region uses the same fixed step. Earth skips the technical
+roll entirely. Elsewhere, let m be the fraction of known catalogue technologies
+unlocked by the agency. Each running, undamaged installation rolls once per step
+with probability `hours × HazardPerBuildingHour × (1 − m × (1 − MatureHazardFraction))`.
+Set `CampaignState.Reliability` at construction with `ReliabilitySettings(baseRate,
+matureFraction)` to tune risk without changing saves. The defaults in
+`CampaignDefaults` give 0.000020 per hour initially, 0.000012
+halfway through research and 0.000004 at full research. Only power surges and
+leaks enter this draw. Dust and impacts are environmental damage. Explicit
+event outcomes bypass the roll on every body. Research never changes open damage.
+
+An open failure below `FailureOfflineSeverity` (0.50) leaves capacity equal to
+one minus severity. This scales generated power, material inputs and outputs,
+science and factory work. Consumers still require rated power. The shared
+parts queue uses the best available factory on its body. More severe damage,
+destruction (0.85) and ongoing repairs stop work. An unmet operating requirement
+sets an idle reason independently of damage. The next step checks it again.
+Only physical damage appears in the repair queue.
 
 ## Background simulation (M7.C0)
 

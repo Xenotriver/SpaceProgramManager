@@ -912,6 +912,7 @@ public partial class Main : Node2D
                         BuildingStatus.Planned or BuildingStatus.UnderConstruction => $"construction {building.Progress:P0}",
                         _ when building.Paused => "paused",
                         _ when building.StatusReason.Length > 0 => building.StatusReason,
+                        _ when building.HasDamage => $"damaged · {building.Capacity:P0} capacity",
                         _ => building.Status.ToString(),
                     },
                     building.Status is BuildingStatus.Operational or BuildingStatus.Idle,
@@ -1303,14 +1304,26 @@ public partial class Main : Node2D
         if (!_started || _campaign is null)
             return new ShellOverlay.MaintenanceView(0.0, Array.Empty<ShellOverlay.MaintenanceRow>());
 
+        var outages = _campaign.LoadedRegions.OrderBy(index => index)
+            .SelectMany(index => _campaign.Buildings(index)
+                .Where(b => !b.HasDamage && b.Operation == OperationState.OperationalFailure)
+                .Select(b => new ShellOverlay.MaintenanceRow(
+                    $"{index}|{b.Id}",
+                    $"{(_registry.TryGet(b.DefId, out var def) ? def?.DisplayName : b.DefId)} · healthy · idle",
+                    $"H3 {index} · {b.StatusReason}", "restore supply", false)));
         var rows = _campaign.DamagedInstallations
             .Select(item =>
             {
                 var failure = item.Building.Failure!;
                 var known = FailureCatalogue.TryGet(failure.Cause, out var cause) && cause is not null;
                 var repairing = failure.RepairStartGameHour is not null;
-                var detail = $"H3 {item.RegionIndex} · {(known ? cause!.DisplayName : failure.Cause)}"
-                    + $" · {failure.Severity:P0} severity · hp {item.Building.Health:F0}%";
+                var operation = item.Building.Operation switch
+                {
+                    OperationState.OperationalFailure => item.Building.StatusReason,
+                    OperationState.Reduced => $"{item.Building.Capacity:P0} output",
+                    _ => item.Building.Operation.ToString(),
+                };
+                var detail = $"H3 {item.RegionIndex} · {(known ? $"{cause!.Kind} · {cause.DisplayName}" : failure.Cause)}";
                 var right = repairing
                     ? "in progress"
                     : known
@@ -1320,11 +1333,12 @@ public partial class Main : Node2D
 
                 return new ShellOverlay.MaintenanceRow(
                     $"{item.RegionIndex}|{item.Building.Id}",
-                    def?.DisplayName ?? item.Building.DefId,
+                    $"{def?.DisplayName ?? item.Building.DefId} · {failure.Severity:P0} damage · {operation}",
                     detail,
                     right,
                     !repairing && known);
             })
+            .Concat(outages)
             .ToArray();
 
         return new ShellOverlay.MaintenanceView(_campaign.Meta.Credits, rows);
@@ -3868,7 +3882,7 @@ public partial class Main : Node2D
             {
                 var def = _registry.TryGet(building.DefId, out var found) ? found : null;
                 var name = def?.DisplayName ?? building.DefId;
-                var color = BuildingStatusColor(building.Status);
+                var color = BuildingStatusColor(building.MapStatus);
 
                 DrawRect(new Rect2(PanelLeft + 18, y, 12, 12), color);
                 DrawRect(new Rect2(PanelLeft + 18, y, 12, 12), new Color(0, 0, 0, 0.35f), false, 1f);
@@ -4049,7 +4063,7 @@ public partial class Main : Node2D
         var sites = _regionView.SiteCount;
         var status = sites == 0
             ? BuildingStatus.Planned
-            : buildings.Select(building => building.Status).DefaultIfEmpty(BuildingStatus.Planned).Max();
+            : buildings.Select(building => building.MapStatus).DefaultIfEmpty(BuildingStatus.Planned).Max();
 
         DrawRect(new Rect2(PanelLeft + 18, y, 12, 12), BuildingStatusColor(status));
         DrawRect(new Rect2(PanelLeft + 18, y, 12, 12), new Color(0, 0, 0, 0.35f), filled: false, width: 1f);
@@ -4093,8 +4107,9 @@ public partial class Main : Node2D
         {
             var def = _registry.TryGet(building.DefId, out var d) ? d : null;
             var name = def?.DisplayName ?? building.DefId;
-            var statusColor = BuildingStatusColor(building.Status);
-            var statusText = building.Status.ToString();
+            var statusColor = BuildingStatusColor(building.MapStatus);
+            var statusText = building.Operation == OperationState.Reduced
+                ? $"{building.Capacity:P0} output" : building.Status.ToString();
 
             if (def is not null && def.FootprintRadius > 0)
             {
@@ -4206,11 +4221,11 @@ public partial class Main : Node2D
         // A consumer's power deficit can be a symptom of a failed generator.
         // Prefer the actionable failure over the first installation's reason.
         var failedGenerator = _campaign.Buildings(index)
-            .FirstOrDefault(building => building.Status is BuildingStatus.Damaged or BuildingStatus.Destroyed
+            .FirstOrDefault(building => building.HasDamage
                 && _registry.TryGet(building.DefId, out var def)
                 && def is not null && def.PowerKw < 0);
         var reason = failedGenerator is not null
-            ? $"{(_registry.TryGet(failedGenerator.DefId, out var generator) ? generator?.DisplayName : failedGenerator.DefId)} {failedGenerator.Status.ToString().ToLowerInvariant()} · X to repair"
+            ? $"{(_registry.TryGet(failedGenerator.DefId, out var generator) ? generator?.DisplayName : failedGenerator.DefId)} {failedGenerator.MapStatus.ToString().ToLowerInvariant()} · X to repair"
             : _campaign.Buildings(index)
                 .Select(building => building.StatusReason)
                 .FirstOrDefault(text => !string.IsNullOrEmpty(text));

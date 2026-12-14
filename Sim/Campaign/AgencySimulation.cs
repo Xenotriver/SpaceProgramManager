@@ -66,6 +66,7 @@ public sealed class AgencySimulation
             var idled = 0;
             var arrived = 0;
             var developed = new List<string>(_states.Count);
+            var partCapacity = new Dictionary<string, double>(StringComparer.Ordinal);
             for (var remaining = hours; remaining > 1e-9; steps++)
             {
                 var step = Math.Min(remaining, CampaignState.MaxTickHours);
@@ -81,16 +82,19 @@ public sealed class AgencySimulation
                     if (report.Completed > 0) Notified?.Invoke(key, $"Construction completed: {report.Completed}");
                     Capture(key);
                     var body = _agency.Body(key);
-                    body.PartFactoryOperational = false;
+                    double capacity = 0;
                     if (state.DevelopedRegions.Count > 0) developed.Add(key);
                     foreach (var region in state.DevelopedRegions)
                     {
-                        body.PartFactoryOperational |= state.Buildings(region).Any(b =>
-                            b.DefId == EngineFactoryState.BuildingId && b.Status == BuildingStatus.Operational && !b.Paused);
+                        foreach (var b in state.Buildings(region))
+                            if (b.DefId == EngineFactoryState.BuildingId && b.Status == BuildingStatus.Operational && !b.Paused)
+                                capacity = Math.Max(capacity, b.Capacity);
                     }
+                    body.PartFactoryOperational = capacity > 0;
+                    partCapacity[key] = capacity;
                 }
 
-                _agency.AdvanceProduction(step, key => _agency.Body(key).PartFactoryOperational);
+                _agency.AdvanceProductionAtCapacity(step, key => partCapacity[key]);
                 foreach (var key in _states.Keys)
                     if (_agency.Body(key).Manager is not null) RunManager(key);
 

@@ -33,7 +33,7 @@ See the development guide for verification commands.
 | Tech tree | **Done (M5 C1)** — science-point purchases, prerequisites, `T` screen and `--tech` automation |
 | Rover logistics | **Done (M5 C2, extended for Earth)** — garage/rover and port/barge purchases, terrain-aware cross-region routing, fleet and Move screens, `A`/`R`/`V` keys, area view; D39/D55 |
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
-| Failures and repairs | **Done (M5 C4)** — static failure causes, severity-scaled repair bills, timed repairs, hazard and event-linked damage, `X`/`--maintenance` screen; D42 |
+| Infrastructure reliability | **Done (M7.C1)** — research reduces off-world faults, minor damage reduces output, and `X` shows repair bills and operational problems |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
 | Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
@@ -194,10 +194,12 @@ event's region.
 | `Enter` | Start the repair, paying credits and materials |
 | `X` / Esc | Close the screen |
 
-Severe failures destroy an installation but can still be repaired. Repairs finish
-in game time, so switching screens or saving mid-repair is safe. An operational
-installation can also fail spontaneously at a low per-hour hazard rate; paused
-ones are skipped.
+Earth has no spontaneous technical failures. Off-world, each researched technology
+reduces the risk. Environmental events and player choices can still cause damage.
+Below 50% damage an installation can work at reduced capacity. At 50% it shuts
+down and at 85% it is destroyed. Both remain repairable. Repairs take the
+installation offline and resume after loading. For an idle building, check
+power, supplies and upkeep in `X`. Restoring them clears the outage automatically.
 
 **Test resources and launchers (`I`)**
 

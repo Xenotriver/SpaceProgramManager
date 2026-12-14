@@ -52,13 +52,17 @@ public sealed partial class AgencyCampaign
 
     public void AdvanceProduction(double hours, Func<string, bool> factoryOperational)
     {
+        ArgumentNullException.ThrowIfNull(factoryOperational);
+        AdvanceProductionAtCapacity(hours, key => factoryOperational(key) ? 1 : 0);
+    }
+
+    internal void AdvanceProductionAtCapacity(double hours, Func<string, double> capacity)
+    {
         if (!double.IsFinite(hours) || hours < 0)
             throw new ArgumentOutOfRangeException(nameof(hours));
-        ArgumentNullException.ThrowIfNull(factoryOperational);
         foreach (var (bodyKey, body) in Bodies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            if (!factoryOperational(bodyKey)) continue;
-            var remaining = hours;
+            var remaining = hours * capacity(bodyKey);
             while (remaining > 0 && body.PartOrders.Count > 0)
             {
                 var order = body.PartOrders[0];

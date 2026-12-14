@@ -1209,7 +1209,7 @@ public partial class AreaView : Node2D
 
     private static BuildingStatus AggregateStatus(IReadOnlyList<BuildingInstance> installations)
     {
-        var statuses = installations.Select(building => building.Status).ToList();
+        var statuses = installations.Select(building => building.MapStatus).ToList();
         if (statuses.Contains(BuildingStatus.Destroyed)) return BuildingStatus.Destroyed;
         if (statuses.Contains(BuildingStatus.Damaged)) return BuildingStatus.Damaged;
         if (statuses.Contains(BuildingStatus.UnderConstruction)) return BuildingStatus.UnderConstruction;
