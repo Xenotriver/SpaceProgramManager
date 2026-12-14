@@ -162,8 +162,38 @@ sampling so its output is deterministic.
 
 For M6.5, regional rover routes now pass actual fine-hex elevations into the
 movement model, and site sunlight uses a seasonal/daylight average with the
-selected body's axial tilt. Terrain shadows, runtime solar power and relay
-visibility are not yet connected.
+selected body's axial tilt. Runtime solar power and relay visibility remain separate work.
+
+### Site sunlight
+
+`SiteFactors.Sunlight` is the mean usable fraction of time (0–1) over the
+footprint, shown as a percentage in the region score overlay. Each cell has
+equal weight. The default threshold is 5° above local horizontal. The score
+measures duration and does not scale panel power or account for incidence,
+solar distance, weather, refraction, eclipses or the Sun's angular diameter.
+
+One seasonal period is a full 360° orbit around the Sun (Earth's year for
+the Moon). One local solar day is a 360° hour-angle cycle from noon to noon.
+The model averages these cycles independently, without a campaign date or
+an assumption that a lunar day lasts 24 hours. Orbital phase starts at
+northern spring equinox. Declination obeys sin δ = sin(tilt) × sin(phase).
+The effective tilts are 1.54° for the Moon, 23.44° for Earth and 25.19° for
+Mars. At each of 96 uniformly spaced orbital midpoints, the hour-angle
+crossings give daylight duration, including polar day and night.
+
+Earth and Mars use an open horizon. On the Moon, each observer uses the
+highest apparent elevation per 15° azimuth sector, clockwise from north.
+The model projects H3 resolution 6 centre heights (metres) onto the local
+tangent frame using the manifest radius converted from kilometres to metres.
+First-ring cells cover about 60° each and second-ring cells 30°. Terrain
+can only raise the minimum angle. The model samples 24 midpoints on each
+potentially shadowed morning and evening arc. Time above the tallest
+obstruction is counted analytically.
+
+Only the loaded tile contributes. Missing neighbours at edges and ridges
+beyond two rings can make sites look too bright. Baked cell averages cannot
+resolve sub-cell crater rims or establish permanent shadow. This estimate
+requires no extra DEM files, rebake or save migration.
 
 ### World loading
 

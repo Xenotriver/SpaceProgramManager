@@ -218,6 +218,11 @@ operational local pad is still required to authorize a flight.
 
 **Region view**
 
+On the site score overlay, **annual usable sun** is the percentage of time
+the Sun clears the 5° threshold and any modelled lunar terrain. It averages
+the selected hex and its in-region neighbours. See the
+[sunlight model](docs/architecture.md#site-sunlight) for limits near region edges.
+
 | Input | Action |
 |---|---|
 | Wheel / right drag | Zoom / pan |

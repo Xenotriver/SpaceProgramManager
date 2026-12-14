@@ -3571,8 +3571,12 @@ public partial class Main : Node2D
 
             var score = _regionView.SiteScoreAt(_selectedHex);
             var scoreText = score is null ? "score —" : $"score {score.Value:P0}";
+            var detail = _regionView.ViewMode == RegionViewMode.SiteScore
+                && _regionView.SunlightAt(_selectedHex) is double sunlight
+                ? $"annual usable sun {sunlight:P1}"
+                : $"{_selectedElevation:N0} m · {ShortCrater(_selectedCrater)}";
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 134),
-                $"{_selectedElevation:N0} m · {ShortCrater(_selectedCrater)} · {scoreText}",
+                $"{detail} · {scoreText}",
                 HorizontalAlignment.Left, -1, 12, MutedText);
         }
         else

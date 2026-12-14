@@ -722,6 +722,44 @@ public class BuildingTests
         return null;
     }
 
+    [Theory]
+    [InlineData(KnownBodies.Moon, 1737.4)]
+    [InlineData(KnownBodies.Mars, 3389.5)]
+    [InlineData(KnownBodies.Earth, 6371)]
+    public void SiteScore_EasternRidgeShadowsOnlyLunarMornings(string body, double radius)
+    {
+        using var fixture = new BuildingFixture(body, radiusKm: radius);
+        var center = fixture.CenterOrdinal;
+        var config = SiteScorerConfig.ForBody(body, radius) with { FootprintRadius = 0 };
+        var latitude = HexGrid.ToLatLon(fixture.Cells[center]).Latitude;
+        var baseline = SolarExposure.AnnualDaylightFraction(latitude, config.AxialTiltDeg, 5);
+        double Score()
+        {
+            fixture.Save();
+            using var world = fixture.Open();
+            var tile = world.GetRegion((ulong)fixture.Region);
+            var fraction = tile.ScoreSite(center, world, config).Factors.Sunlight;
+            Assert.Equal(0, tile.ScoreSite(center, world, config with { MinSunElevationDeg = 90 }).Factors.Sunlight);
+            Assert.Equal(fraction, tile.ScoreSite(center, world, config).Factors.Sunlight);
+            return fraction;
+        }
+
+        Assert.Equal(baseline, Score());
+        foreach (var i in fixture.NeighborOrdinals.OrderByDescending(i =>
+                     HexGrid.ToLatLon(fixture.Cells[i]).Longitude).Take(2))
+            fixture.Elevations[i] = 3000;
+        var morningShadow = Score();
+        Assert.Equal(morningShadow, Score());
+        if (body == KnownBodies.Moon)
+        {
+            Assert.InRange(morningShadow, baseline / 2, baseline - 0.05);
+            foreach (var i in fixture.NeighborOrdinals) fixture.Elevations[i] = 3000;
+            Assert.True(Score() < morningShadow);
+        }
+        else
+            Assert.Equal(baseline, morningShadow);
+    }
+
     /// <summary>
     /// Writes a one-region synthetic bake: all flat, buildable and crater-free by
     /// default. Tests mutate the arrays and call <see cref="Save"/> before opening.
