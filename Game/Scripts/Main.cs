@@ -2759,8 +2759,8 @@ public partial class Main : Node2D
                 _siteView.CycleActiveBuilding(1);
                 break;
 
-            case Key.U or Key.J when _mode == Mode.Site && !_shell.IsOpen:
-                _siteView.ManageHabitat(key.Keycode == Key.J);
+            case Key.U or Key.J or Key.K when _mode == Mode.Site && !_shell.IsOpen:
+                _siteView.ManageHabitat(key.Keycode, key.ShiftPressed);
                 break;
 
             case Key.Delete when _mode == Mode.Site:
@@ -3818,7 +3818,9 @@ public partial class Main : Node2D
         var active = _siteView.ActiveBuilding;
 
         var rows = installations.Count == 0 ? 1 : Math.Min(installations.Count, MaxColonyRows);
-        var height = 226f + rows * LegendRowHeight + 18f;
+        var personnel = _siteView.PersonnelDetails();
+        var personnelHeight = 16f * personnel.Length;
+        var height = 226f + rows * LegendRowHeight + 18f + personnelHeight;
         var panel = new Rect2(PanelLeft, PanelTop, PanelWidth, height);
 
         DrawRect(panel, PanelColor);
@@ -3871,10 +3873,14 @@ public partial class Main : Node2D
                 "click cell · Del remove and refund", HorizontalAlignment.Left, -1, 11, MutedText);
         }
 
-        DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 190), "installations",
+        for (var i = 0; i < personnel.Length; i++)
+            DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 182 + i * 16),
+                personnel[i], HorizontalAlignment.Left, -1, 11, AccentText);
+
+        DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 190 + personnelHeight), "installations",
             HorizontalAlignment.Left, -1, 11, MutedText);
 
-        var y = PanelTop + 210f;
+        var y = PanelTop + 210f + personnelHeight;
         if (installations.Count == 0)
         {
             DrawString(_font, new Vector2(PanelLeft + 18, y + 11), "empty site",

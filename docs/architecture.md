@@ -19,8 +19,31 @@ before removing headquarters. Clearing a region removes the entire hierarchy.
 `TryHireAdministrator` fills the role fixed by habitat size. A local hire
 requires an active parent. `IsOfficeActive` checks staffing, operation, pause
 and damage capacity up the chain. Restoring operation resumes the assignment.
-Upgrades and hires are immediate and free. Jurisdiction, automation policies
-and individual specialist careers and payroll remain separate work.
+Upgrades and hires are immediate with no upfront fee.
+
+## Specialists and payroll
+
+`Specialist` holds identity, role, assignment, base competence, service
+hours, salary and pay status. The office holds the assigned person.
+`CampaignState.Specialists` enumerates employees across developed regions.
+Transfers move a specialist to an operational vacancy of the same role on
+the same body. Both assignments change before the save notification.
+Dismissal or demolition ends employment. Other residents remain aggregate.
+
+After each region's economy step, employees draw 40 credits per hour for a
+Site Operations Manager or 20 for a local administrator, even while the
+building is offline. The agency bridge carries the deduction into the
+shared treasury for observed and background bodies. Within the existing
+body and region order, headquarters receive priority, then local offices.
+Installation GUID breaks ties. If a full step's salary is unavailable,
+the employee takes unpaid leave for that step without accruing debt.
+
+Each hour of paid active duty adds 0.0005 to competence, starting at
+0.60 and reaching 1.00 after 800 hours. Inactive offices have zero
+efficiency and capacity. Otherwise management efficiency equals competence
+times the host's physical capacity fraction. Administrative capacity is
+20 times efficiency at headquarters or 8 times efficiency locally.
+Jurisdiction and coverage remain separate work (#12).
 
 ## Infrastructure reliability
 

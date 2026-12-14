@@ -36,6 +36,7 @@ See the development guide for verification commands.
 | Infrastructure reliability | **Done (M7.C1)** — research reduces off-world faults, minor damage reduces output, and `X` shows repair bills and operational problems |
 | Environmental events | **Done (M7.C2)** — regional storms and impacts affect power, surface communications, damage and vehicle travel |
 | Administration | **Done (M7.C3)** — upgrade habitats and staff regional headquarters and local offices |
+| Specialists | **Done (M7.C4)** — transfer or dismiss administrators, pay salaries and grow capacity through experience |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
 | Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
@@ -312,6 +313,8 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Hover | Preview the active building's local footprint |
 | `U` | Upgrade the hovered operational large habitat to SOM Headquarters or a small habitat to Local Administration |
 | `J` | Hire the hovered office's Site Operations Manager or local administrator |
+| `Shift+J` | Dismiss the hovered specialist and end their salary |
+| `K` | Select a specialist, then press again over a matching vacancy on this body to transfer. Repeat over the source to cancel |
 | Left click | Select a local cell and place the active building there |
 | `,` / `.` | Cycle the active building definition |
 | `Tab` | Toggle filled installation footprints on the site surface |
@@ -323,6 +326,13 @@ operational headquarters in the same region. Staff headquarters before hiring
 local administrators. Offices retain 70% of housing capacity and suspend work
 when their habitat or headquarters goes offline. Remove local offices before
 demolishing their headquarters.
+
+Hover over an office to inspect the specialist's hours, pay, competence,
+efficiency and administrative capacity. Managers cost 40 credits per hour
+and local administrators cost 20, including during outages. If the agency
+cannot cover a pay period, the specialist stops work until funded. Only
+active duty builds experience. Transfers retain the same career. Dismissal
+or demolition ends it.
 
 Region and colony views are **inspectors**: they draw one aggregate marker per
 occupied fine hex with a count and the most urgent status. All placement and

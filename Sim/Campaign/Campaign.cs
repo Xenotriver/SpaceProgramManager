@@ -643,6 +643,10 @@ public sealed partial class CampaignState
         }
 
         ValidateOffices(accepted);
+        var incomingStaff = accepted.Select(b => b.Office?.Staff).OfType<Specialist>().Select(s => s.Id).ToHashSet();
+        if (incomingStaff.Count > 0 && _developed.Where(r => r != regionIndex).SelectMany(Buildings)
+            .Any(b => b.Office?.Staff is { } person && incomingStaff.Contains(person.Id)))
+            throw new InvalidDataException("Specialist already assigned in another region.");
         GetRegion(regionIndex).ReplaceAll(accepted);
         TrackRegion(regionIndex);
         MarkVisited(regionIndex);
@@ -787,6 +791,7 @@ public sealed partial class CampaignState
 
             AdvanceMaintenance(region, technicalProbability);
             SimulateRegion(region, hours, ref completed, ref idled);
+            AdvanceSpecialists(region, hours);
         }
 
         DelaySurfaceTraffic(hours);

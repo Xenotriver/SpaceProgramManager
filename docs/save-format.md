@@ -32,9 +32,20 @@ An installation may carry an `office` object. Missing or null means an
 ordinary habitat, so earlier shards load without conversion. An empty object
 on a large habitat is a vacant SOM Headquarters. A small habitat office
 requires `headquartersId`, the GUID of a large habitat office in that region.
-Optional `specialistId` records a filled position. The host supplies the
-role and location. Load validates links and unique assignments within the
-shard before installation. Activity and housing capacity are derived.
+Optional `specialistId` records a filled position. M7.C4 adds `staff` to
+that office with matching `id`, role name, host `assignmentId`,
+`baseCompetence`, `experienceHours`, `hourlySalary` and `unpaid`. An
+ID-only M7.C3 entry retains its original identity and starts with zero
+experience, 0.6 competence, the host role's starting salary and no unpaid
+flag. Migration is in memory until the next save. A vacancy has neither
+field. Dismissal removes both. A transfer changes the assignment and
+moves the record to the destination.
+
+Load checks role, host, nonempty matching IDs, competence in [0,1],
+nonnegative experience and positive salary. Numeric fields must be finite.
+Duplicate personnel are rejected within a shard, across installed regions
+and across bodies at agency simulation startup. Current competence,
+efficiency, capacity, activity and housing capacity are derived.
 No root, fingerprint, or slot cache changes are required.
 
 ## v8 root layout

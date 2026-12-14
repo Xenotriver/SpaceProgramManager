@@ -36,10 +36,15 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+**M7.C4 complete (#11).** Specialists retain experience and pay across
+same-role transfers. Shared payroll, duty hours, competence, management
+efficiency and administrative capacity run in observed and background
+regions. Site controls support hiring, dismissal and transfer.
+
 **M7.C3 complete (#10).** Site controls upgrade large and small habitats
 into SOM Headquarters and Local Administration, retain 70% housing and
 fill vacancies. Local offices currently link within one region. Cross-region
-jurisdiction (#11) and specialist careers (#12) remain separate milestones.
+jurisdiction is tracked in #12.
 
 **M7.C2 complete (#9).** Body-specific dust, solar storms and nearby impacts
 affect regional power, surface links, vehicle arrivals and physical condition.

@@ -23,9 +23,12 @@ public sealed class AgencySimulation
     public AgencySimulation(AgencyCampaign agency, IReadOnlyDictionary<string, CampaignState> states)
     {
         _agency = agency;
+        var staff = new HashSet<Guid>();
         foreach (var key in agency.Bodies.Keys)
         {
             var state = states[key];
+            if (state.Specialists.Any(person => !staff.Add(person.Id)))
+                throw new InvalidDataException("Specialist assigned on multiple bodies.");
             _states.Add(key, state);
             state.MaintenanceNotice += message => Notified?.Invoke(key, message);
             Refresh(key);
