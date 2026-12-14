@@ -57,6 +57,24 @@ and across bodies at agency simulation startup. Current competence,
 efficiency, capacity, activity and housing capacity are derived.
 No root, fingerprint, or slot cache changes are required.
 
+### Administrative response and spending in v6 shards
+
+M7.C6 adds optional `failure.responseProgress` in [0,1], default zero.
+Workload and response hours are derived. Old region claims remain valid
+after removal of the capacity gate.
+
+M7.C7 adds an optional `office.budget` on SOM Headquarters only. Absent
+means zero authorized spending and both repair permissions off. Local
+offices resolve the parent by ID. The budget records the UTC campaign
+month as YYYYMM, monthly limit, one-time supplement, spent credits,
+technical and environmental permissions, the aggregate request (count,
+estimated cost and shortfall), decline status and repair expenses.
+Expense entries retain game hour, office and installation GUIDs, cause
+and credits across renewals. The YYYYMM key controls renewal after load.
+Migration uses defaults in memory and writes on the next normal save.
+The agency treasury remains authoritative. Version, fingerprint and
+slot cache contracts are unchanged.
+
 ## v8 root layout
 
 ```

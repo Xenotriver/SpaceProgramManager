@@ -661,6 +661,7 @@ public sealed class CampaignStore
             State = state,
             Failure = ToFailure(stored.Failure),
             Office = stored.Office?.Restore(buildingId),
+            Budget = stored.Office?.Budget?.Validated(stored.Office.HeadquartersId),
             ClaimedRegions = stored.Office?.Claims?.Select(OfficeDto.RegionId).ToArray() ?? Array.Empty<ulong>(),
         };
     }
@@ -769,12 +770,13 @@ public sealed class CampaignStore
             State = state.Count > 0 ? state : null,
             Office = building.Office is { } office
                 ? new OfficeDto(office.HeadquartersId, office.SpecialistId, office.Staff,
-                    HexString(office.HeadquartersRegion), building.ClaimedRegions.Select(HexString).ToArray()) : null,
+                    HexString(office.HeadquartersRegion), building.ClaimedRegions.Select(HexString).ToArray(), building.Budget) : null,
             Failure = building.Failure is null ? null : new FailureDto
             {
                 Cause = building.Failure.Cause,
                 Severity = building.Failure.Severity,
                 StartedGameHour = building.Failure.StartedGameHour,
+                ResponseProgress = building.Failure.ResponseProgress,
                 RepairStartGameHour = building.Failure.RepairStartGameHour,
                 RepairCompleteGameHour = building.Failure.RepairCompleteGameHour,
             },
@@ -1016,6 +1018,7 @@ public sealed class CampaignStore
             Cause = stored.Cause,
             Severity = double.IsFinite(stored.Severity) ? Math.Clamp(stored.Severity, 0.0, 1.0) : 0.0,
             StartedGameHour = stored.StartedGameHour,
+            ResponseProgress = Math.Clamp(stored.ResponseProgress, 0, 1),
             RepairStartGameHour = stored.RepairStartGameHour,
             RepairCompleteGameHour = stored.RepairCompleteGameHour,
         };
@@ -1243,7 +1246,7 @@ public sealed class CampaignStore
     }
 
     private sealed record OfficeDto(Guid? HeadquartersId, Guid? SpecialistId, Specialist? Staff,
-        string? HeadquartersRegion, string[]? Claims)
+        string? HeadquartersRegion, string[]? Claims, DistrictBudget? Budget)
     {
         public static ulong RegionId(string text) => TryParseHex(text, out var hex) && hex.IsValidCell
             ? (ulong)hex : throw new InvalidDataException("Invalid administrative region.");
@@ -1266,6 +1269,7 @@ public sealed class CampaignStore
         public string Cause { get; set; } = string.Empty;
         public double Severity { get; set; }
         public double StartedGameHour { get; set; }
+        public double ResponseProgress { get; set; }
         public double? RepairStartGameHour { get; set; }
         public double? RepairCompleteGameHour { get; set; }
     }

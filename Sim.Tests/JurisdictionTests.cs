@@ -33,7 +33,7 @@ public sealed class JurisdictionTests
     [Theory]
     [InlineData(false, 19)]
     [InlineData(true, 16)]
-    public void HeadquartersUsesRealDiskAndDamageLimitsClaims(bool pentagon, int count)
+    public void ReducedCapacityDoesNotBlockAnyRegionInTheDisk(bool pentagon, int count)
     {
         var center = pentagon ? H3Index.GetPentagons(3).First() : Center;
         using var fixture = new WorldLoaderTests.BakedFixture(center.GridDiskDistances(2).Select(n => n.Index));
@@ -43,7 +43,7 @@ public sealed class JurisdictionTests
         host.Failure = new BuildingFailure { Severity = 0.49 };
         Staff(state, (ulong)center, host);
         Assert.Equal(count, state.AdministrativeCoverage(host.Id).Count);
-        Assert.Equal(12, state.Jurisdiction().Count);
+        Assert.True(state.AdministrativeCapacity((ulong)center, host.Id) < 12);
         host.Failure = null;
         Assert.True(state.TryDismissSpecialist((ulong)center, host.Id).Success);
         Assert.True(state.TryHireAdministrator((ulong)center, host.Id).Success);

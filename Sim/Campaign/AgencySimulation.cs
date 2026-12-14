@@ -27,6 +27,7 @@ public sealed class AgencySimulation
         foreach (var key in agency.Bodies.Keys)
         {
             var state = states[key];
+            state.ScenarioEpoch = agency.EpochUtc;
             state.ValidateAdministration();
             if (state.Specialists.Any(person => !staff.Add(person.Id)))
                 throw new InvalidDataException("Specialist assigned on multiple bodies.");

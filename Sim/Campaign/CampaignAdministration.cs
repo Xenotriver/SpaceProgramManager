@@ -171,10 +171,11 @@ public sealed partial class CampaignState
         }
     }
 
-    private void AdvanceOfficeExperience(double hours)
+    private void AdvanceAdministration(double hours)
     {
         if (_officeCount == 0) return;
         var network = Network(assignUnclaimed: true);
+        ProcessDistrictRepairs(network, hours);
         foreach (var (_, host) in Offices())
         {
             if (!network.Direct.ContainsKey(host.Id)) continue;

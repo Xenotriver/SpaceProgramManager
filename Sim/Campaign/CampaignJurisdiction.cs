@@ -53,10 +53,6 @@ public sealed partial class CampaignState
         Network(assignUnclaimed: true);
     }
 
-    // Two regions per capacity point. Existing assignments survive temporary outages.
-    private static int ClaimLimit(BuildingInstance host) =>
-        (int)Math.Floor(2 * StaffCapacity(host));
-
     private AdministrationNetwork Network(bool assignUnclaimed = false)
     {
         var network = new AdministrationNetwork();
@@ -82,15 +78,13 @@ public sealed partial class CampaignState
             if (parent == host.Id) network.Districts.Add(parent, new());
             var disk = Disk(region, parent == host.Id ? 2 : 1);
             network.Direct.Add(host.Id, disk);
-            var free = assignUnclaimed ? ClaimLimit(host) - host.ClaimedRegions.Length : 0;
             List<ulong>? additions = null;
             foreach (var id in disk)
             {
                 if (network.Districts[parent].Add(id))
                     foreach (var local in locals[(parent, id)]) pending.Enqueue(local);
-                if (free <= 0 || !network.Owners.TryAdd(id, host)) continue;
+                if (!assignUnclaimed || !network.Owners.TryAdd(id, host)) continue;
                 (additions ??= new()).Add(id);
-                free--;
             }
             if (additions != null) host.ClaimedRegions = host.ClaimedRegions.Concat(additions).ToArray();
         }
@@ -127,8 +121,6 @@ public sealed partial class CampaignState
         var (home, target) = Offices().Single(o => o.Host.Id == officeId);
         network.Owners.TryGetValue(region, out var previous);
         if (previous?.Id == target.Id) return (true, "Already assigned.");
-        if (target.ClaimedRegions.Length >= ClaimLimit(target))
-            return (false, "Insufficient administrative capacity.");
         if (previous != null)
             previous.ClaimedRegions = previous.ClaimedRegions.Where(id => id != region).ToArray();
         target.ClaimedRegions = target.ClaimedRegions.Append(region).ToArray();

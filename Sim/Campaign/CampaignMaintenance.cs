@@ -118,7 +118,10 @@ public sealed partial class CampaignState
     /// Starts a repair using the failure's severity-scaled bill. The installation
     /// stays damaged until <see cref="Tick"/> reaches the completion hour.
     /// </summary>
-    public MaintenanceActionResult TryStartRepair(ulong regionIndex, Guid buildingId)
+    public MaintenanceActionResult TryStartRepair(ulong regionIndex, Guid buildingId) =>
+        StartRepair(regionIndex, buildingId, null);
+
+    private MaintenanceActionResult StartRepair(ulong regionIndex, Guid buildingId, Action<double>? recordCharge)
     {
         if (!_regions.TryGetValue(regionIndex, out var region))
             return new MaintenanceActionResult(
@@ -146,6 +149,7 @@ public sealed partial class CampaignState
         if (!TryPay(cost, out var error))
             return new MaintenanceActionResult(MaintenanceActionStatus.CannotAfford, error);
 
+        recordCharge?.Invoke(cost.GetValueOrDefault("credits"));
         failure.RepairStartGameHour = Meta.GameTimeHours;
         if (building.Status != BuildingStatus.Destroyed)
             building.Status = BuildingStatus.Damaged;
