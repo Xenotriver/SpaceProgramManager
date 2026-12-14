@@ -23,8 +23,7 @@ public sealed class HardwareDesigner
         string Label,
         string Unit,
         ControlKind Kind,
-        double Min,
-        double Max,
+        DesignRange Range,
         double Step,
         Func<EngineDesign, bool> Visible,
         Func<EngineDesign, string> Display,
@@ -51,14 +50,14 @@ public sealed class HardwareDesigner
     private static readonly Control[] Controls =
     {
         new(
-            "architecture", "Architecture", "", ControlKind.Choice, 0, 0, 0,
+            "architecture", "Architecture", "", ControlKind.Choice, default, 0,
             _ => true,
             d => d.Architecture == EngineArchitecture.TurbopumpOpenExhaust ? "Turbopump / open" : d.Architecture.ToString(),
             _ => 0,
             null,
             CycleArchitecture),
         new(
-            "propellant", "Propellant", "", ControlKind.Choice, 0, 0, 0,
+            "propellant", "Propellant", "", ControlKind.Choice, default, 0,
             _ => true,
             d => d.Architecture == EngineArchitecture.SolidMotor
                 ? HardwareCatalogue.GetSolid(d.PropellantId).Label
@@ -67,7 +66,17 @@ public sealed class HardwareDesigner
             null,
             CyclePropellant),
         new(
-            "chamber-mode", "Chamber sizing", "", ControlKind.Choice, 0, 0, 0,
+            "chambers", "Chambers", "", ControlKind.Choice, default, 0,
+            d => d.Architecture != EngineArchitecture.SolidMotor,
+            d => d.ChamberCount.ToString(CultureInfo.InvariantCulture),
+            _ => 0,
+            null,
+            (d, dir) => d with
+            {
+                ChamberCount = Step(Enumerable.Range(1, DesignLimits.MaxChambers).ToArray(), d.ChamberCount, dir),
+            }),
+        new(
+            "chamber-mode", "Chamber sizing", "", ControlKind.Choice, default, 0,
             d => d.Architecture != EngineArchitecture.SolidMotor,
             d => d.ChamberMode == ChamberSizingMode.Dimensions ? "Dimensions" : "Target L*",
             _ => 0,
@@ -77,126 +86,126 @@ public sealed class HardwareDesigner
                 ChamberMode = Step(Enum.GetValues<ChamberSizingMode>(), d.ChamberMode, dir),
             }),
         new(
-            "chamber-diameter", "Chamber Ø", "mm", ControlKind.Slider, 40, 1200, 5,
+            "chamber-diameter", "Chamber Ø", "mm", ControlKind.Slider, DesignLimits.ChamberDiameterMm, 5,
             d => d.Architecture != EngineArchitecture.SolidMotor && d.ChamberMode == ChamberSizingMode.Dimensions,
             d => Format(d.ChamberDiameterMm, "mm"),
             d => d.ChamberDiameterMm,
             (d, v) => d with { ChamberDiameterMm = v },
             null),
         new(
-            "chamber-length", "Chamber length", "mm", ControlKind.Slider, 60, 2000, 10,
+            "chamber-length", "Chamber length", "mm", ControlKind.Slider, DesignLimits.ChamberLengthMm, 10,
             d => d.Architecture != EngineArchitecture.SolidMotor && d.ChamberMode == ChamberSizingMode.Dimensions,
             d => Format(d.ChamberLengthMm, "mm"),
             d => d.ChamberLengthMm,
             (d, v) => d with { ChamberLengthMm = v },
             null),
         new(
-            "target-lstar", "Target L*", "m", ControlKind.Slider, 0.1, 5, 0.05,
+            "target-lstar", "Target L*", "m", ControlKind.Slider, DesignLimits.TargetLStarM, 0.05,
             d => d.Architecture != EngineArchitecture.SolidMotor && d.ChamberMode == ChamberSizingMode.TargetLStar,
             d => Format(d.TargetLStarM, "m"),
             d => d.TargetLStarM,
             (d, v) => d with { TargetLStarM = v },
             null),
         new(
-            "chamber-pressure", "Chamber pressure", "bar", ControlKind.Slider, 1, 80, 1,
+            "chamber-pressure", "Chamber pressure", "bar", ControlKind.Slider, DesignLimits.ChamberPressureBar, 1,
             d => d.Architecture != EngineArchitecture.SolidMotor,
             d => Format(d.ChamberPressureBar, "bar"),
             d => d.ChamberPressureBar,
             (d, v) => d with { ChamberPressureBar = v },
             null),
         new(
-            "injector-drop", "Injector ΔP", "bar", ControlKind.Slider, 0.1, 20, 0.1,
+            "injector-drop", "Injector ΔP", "bar", ControlKind.Slider, DesignLimits.InjectorPressureDropBar, 0.1,
             d => d.Architecture != EngineArchitecture.SolidMotor,
             d => Format(d.InjectorPressureDropBar, "bar"),
             d => d.InjectorPressureDropBar,
             (d, v) => d with { InjectorPressureDropBar = v },
             null),
         new(
-            "pump-margin", "Pump margin", "%", ControlKind.Slider, 0, 100, 1,
+            "pump-margin", "Pump margin", "%", ControlKind.Slider, DesignLimits.PumpMarginPercent, 1,
             d => d.Architecture == EngineArchitecture.TurbopumpOpenExhaust,
             d => Format(d.PumpMarginPercent, "%"),
             d => d.PumpMarginPercent,
             (d, v) => d with { PumpMarginPercent = v },
             null),
         new(
-            "altitude", "Test altitude", "km ASL", ControlKind.Slider, 0, 100, 0.5,
+            "altitude", "Test altitude", "km ASL", ControlKind.Slider, DesignLimits.TestAltitudeKm, 0.5,
             _ => true,
             d => Format(d.TestAltitudeKm, "km ASL"),
             d => d.TestAltitudeKm,
             (d, v) => d with { TestAltitudeKm = v },
             null),
         new(
-            "throat", "Throat Ø", "mm", ControlKind.Slider, 5, 600, 1,
+            "throat", "Throat Ø", "mm", ControlKind.Slider, DesignLimits.ThroatDiameterMm, 1,
             _ => true,
             d => Format(d.ThroatDiameterMm, "mm"),
             d => d.ThroatDiameterMm,
             (d, v) => d with { ThroatDiameterMm = v },
             null),
         new(
-            "nozzle-type", "Nozzle", "", ControlKind.Choice, 0, 0, 0,
+            "nozzle-type", "Nozzle", "", ControlKind.Choice, default, 0,
             _ => true,
             d => d.Nozzle == NozzleType.Bell ? "Bell" : "Cone",
             _ => 0,
             null,
             (d, dir) => d with { Nozzle = Step(Enum.GetValues<NozzleType>(), d.Nozzle, dir) }),
         new(
-            "nozzle-length", "Nozzle length", "mm", ControlKind.Slider, 20, 2000, 10,
+            "nozzle-length", "Nozzle length", "mm", ControlKind.Slider, DesignLimits.NozzleLengthMm, 10,
             _ => true,
             d => Format(d.NozzleLengthMm, "mm"),
             d => d.NozzleLengthMm,
             (d, v) => d with { NozzleLengthMm = v },
             null),
         new(
-            "exit-diameter", "Exit Ø", "mm", ControlKind.Slider, 20, 2000, 10,
+            "exit-diameter", "Exit Ø", "mm", ControlKind.Slider, DesignLimits.ExitDiameterMm, 10,
             _ => true,
             d => Format(d.ExitDiameterMm, "mm"),
             d => d.ExitDiameterMm,
             (d, v) => d with { ExitDiameterMm = v },
             null),
         new(
-            "test-mass", "Test propellant", "kg", ControlKind.Slider, 1, 1000, 10,
+            "test-mass", "Test propellant", "kg", ControlKind.Slider, DesignLimits.TestPropellantMassKg, 10,
             d => d.Architecture != EngineArchitecture.SolidMotor,
             d => Format(d.TestPropellantMassKg, "kg"),
             d => d.TestPropellantMassKg,
             (d, v) => d with { TestPropellantMassKg = v },
             null),
         new(
-            "grain", "Grain", "", ControlKind.Choice, 0, 0, 0,
+            "grain", "Grain", "", ControlKind.Choice, default, 0,
             d => d.Architecture == EngineArchitecture.SolidMotor,
             d => BurnAreaCatalogue.Label(d.Grain),
             _ => 0,
             null,
             (d, dir) => d with { Grain = Step(BurnAreaCatalogue.All, d.Grain, dir) }),
         new(
-            "grain-outer", "Grain Ø", "mm", ControlKind.Slider, 50, 1200, 10,
+            "grain-outer", "Grain Ø", "mm", ControlKind.Slider, DesignLimits.GrainOuterDiameterMm, 10,
             d => d.Architecture == EngineArchitecture.SolidMotor,
             d => Format(d.GrainOuterDiameterMm, "mm"),
             d => d.GrainOuterDiameterMm,
             (d, v) => d with { GrainOuterDiameterMm = v },
             null),
         new(
-            "grain-length", "Grain length", "mm", ControlKind.Slider, 100, 4000, 50,
+            "grain-length", "Grain length", "mm", ControlKind.Slider, DesignLimits.GrainLengthMm, 50,
             d => d.Architecture == EngineArchitecture.SolidMotor,
             d => Format(d.GrainLengthMm, "mm"),
             d => d.GrainLengthMm,
             (d, v) => d with { GrainLengthMm = v },
             null),
         new(
-            "grain-web", "Web", "mm", ControlKind.Slider, 5, 500, 1,
+            "grain-web", "Web", "mm", ControlKind.Slider, DesignLimits.GrainWebMm, 1,
             d => d.Architecture == EngineArchitecture.SolidMotor,
             d => Format(d.GrainWebMm, "mm"),
             d => d.GrainWebMm,
             (d, v) => d with { GrainWebMm = v },
             null),
         new(
-            "development", "Development pace", "", ControlKind.Slider, 0, 1, 0.05,
+            "development", "Development pace", "", ControlKind.Slider, DesignLimits.DevelopmentPace, 0.05,
             _ => true,
             d => $"{d.DevelopmentPace:P0}",
             d => d.DevelopmentPace,
             (d, v) => d with { DevelopmentPace = v },
             null),
         new(
-            "quality", "Model passes", "", ControlKind.Choice, 0, 0, 0,
+            "quality", "Model passes", "", ControlKind.Choice, default, 0,
             _ => true,
             d => d.Quality == EngineQuality.Accurate ? "Accurate (default)" : "Interactive",
             _ => 0,
@@ -365,6 +374,8 @@ public sealed class HardwareDesigner
 
         _controlRects.Clear();
         var y = controlsArea.Position.Y;
+        var rowPitch = Mathf.Clamp((controlsArea.Size.Y - 36f) / Controls.Count(c => c.Visible(Design)),
+            RowHeight, RowHeight + RowGap);
         foreach (var control in Controls)
         {
             if (!control.Visible(Design))
@@ -375,10 +386,10 @@ public sealed class HardwareDesigner
             var hash = new Rect2(row.End.X - 50f, row.Position.Y + 4f, 28f, RowHeight - 8f);
             _controlRects.Add(new ControlRect(control, row, value, hash));
             DrawControl(canvas, font, control, row, value, hash, mouse);
-            y += RowHeight + RowGap;
+            y += rowPitch;
         }
 
-        var buttonsY = controlsArea.Position.Y + Controls.Count(control => control.Visible(Design)) * (RowHeight + RowGap) + 6f;
+        var buttonsY = y + 6f;
         var buttonGap = 8f;
         var buttonWidth = (controlsArea.Size.X - buttonGap * 3f) / 4f;
         var resetRect = new Rect2(controlsArea.Position.X, buttonsY, buttonWidth, 30f);
@@ -998,9 +1009,10 @@ public sealed class HardwareDesigner
             return;
         }
 
-        var steps = (control.Value(Design) - control.Min) / control.Step;
+        var range = RangeFor(control);
+        var steps = (control.Value(Design) - range.Min) / control.Step;
         var next = direction > 0 ? Math.Floor(steps + 1e-9) + 1 : Math.Ceiling(steps - 1e-9) - 1;
-        ApplyValue(control, control.Min + next * control.Step);
+        ApplyValue(control, range.Min + next * control.Step);
     }
 
     private void Cycle(Control control, int direction)
@@ -1019,10 +1031,12 @@ public sealed class HardwareDesigner
         Refresh();
     }
 
+    private DesignRange RangeFor(Control control) => control.Key == "exit-diameter"
+        ? DesignLimits.ExitFor(Design.ThroatDiameterMm) : control.Range;
+
     private void ApplyFraction(Control control, double fraction)
     {
-        var t = Math.Clamp(fraction, 0, 1);
-        ApplyValue(control, control.Min + (control.Max - control.Min) * t);
+        ApplyValue(control, RangeFor(control).FromFraction(fraction));
     }
 
     private void ApplyValue(Control control, double value, bool snap = true)
@@ -1030,11 +1044,10 @@ public sealed class HardwareDesigner
         if (control.WithValue is null)
             return;
 
-        if (snap)
-            value = control.Min + Math.Round((value - control.Min) / control.Step) * control.Step;
-        value = Math.Clamp(value, control.Min, control.Max);
-        if (control.Key == "exit-diameter")
-            value = Math.Max(value, Design.ThroatDiameterMm + 1);
+        var range = RangeFor(control);
+        if (snap && value > range.Min && value < range.Max)
+            value = range.Min + Math.Round((value - range.Min) / control.Step) * control.Step;
+        value = range.Clamp(value);
 
         Design = control.WithValue(Design, value);
         Refresh();
@@ -1047,7 +1060,8 @@ public sealed class HardwareDesigner
 
         _editing = control;
         _editBuffer = control.Value(Design).ToString("0.####", CultureInfo.InvariantCulture);
-        _editMessage = $"Exact {control.Label} ({control.Unit}) · decimal value";
+        var range = RangeFor(control);
+        _editMessage = $"{control.Label} · {range.Min:0.####}–{range.Max:0.####} {control.Unit}";
         RedrawRequested?.Invoke();
     }
 
@@ -1056,7 +1070,8 @@ public sealed class HardwareDesigner
         if (_editing is null)
             return;
 
-        if (double.TryParse(_editBuffer.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        if (double.TryParse(_editBuffer.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && double.IsFinite(parsed))
         {
             var control = _editing;
             _editing = null;
@@ -1108,7 +1123,7 @@ public sealed class HardwareDesigner
         }
 
         var current = control.Value(Design);
-        var fraction = (float)Math.Clamp((current - control.Min) / Math.Max(1e-9, control.Max - control.Min), 0, 1);
+        var fraction = (float)RangeFor(control).Fraction(current);
         canvas.DrawRect(valueRect, new Color(0.05f, 0.07f, 0.10f, 0.95f));
         canvas.DrawRect(new Rect2(valueRect.Position, new Vector2(valueRect.Size.X * fraction, valueRect.Size.Y)),
             new Color(0.12f, 0.34f, 0.46f, 0.95f));
@@ -1279,7 +1294,13 @@ public sealed class HardwareDesigner
         var shake = rud ? 2.5f : anomaly ? 1.4f : 1f;
         var centerY = area.Position.Y + area.Size.Y * 0.44f;
         var startX = area.Position.X + 18f;
-        var throatX = startX + area.Size.X * 0.32f;
+        // Reserve readable space at either end of this schematic across design scales.
+        var solid = Design.Architecture == EngineArchitecture.SolidMotor;
+        var bodyDiameter = solid ? Design.GrainOuterDiameterMm : Design.ChamberDiameterMm;
+        var bodyLength = solid ? Design.GrainLengthMm
+            : Performance.ChamberVolumeM3 * 1e9 / (Math.PI * bodyDiameter * bodyDiameter / 4);
+        var bodyShare = Math.Clamp(bodyLength / (bodyLength + Design.NozzleLengthMm), 0.22, 0.68);
+        var throatX = startX + (area.Size.X - 36f) * (float)bodyShare;
         var shoulderStartX = throatX - 18f;
         var nozzleEndX = area.End.X - 18f;
         var nozzleSpan = Mathf.Max(20f, nozzleEndX - throatX);
@@ -1290,7 +1311,7 @@ public sealed class HardwareDesigner
             3f,
             exitRadius * 0.85f);
         var chamberRadius = Mathf.Clamp(
-            (float)(throatRadius * Design.ChamberDiameterMm / Mathf.Max(1f, Design.ThroatDiameterMm)),
+            (float)(throatRadius * bodyDiameter / Mathf.Max(1f, Design.ThroatDiameterMm)),
             throatRadius + 5f,
             maxRadius * 1.25f);
 
@@ -1305,7 +1326,7 @@ public sealed class HardwareDesigner
         foreach (var sample in contour.Samples)
         {
             var x = throatX + nozzleSpan * (float)sample.AxialMm / Mathf.Max(1f, (float)contour.Exit.AxialMm);
-            top.Add(new Vector2(x, centerY - (float)sample.RadiusMm * radiusScale));
+            top.Add(new Vector2(x, centerY - Mathf.Max(throatRadius, (float)sample.RadiusMm * radiusScale)));
         }
 
         var polygon = top.Concat(top.AsEnumerable().Reverse().Select(point =>
@@ -1476,7 +1497,7 @@ public sealed class HardwareDesigner
             var t = (axial - (float)previous.AxialMm)
                     / Mathf.Max(1e-6f, (float)(current.AxialMm - previous.AxialMm));
             var radiusMm = previous.RadiusMm + (current.RadiusMm - previous.RadiusMm) * t;
-            return Mathf.Lerp(throatRadius, exitRadius, (float)(radiusMm / Mathf.Max(0.01, contour.Exit.RadiusMm)));
+            return Mathf.Max(throatRadius, (float)(exitRadius * radiusMm / contour.Exit.RadiusMm));
         }
 
         return exitRadius;

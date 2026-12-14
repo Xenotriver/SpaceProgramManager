@@ -36,6 +36,10 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+**M7.C12 complete (#19).** The editor and evaluator share [input bounds](architecture.md#hardware-designer-input-audit-m7c12).
+Manual chamber counts, a logarithmic mass control and fitted previews
+support designs across the existing catalogue and simulation range.
+
 **M7.C11 complete (#18).** Engine orders use current experience when work
 starts. Cancellation refunds unused reservations. Changeovers retain half
 of experience, rounded down. Background production follows the same rules.

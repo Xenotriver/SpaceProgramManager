@@ -121,6 +121,10 @@ mouse for the same actions.
 
 **Hardware designer**
 
+The editor uses the [simulation input ranges](docs/architecture.md#hardware-designer-input-audit-m7c12).
+Liquid designs support one to four chambers. Test mass uses a logarithmic
+slider. Exact entry shows the range for the selected parameter.
+
 `↑`/`↓` selects a control, `←`/`→` steps a slider or cycles a dropdown, and
 `#` (or `Enter`) opens exact numeric entry; typed values stick until a drag or
 arrow key snaps them to the control step. Pressure-fed/turbopump liquids use

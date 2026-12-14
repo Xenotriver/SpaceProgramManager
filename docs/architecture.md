@@ -3,6 +3,37 @@
 The pipeline bakes Moon, Mars and Earth. Earth is the launch default when its
 bake exists. See the [roadmap](roadmap.md) and [save contract](save-format.md).
 
+## Hardware designer input audit (M7.C12)
+
+The following are game input bounds. `DesignLimits` owns the numeric
+ranges used by `EngineDesign.Normalized()`, exact entry and sliders.
+Presets and manual edits both reach the evaluator through this record.
+A future generator can use the same path. No new technology unlocks are
+implied. Production eligibility still uses the catalogue technology gate.
+
+| Input | Accepted range | Reason |
+|---|---|---|
+| Liquid chamber count | 1–4 | Existing clustered model with identical chambers. Solids use one. |
+| Chamber diameter and length | 40–1200 and 60–3000 mm | Positive bounded geometry for the dimensions mode |
+| Target L* | 0.1–20 m | Bounded alternative to explicit length |
+| Chamber pressure and injector drop | 1–120 and 0.1–40 bar | Positive simulation inputs. Catalogue-specific warnings still apply |
+| Pump margin | 0–100% | Percentage input for the pump architecture |
+| Throat and exit diameters | 5–600 mm and normalized throat + 1 to 3000 mm | Positive geometry with distinct contour endpoints |
+| Nozzle length | 20–4000 mm | Positive axial extent for contour sampling |
+| Test altitude | 0–100 km | Existing atmosphere model domain |
+| Test mass | 1–100,000 kg | Positive finite load across five decades |
+| Solid diameter, length and web | 50–2000, 100–6000 and 5–900 mm | Existing bounded inputs for the solid evaluation |
+| Development pace | 0–1 | Normalized gameplay factor |
+
+Ten sliders previously excluded part of this domain. The numeric endpoints
+remain simulation bounds, not engineering guarantees. The evaluator handles
+incompatible combinations and reports warnings. Exact entry rejects
+non-finite numbers. The mass slider uses logarithmic travel so small values
+remain selectable. Keyboard steps and typed precision are independent of
+slider travel. The cutaway fits a single representative chamber and reserves
+22–68% of its width for the body to keep both sections legible. This
+presentation limit never changes evaluated geometry.
+
 ## Habitat administration
 
 `CampaignState.TryUpgradeHabitat` adds an office to an operational Moon or
