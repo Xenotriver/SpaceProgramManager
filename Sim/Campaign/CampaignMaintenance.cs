@@ -92,6 +92,7 @@ public sealed partial class CampaignState
         var clamped = Math.Clamp(double.IsFinite(rolled) ? rolled : cause.MinSeverity, 0.0, 1.0);
         var destroyed = clamped >= CampaignDefaults.FailureDestroyedSeverity;
 
+        building.Service = building.Service with { Pending = null };
         building.Failure = new BuildingFailure
         {
             Cause = cause.Id,
@@ -149,6 +150,8 @@ public sealed partial class CampaignState
         if (!TryPay(cost, out var error))
             return new MaintenanceActionResult(MaintenanceActionStatus.CannotAfford, error);
 
+        if (recordCharge == null) WithdrawServiceRequest(regionIndex, building, cost["credits"]);
+        building.Service = building.Service with { Pending = null };
         recordCharge?.Invoke(cost.GetValueOrDefault("credits"));
         failure.RepairStartGameHour = Meta.GameTimeHours;
         if (building.Status != BuildingStatus.Destroyed)
@@ -183,6 +186,7 @@ public sealed partial class CampaignState
                 continue;
 
             failure.RepairCompleteGameHour = now;
+            CompleteDistrictRepair(building.Id, start, now);
             building.Health = cause is not null && _registry.TryGet(building.DefId, out var def) && def is not null
                 ? def.MaxHealth
                 : 100.0;
@@ -203,7 +207,9 @@ public sealed partial class CampaignState
             if (building.Operation != OperationState.Running || building.HasDamage)
                 continue;
 
-            if (NextRandom() >= probability)
+            var risk = probability * (building.Service.Upgraded ? 0.75 : 1)
+                * (building.Service.ProtectedUntil > now ? 0.5 : 1);
+            if (NextRandom() >= risk)
                 continue;
 
             var cause = FailureCatalogue.PickTechnical(NextRandom());

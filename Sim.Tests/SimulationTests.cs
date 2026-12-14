@@ -590,6 +590,63 @@ public class SimulationTests
     }
 
     [Fact]
+    public void ReleasedRevision_FlowsThroughProductionFlightAndOneRewardAcrossReloads()
+    {
+        using var fixture = new Fixture(KnownBodies.Earth);
+        using var world = fixture.Open();
+        var index = (ulong)fixture.Region;
+        var tile = world.GetRegion(index);
+        var factory = MakeDef(EngineFactoryState.BuildingId, powerKw: 5);
+        var pad = MakeDef("landing_pad");
+        var generator = MakeDef("generator", powerKw: -5);
+        var state = fixture.CreateCampaign(world, factory, pad, generator);
+        var design = EnginePresetCatalogue.Find("aerojet_wac_corporal")!.Design with { TestPropellantMassKg = 164 };
+        var preset = Assert.IsType<EnginePreset>(state.ReleaseDesign(design));
+        Assert.Same(preset, state.ReleaseDesign(design));
+        Assert.NotEqual(preset.Id, state.ReleaseDesign(design with { TestPropellantMassKg = 165 })!.Id);
+        Assert.True(state.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var id = Assert.Single(state.Buildings(index)).Id;
+        Assert.True(state.TryPlace(generator, tile, fixture.NeighborOrdinals[0], LocalGrid.Center).Success);
+        Assert.True(state.TryPlace(pad, tile, fixture.NeighborOrdinals[1], LocalGrid.Center).Success);
+        Assert.True(state.TryInstallEngineTooling(index, id, preset.Id, out _));
+        Assert.True(state.TryQueueEngine(index, id, preset.Id, out _));
+        var store = new CampaignStore(Path.Combine(fixture.Root, "revision-slot"));
+        var fingerprint = BakeFingerprint.From(world.Manifest);
+        void Reload()
+        {
+            store.SaveMeta(state.Meta, fingerprint);
+            state.RestoreMeta(store.LoadMeta(fingerprint));
+        }
+        Reload();
+        Assert.Equal(design, state.ResolveEngine(preset.Id)!.Design);
+        state.Tick(preset.Hours);
+        var metals = state.Meta.Stockpile["metals"];
+        state.Meta.Stockpile["chemicals"] = 1;
+        Assert.False(state.TryAssembleRocket(preset.Id, 100, 164, 0.3, out _, out _));
+        Assert.Equal(metals, state.Meta.Stockpile["metals"]);
+        Assert.Equal(1, state.EngineInventory[preset.Id]);
+        state.Meta.Stockpile["chemicals"] = 2;
+        Assert.True(state.TryAssembleRocket(preset.Id, 100, 164, 0.3, out var rocket, out _));
+        Assert.Equal(metals - 1, state.Meta.Stockpile["metals"]);
+        Assert.Equal(0, state.Meta.Stockpile["chemicals"]);
+        Assert.True(state.TryAcceptContract(ContractCatalogue.TestFlightId).Success);
+        var contract = Assert.Single(state.ActiveContracts);
+        Assert.False(state.TryDeliverContract(contract.Id).Success);
+        Reload();
+        Assert.Equal(rocket, Assert.Single(state.Hangar));
+        Assert.True(state.TryLaunchRocket(index, rocket!.Id, out var flight, out _));
+        Assert.True(flight!.ApogeeKm >= 1);
+        Assert.Empty(state.Hangar);
+        Reload();
+        Assert.Equal(flight, Assert.Single(state.FlightHistory).Flight);
+        Assert.Equal(ContractStatus.Completed, Assert.Single(state.Meta.Contracts).Status);
+        Assert.Equal(150000, state.TryClaimReward(contract.Id).Credits);
+        Reload();
+        Assert.Equal(ContractActionStatus.AlreadyClaimed, state.TryClaimReward(contract.Id).Status);
+        Assert.False(state.TryLaunchRocket(index, rocket.Id, out _, out _));
+    }
+
+    [Fact]
     public void FinishedEngine_AssemblesOneRocketAndFliesOnceAcrossV6Save()
     {
         using var fixture = new Fixture(KnownBodies.Earth);
@@ -633,6 +690,24 @@ public class SimulationTests
         var launched = Assert.Single(reloaded.Rockets);
         Assert.Equal(flight, launched.Flight);
         Assert.False(reloaded.EngineInventory.ContainsKey(preset.Id));
+
+        // A full history can coexist with a new active rocket.
+        var archive = JsonNode.Parse(File.ReadAllText(store.MetaPath))!.AsObject();
+        var rockets = archive["rockets"]!.AsArray();
+        for (int i = 1; i < CampaignState.MaxRockets; i++)
+        {
+            var copy = rockets[0]!.DeepClone();
+            copy["id"] = Guid.NewGuid();
+            rockets.Add(copy);
+        }
+        archive["engineInventory"]![preset.Id] = 1;
+        File.WriteAllText(store.MetaPath, archive.ToJsonString());
+        reloaded.RestoreMeta(store.LoadMeta(fingerprint));
+        Assert.True(reloaded.TryAssembleRocket(preset.Id, 100, 165, 0.3, out _, out _));
+        store.SaveMeta(reloaded.Meta, fingerprint);
+        reloaded.RestoreMeta(store.LoadMeta(fingerprint));
+        Assert.Equal(CampaignState.MaxRockets, reloaded.FlightHistory.Count);
+        Assert.Single(reloaded.Hangar);
 
         var tampered = JsonNode.Parse(File.ReadAllText(store.MetaPath))!.AsObject();
         tampered["rockets"]![0]!["presetId"] = "missing-preset";

@@ -21,6 +21,45 @@ public sealed class EngineFactoryState
 
 public sealed partial class CampaignState
 {
+    public IReadOnlyList<EnginePreset> ProductionDesigns =>
+        EnginePresetCatalogue.All.Concat(Meta.Designs).ToArray();
+
+    public EnginePreset? ResolveEngine(string? id) => Meta.ResolveEngine(id);
+
+    internal static EnginePreset? CustomPreset(EngineDesign design, int revision)
+    {
+        if (!Enum.IsDefined(design.Architecture) || !Enum.IsDefined(design.Nozzle)
+            || !Enum.IsDefined(design.Grain) || !Enum.IsDefined(design.ChamberMode)
+            || !Enum.IsDefined(design.Quality) || design.ThrustCurve?.Any(p => p == null) == true)
+            return null;
+        var normalized = design.Normalized();
+        if (normalized with { ThrustCurve = design.ThrustCurve } != design
+            || !(normalized.ThrustCurve ?? []).SequenceEqual(design.ThrustCurve ?? [])) return null;
+        var snapshot = normalized with
+        {
+            ThrustCurve = normalized.ThrustCurve == null ? null : Array.AsReadOnly(normalized.ThrustCurve.ToArray())
+        };
+        var performance = EngineEvaluator.Evaluate(snapshot with { TestAltitudeKm = 0 });
+        if (!performance.CanRunTest || !double.IsFinite(performance.DryMassKg)
+            || performance.DryMassKg is <= 0 or > 100000) return null;
+        var units = (int)Math.Ceiling(performance.DryMassKg / 10);
+        return new EnginePreset($"custom-v{revision}", $"Custom v{revision}", snapshot,
+            50000 + 5000 * units, 4 + units, 6 + units);
+    }
+
+    public EnginePreset? ReleaseDesign(EngineDesign design)
+    {
+        var preset = CustomPreset(design, Meta.Designs.Count + 1);
+        if (preset == null) return null;
+        var existing = Meta.Designs.FirstOrDefault(p =>
+            p.Design with { ThrustCurve = design.ThrustCurve } == design
+            && (p.Design.ThrustCurve ?? []).SequenceEqual(design.ThrustCurve ?? []));
+        if (existing != null) return existing;
+        Meta.Designs.Add(preset);
+        Meta.UpdatedUtc = DateTimeOffset.UtcNow;
+        return preset;
+    }
+
     public EngineFactoryState? Factory(Guid installationId) => Meta.EngineFactories.GetValueOrDefault(installationId);
 
     public IReadOnlyDictionary<string, long> EngineInventory => Meta.EngineInventory;
@@ -41,7 +80,7 @@ public sealed partial class CampaignState
             return false;
         }
 
-        var preset = EnginePresetCatalogue.Find(presetId);
+        var preset = Meta.ResolveEngine(presetId);
         if (preset is null)
         {
             message = $"Unknown engine preset: {presetId}";
@@ -88,7 +127,7 @@ public sealed partial class CampaignState
             return false;
         }
 
-        var preset = EnginePresetCatalogue.Find(presetId);
+        var preset = Meta.ResolveEngine(presetId);
         if (preset is null)
         {
             message = $"Unknown engine preset: {presetId}";

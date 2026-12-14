@@ -96,6 +96,17 @@ classes pause progress. A completed response waits for authorization,
 credits and materials. The normal repair timer starts only after payment.
 No production multiplier depends on administrative load.
 
+M7.C8 schedules at most one service job per installation per step. Damage
+takes priority. Destroyed installations require explicit rebuild permission
+and follow the normal repair bill and timer. Healthy headquarters can buy
+shortfalls to 6 electronics, 12 metals and 4 chemicals for 1,000 credits
+per unit, credited to the shared body inventory. Preventive work
+costs 2,000 credits and one chemical and halves technical risk for 168 hours.
+A permanent reliability upgrade needs smelting, 10,000 credits, two metals
+and two electronics and multiplies that risk by 0.75. The effects stack.
+All four permissions default off. Manual service bypasses response time
+and district limits. The next step checks live needs before spending.
+
 M7.C7 provides independent technical and environmental repair permissions,
 both off initially. The SOM and its locals share one monthly credit limit
 (initially zero). Limits and supplements reserve no money. Payroll and
@@ -275,8 +286,19 @@ simulation advances queues after the region's operating status is resolved;
 all developed regions participate regardless of view. `ShellOverlay` renders the factory view supplied by
 `Main`, and `Main` routes order/cancel commands through `CampaignState` and
 `CampaignService`.
+
+M7.C13 stores released snapshots in body metadata. Each started 10 kg of
+engine dry mass adds 5,000 credits, one metal and one hour to the base
+production bill of 50,000 credits, four metals and six hours. The normal
+tooling and experience rules apply. Test assembly rounds each 100 kg of
+structure or propellant up to one metal or chemical respectively. A flight
+reaching 1 km completes an active First Kilometre contract. The normal
+claim action pays its reward once.
+
 Save v6 adds a campaign-wide rocket hangar. Assembly consumes one finished
-catalogue engine, launch requires an operational pad in a loaded region, and
+catalogue or released custom engine plus metals and chemicals. New test
+assemblies allow at most 100,000 kg each of structure and propellant.
+Existing vehicles keep their saved dimensions. Launch requires an operational pad in a loaded region, and
 the deterministic vertical flight result is saved once. Older saves migrate
 with an empty hangar. See [`hardware-calibration.md`](hardware-calibration.md)
 for historical reference limits and the deliberately reduced flight model.

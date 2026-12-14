@@ -455,6 +455,7 @@ public sealed record BuildingInstance
     public BuildingFailure? Failure { get; set; }
 
     public AdministrationOffice? Office { get; internal set; }
+    public InstallationService Service { get; internal set; } = new();
     internal DistrictBudget? Budget { get; set; }
     internal ulong[] ClaimedRegions { get; set; } = Array.Empty<ulong>();
 

@@ -151,6 +151,77 @@ public sealed class DistrictOperationsTests : IDisposable
         Assert.Equal(18000, restored.BudgetFor(_hq)!.Spent);
     }
 
+    [Fact]
+    public void DestructionRequiresRebuildPermissionAndUsesNormalRepairTimer()
+    {
+        Assert.True(_state.TryDamageBuilding(Region, _arrays[0].Id, FailureCatalogue.PowerSurgeId, 1).Success);
+        _state.SetDistrictPolicy(_hq, 100000, true, true);
+        _state.Tick(2);
+        Assert.Null(_arrays[0].Failure!.RepairStartGameHour);
+        _state.SetServicePolicy(_local, false, false, true, false);
+        _state.Tick(1);
+        Assert.NotNull(_arrays[0].Failure!.RepairStartGameHour);
+        Assert.Equal(BuildingStatus.Destroyed, _arrays[0].Status);
+        _state.Tick(48);
+        Assert.False(_arrays[0].HasDamage);
+        var expense = Assert.Single(_state.BudgetFor(_hq)!.Expenses);
+        Assert.Equal("Rebuild", expense.Cause);
+        Assert.Equal(_arrays[0].Failure!.RepairCompleteGameHour, expense.CompletedGameHour);
+    }
+
+    [Fact]
+    public void PreventiveJobsSurviveReloadAndManualWorkPreventsDoubleBilling()
+    {
+        _state.SetDistrictPolicy(_hq, 50000, false, false);
+        _state.SetServicePolicy(_hq, true, false, false, false);
+        _state.Meta.Stockpile["chemicals"] = 0;
+        var notices = new List<string>();
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint>
+            { ["moon"] = BakeFingerprint.From(_world.Manifest) });
+        agency.CaptureFromBodyMeta("moon", _state.Meta);
+        var simulation = new AgencySimulation(agency, new Dictionary<string, CampaignState> { ["moon"] = _state });
+        simulation.Notified += (_, text) => notices.Add(text);
+        simulation.Advance(1);
+        Assert.Contains(notices, n => n.Contains("chemicals"));
+        var restored = Reload();
+        Assert.Equal(5, restored.DistrictJobs(_local).Count(j => j.Blocked != null));
+        restored.Meta.Stockpile["chemicals"] = 5;
+        Assert.True(restored.TryService(Region, _arrays[0].Id, ServiceKind.Preventive).Success);
+        Assert.Equal(4, restored.DistrictJobs(_hq).Count);
+        restored.Tick(1);
+        Assert.Equal(4, restored.BudgetFor(_hq)!.Expenses.Count);
+        Assert.Empty(restored.DistrictJobs(_hq));
+        Assert.All(restored.Buildings(Region), b => Assert.True(b.Service.ProtectedUntil > 0));
+    }
+
+    [Fact]
+    public void StockTargetsAndResearchGateApplyToManualAndDelegatedService()
+    {
+        _state.SetDistrictPolicy(_hq, 100000, false, false);
+        _state.SetServicePolicy(_hq, false, true, false, true);
+        _state.Meta.Stockpile["electronics"] = 0;
+        _state.Tick(1);
+        Assert.Equal(6, _state.Meta.Stockpile["electronics"]);
+        Assert.False(_state.TryService(Region, _arrays[0].Id, ServiceKind.Upgrade).Success);
+        Assert.Contains(_state.DistrictJobs(_hq), j => j.Blocked?.Contains("smelting") == true);
+        _state.UnlockTech("smelting");
+        _state.Tick(5);
+        Assert.All(_arrays, b => Assert.True(b.Service.Upgraded));
+        Assert.All(Reload().Buildings(Region), b => Assert.True(b.Service.Upgraded));
+    }
+
+    [Fact]
+    public void ManualRepairWithdrawsBlockedRequestImmediately()
+    {
+        Damage(0);
+        _state.SetDistrictPolicy(_hq, 0, true, true);
+        _state.Tick(1);
+        Assert.NotNull(_state.BudgetFor(_local)!.Request);
+        Assert.True(_state.TryStartRepair(Region, _arrays[0].Id).Success);
+        Assert.Null(_state.BudgetFor(_hq)!.Request);
+        Assert.Empty(_state.DistrictJobs(_local));
+    }
+
     public void Dispose()
     {
         _world.Dispose();

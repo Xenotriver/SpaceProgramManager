@@ -83,7 +83,7 @@ public sealed partial class CampaignState
 
         if (ContractCatalogue.IsFlightObjective(counter))
             return new ContractActionResult(ContractActionStatus.NothingToDeliver,
-                "Complete this objective with an assigned orbital flight.");
+                "Complete this objective with the required flight.");
 
         var enginePresetId = ContractCatalogue.EnginePresetId(counter);
         var stored = enginePresetId is null

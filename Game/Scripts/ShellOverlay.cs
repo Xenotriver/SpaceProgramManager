@@ -215,7 +215,8 @@ public partial class ShellOverlay : Node2D
         IReadOnlyList<EngineProductionOrder> Queue, string? ToolingPresetId, int CompletedWithTooling);
     public sealed record FactoryView(IReadOnlyList<FactoryRow> Factories,
         IReadOnlyDictionary<string, long> Inventory, IReadOnlyList<RocketState> Rockets, bool HasLaunchPad,
-        ProductionManager? Manager, Func<string, int> DevelopmentUnits);
+        ProductionManager? Manager, Func<string, int> DevelopmentUnits,
+        IReadOnlyList<EnginePreset> Designs, IReadOnlyList<RocketState> History);
     public sealed record TestResourceRow(string Id, double Amount);
     public sealed record MissionContractOption(string Id, string Name);
     public sealed record MissionControlView(string BodyKey, double LaunchLatitudeDeg,
@@ -233,6 +234,8 @@ public partial class ShellOverlay : Node2D
     public sealed record OrbitalMapView(string BodyKey, DateTimeOffset Utc, double GameHour,
         double RadiusKm, IReadOnlyList<SatelliteAsset> Satellites, string SourceCredit);
     public Func<IReadOnlyList<TestResourceRow>>? TestResourcesProvider { get; set; }
+    public Func<EngineDesign, EnginePreset?>? ReleaseDesign { get; set; }
+    private int _historyIndex;
     public Func<FactoryView>? FactoryViewProvider { get; set; }
     public Func<MissionControlView>? MissionControlProvider { get; set; }
     public Func<OrbitalMapView>? OrbitalMapProvider { get; set; }
@@ -1508,8 +1511,18 @@ public partial class ShellOverlay : Node2D
                 QueueRedraw();
                 break;
 
+            case "release-design":
+                var released = ReleaseDesign?.Invoke(_designer.Design);
+                if (released != null && FactoryViewProvider?.Invoke() is { } factoryView)
+                    _factoryPresetIndex = factoryView.Designs.ToList().IndexOf(released);
+                QueueRedraw();
+                return;
+            case "next-flight":
+                _historyIndex = (_historyIndex + 1) % Math.Max(1, FactoryViewProvider?.Invoke().History.Count ?? 0);
+                QueueRedraw();
+                return;
             case "next-factory-preset":
-                _factoryPresetIndex = (_factoryPresetIndex + 1) % EnginePresetCatalogue.All.Count;
+                _factoryPresetIndex = (_factoryPresetIndex + 1) % (FactoryViewProvider?.Invoke().Designs.Count ?? EnginePresetCatalogue.All.Count);
                 _confirmQueueCancellation = null;
                 QueueRedraw();
                 break;
@@ -2605,7 +2618,8 @@ public partial class ShellOverlay : Node2D
     private void BuildFactoryRows(List<RowSpec> rows)
     {
         var view = FactoryViewProvider?.Invoke();
-        var preset = EnginePresetCatalogue.All[_factoryPresetIndex];
+        var designs = view?.Designs ?? EnginePresetCatalogue.All;
+        var preset = designs[_factoryPresetIndex % designs.Count];
         var factory = view is { Factories.Count: > 0 } ? view.Factories[_factoryIndex % view.Factories.Count] : null;
 
         rows.Add(new RowSpec(factory is null ? "No engine factory in this region" : "Engine Factory",
@@ -2615,6 +2629,8 @@ public partial class ShellOverlay : Node2D
 
         rows.Add(new RowSpec($"Design: {preset.Name}", $"{preset.Credits:N0} cr · {preset.Metals} metals · {preset.Hours} h",
             "Change  ›", true, ShellCommand.None, "next-factory-preset"));
+        rows.Add(new RowSpec("Release designer snapshot", "Select an immutable revision of the current engine for production.",
+            null, true, ShellCommand.None, "release-design"));
         var toolingCost = CampaignState.ToolingCost(preset);
         var matchingTooling = factory?.ToolingPresetId == preset.Id;
         rows.Add(new RowSpec(matchingTooling ? "Tooling installed" : "Install tooling",
@@ -2629,7 +2645,7 @@ public partial class ShellOverlay : Node2D
 
         var queued = factory?.Queue.Count ?? 0;
         var progress = queued > 0 && factory is not null
-            ? $"{EnginePresetCatalogue.Find(factory.Queue[0].PresetId)?.Name} · {factory.Queue[0].RemainingHours:0.##} h of work left"
+            ? $"{designs.FirstOrDefault(p => p.Id == factory.Queue[0].PresetId)?.Name} · {factory.Queue[0].RemainingHours:0.##} h of work left"
             : "No pending work";
         rows.Add(new RowSpec($"Production queue · {queued}/{EngineFactoryState.QueueCapacity}", progress,
             null, false, ShellCommand.None, null));
@@ -2637,12 +2653,12 @@ public partial class ShellOverlay : Node2D
             (view?.Inventory.GetValueOrDefault(preset.Id) ?? 0).ToString("N0"), false, ShellCommand.None, null));
         rows.Add(new RowSpec("Qualification test",
             $"{AgencyCampaign.EngineFamily(preset.Id)} · {view?.DevelopmentUnits(preset.Id) ?? 0} development units · 25,000 cr",
-            null, factory is { CanQueue: true } && view?.Inventory.GetValueOrDefault(preset.Id) > 0,
+            null, EnginePresetCatalogue.Find(preset.Id) != null && factory is { CanQueue: true } && view?.Inventory.GetValueOrDefault(preset.Id) > 0,
             ShellCommand.QualifyEngine, preset.Id));
         rows.Add(new RowSpec(view?.Manager is null ? "Delegate production" : "Stop production manager",
             view?.Manager is null ? "Keep two engines in stock and qualify the first finished engine"
                 : EnginePresetCatalogue.Find(view.Manager.PresetId)?.Name,
-            null, view?.Manager is not null || factory is { CanQueue: true } && matchingTooling,
+            null, view?.Manager is not null || EnginePresetCatalogue.Find(preset.Id) != null && factory is { CanQueue: true } && matchingTooling,
             ShellCommand.ToggleProductionManager, $"{factory?.Id:D}|{preset.Id}"));
         rows.Add(new RowSpec("Test rockets", "Assemble an engine, then launch it from an operational pad.",
             $"{view?.Rockets.Count ?? 0}  ›", true, ShellCommand.None, "screen:rockets"));
@@ -2655,7 +2671,8 @@ public partial class ShellOverlay : Node2D
     private void BuildRocketRows(List<RowSpec> rows)
     {
         var view = FactoryViewProvider?.Invoke();
-        var preset = EnginePresetCatalogue.All[_factoryPresetIndex];
+        var designs = view?.Designs ?? EnginePresetCatalogue.All;
+        var preset = designs[_factoryPresetIndex % designs.Count];
         var rocket = view is { Rockets.Count: > 0 } ? view.Rockets[_rocketIndex % view.Rockets.Count] : null;
         var propellant = CampaignState.DefaultRocketPropellantKg(preset);
         var structure = CampaignState.DefaultRocketStructureKg(preset);
@@ -2663,12 +2680,13 @@ public partial class ShellOverlay : Node2D
 
         rows.Add(new RowSpec($"Engine: {preset.Name}", "Choose a finished engine from campaign inventory.",
             "Change  ›", true, ShellCommand.None, "next-factory-preset"));
-        rows.Add(new RowSpec("Assemble test rocket",
+        var bill = CampaignState.AssemblyCost(structure, propellant);
+        rows.Add(new RowSpec($"Assemble test rocket · {bill.Metals} metals + {bill.Chemicals} chemicals",
             $"Engine + {structure:0} kg structure + {propellant:0} kg propellant · {diameter:0.##} m wide",
             $"{view?.Inventory.GetValueOrDefault(preset.Id) ?? 0} in stock",
             view is not null && view.Inventory.GetValueOrDefault(preset.Id) > 0 && view.Rockets.Count < CampaignState.MaxRockets,
             ShellCommand.AssembleRocket, preset.Id));
-        rows.Add(new RowSpec(rocket is null ? "No rockets assembled" : $"Rocket: {EnginePresetCatalogue.Find(rocket.PresetId)?.Name}",
+        rows.Add(new RowSpec(rocket is null ? "No rockets assembled" : $"Rocket: {designs.FirstOrDefault(p => p.Id == rocket.PresetId)?.Name}",
             rocket?.Flight is { } flight
                 ? (flight.LiftedOff ? $"Flight · apogee {flight.ApogeeKm:0.##} km · TWR {flight.InitialTwr:0.##}"
                     : $"No lift-off · TWR {flight.InitialTwr:0.##}")
@@ -2684,6 +2702,18 @@ public partial class ShellOverlay : Node2D
             ShellCommand.LaunchRocket, rocket?.Id.ToString("D")));
         rows.Add(new RowSpec("Disassemble rocket", "Only before flight · returns one engine to inventory.",
             null, rocket is { Flight: null }, ShellCommand.DisassembleRocket, rocket?.Id.ToString("D")));
+        if (view is { History.Count: > 0 })
+        {
+            var past = view.History[_historyIndex % view.History.Count];
+            var name = designs.First(p => p.Id == past.PresetId).Name;
+            rows.Add(new RowSpec($"History · {name}", past.Flight!.LiftedOff
+                    ? $"Apogee {past.Flight.ApogeeKm:0.##} km · {past.Flight.FlightSeconds:0.#} s"
+                    : "No lift-off",
+                $"{_historyIndex % view.History.Count + 1}/{view.History.Count}  ›",
+                view.History.Count > 1, ShellCommand.None, "next-flight"));
+            rows.Add(new RowSpec("Program record", $"Highest apogee {view.History.Max(r => r.Flight!.ApogeeKm):0.##} km",
+                null, false, ShellCommand.None, null));
+        }
         rows.Add(new RowSpec("Back to factories", null, null, true, ShellCommand.None, "back"));
     }
 

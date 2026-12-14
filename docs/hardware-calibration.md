@@ -29,7 +29,7 @@ does not validate its chemistry.
 ## One-stage vertical flight (M6 first vehicle slice)
 
 The Rockets screen under `H` → `F` → Test rockets assembles one **finished**
-catalogue engine into a rocket, removing it from engine inventory. An unflown
+catalogue or released engine into a rocket, consuming metals and chemicals. An unflown
 rocket may be disassembled to return that engine. An operational landing or
 offshore pad in the active region allows one vertical flight; flight results
 persist and the same rocket cannot be launched or disassembled again.

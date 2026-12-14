@@ -324,7 +324,23 @@ public partial class SiteView : Node2D
         }
         var region = _tile.Entry.Index;
         (bool Success, string Message) result;
-        if (key == Key.L)
+        if (key is Key.F6 or Key.F7 or Key.F8 or Key.F9)
+        {
+            var policy = _campaign.BudgetFor(host.Id);
+            if (shift)
+                result = _campaign.TryService(region, host.Id, key switch
+                {
+                    Key.F6 => ServiceKind.Preventive, Key.F7 => ServiceKind.Upgrade,
+                    Key.F8 => ServiceKind.Rebuild, _ => ServiceKind.Restock
+                });
+            else if (policy == null)
+                result = (false, "Hover over an office, or hold Shift to service this installation.");
+            else
+                result = _campaign.SetServicePolicy(host.Id, policy.Preventive ^ (key == Key.F6),
+                    policy.Upgrades ^ (key == Key.F7), policy.Rebuilds ^ (key == Key.F8),
+                    policy.Restock ^ (key == Key.F9));
+        }
+        else if (key == Key.L)
         {
             result = _campaign.TryReassignRegion(region, host.Id);
         }
@@ -383,9 +399,15 @@ public partial class SiteView : Node2D
 
     public string[] PersonnelDetails()
     {
-        if (_campaign == null || HoveredInstallation is not { Office: { } office } host)
+        if (_campaign == null || HoveredInstallation is not { } host)
             return Array.Empty<string>();
         var lines = new List<string>();
+        if (host.Service.Upgraded) lines.Add("Reliability upgraded");
+        if (host.Service.ProtectedUntil > _campaign.Meta.GameTimeHours)
+            lines.Add($"Preventive service · {host.Service.ProtectedUntil - _campaign.Meta.GameTimeHours:0.#} h left");
+        if (host.Service.Pending is { } job)
+            lines.Add($"{job.Kind} · {job.Blocked ?? job.Progress.ToString("P0")}");
+        if (host.Office is not { } office) return lines.ToArray();
         if (office.Staff is { } person)
         {
             var efficiency = _campaign.ManagementEfficiency(_tile.Entry.Index, host.Id);
@@ -404,14 +426,22 @@ public partial class SiteView : Node2D
                 : $"{(work.Load > work.Capacity ? "Overloaded" : "Normal")} · response {delay:0.##} game h");
             lines.Add("L assign this region to this office");
             lines.Add($"SOM {(office.HeadquartersId ?? host.Id).ToString("N")[..8]} · {budget.Spent:N0} cr spent");
+            lines.Add($"{budget.Expenses.Count(e => e.CompletedGameHour != null)} completed operations");
             if (budget.Expenses.LastOrDefault() is { } last)
-                lines.Add($"Last repair {last.Credits:N0} cr · hour {last.GameHour:N1}");
+                lines.Add($"Last {last.Cause} {last.Credits:N0} cr · hour {last.GameHour:N1}");
             lines.Add($"B / Shift+B limit ±10k · {budget.MonthlyLimit:N0} cr/mo");
             lines.Add($"Available {budget.Remaining:N0} · extra {budget.Supplement:N0} cr");
             lines.Add($"P technical {(budget.TechnicalRepairs ? "on" : "off")} · Shift+P hazards {(budget.EnvironmentalRepairs ? "on" : "off")}");
+            lines.Add($"F6 upkeep {budget.Preventive} · F7 upgrade {budget.Upgrades}");
+            lines.Add($"F8 rebuild {budget.Rebuilds} · F9 restock {budget.Restock}");
+            lines.Add("Shift + F6–F9 to perform once");
+            var jobs = _campaign.DistrictJobs(host.Id);
+            lines.Add($"{jobs.Count(j => j.Blocked == null)} waiting · {jobs.Count(j => j.Blocked != null)} blocked");
+            if (jobs.FirstOrDefault(j => j.Blocked != null) is { } blocked)
+                lines.Add($"{blocked.Kind} · {blocked.Blocked}");
             if (budget.Request is { } request)
             {
-                lines.Add($"{request.Repairs} repairs · estimate {request.EstimatedCost:N0} cr");
+                lines.Add($"{request.Repairs} operations · estimate {request.EstimatedCost:N0} cr");
                 lines.Add($"N grant {request.Shortfall:N0} cr · Shift+N decline");
             }
             else lines.Add(budget.Declined ? "Requests muted · N add 10k once" : "N add 10k this month");

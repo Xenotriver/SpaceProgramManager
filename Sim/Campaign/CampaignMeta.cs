@@ -1,3 +1,4 @@
+using Sim.Hardware;
 using Sim.World;
 
 namespace Sim.Campaign;
@@ -53,6 +54,9 @@ public sealed class CampaignMeta
 
     internal Dictionary<Guid, EngineFactoryState> EngineFactories { get; } = new();
     internal Dictionary<string, long> EngineInventory { get; } = new(StringComparer.Ordinal);
+    internal List<EnginePreset> Designs { get; } = new();
+    internal EnginePreset? ResolveEngine(string? id) =>
+        EnginePresetCatalogue.Find(id) ?? Designs.FirstOrDefault(p => p.Id == id);
     internal List<RocketState> Rockets { get; } = new();
 
     /// <summary>Seed the campaign RNG was created with.</summary>
