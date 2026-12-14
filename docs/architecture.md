@@ -204,7 +204,10 @@ typed state keyed by installation GUID, and completed units are counted by prese
 id. Both live alongside the treasury and stockpile in the atomic v5 metadata
 file. The region shard supplies placement, pause, power and damage state. The
 simulation advances queues after the region's operating status is resolved;
-all developed regions participate regardless of view. `ShellOverlay` renders the factory view supplied by
+all developed regions participate regardless of view. A prepaid reservation
+remains refundable until the first productive step, when current learning
+fixes the work required. Leftover time after completion uses the newly earned
+experience for the next order. `ShellOverlay` renders the factory view supplied by
 `Main`, and `Main` routes order/cancel commands through `CampaignState` and
 `CampaignService`.
 Save v6 adds a campaign-wide rocket hangar. Assembly consumes one finished

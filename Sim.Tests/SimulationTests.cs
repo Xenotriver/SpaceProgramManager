@@ -443,7 +443,7 @@ public class SimulationTests
         Assert.Equal(2, reloaded.InstallRegion(store.LoadRegion(index), tile).Loaded);
         reloaded.Tick(first.Hours - 2 + 0.25);
         Assert.Equal(1L, reloaded.EngineInventory[first.Id]);
-        Assert.Equal(new EngineProductionOrder(second.Id, second.Hours - 0.25), Assert.Single(reloaded.Factory(id)!.Queue));
+        Assert.Equal(new EngineProductionOrder(second.Id, CampaignState.ProductionHours(second, 1) - 0.25), Assert.Single(reloaded.Factory(id)!.Queue));
         Assert.Equal(savedCredits, reloaded.Meta.Credits);
         store.SaveMeta(reloaded.Meta, fingerprint);
         reloaded.RestoreMeta(store.LoadMeta(fingerprint));
@@ -483,6 +483,87 @@ public class SimulationTests
         Assert.Equal(startingCredits - tooling.Credits - EngineFactoryState.QueueCapacity * preset.Credits, campaign.Meta.Credits);
         Assert.Equal(startingMetals - tooling.Metals - EngineFactoryState.QueueCapacity * preset.Metals, campaign.Meta.Stockpile["metals"]);
         Assert.Equal(EngineFactoryState.QueueCapacity, campaign.Factory(id)!.Queue.Count);
+    }
+
+    [Fact]
+    public void EngineFactory_BatchAndSinglesLearnAtTheSameRateAndRetainHalfOnChangeover()
+    {
+        using var fixture = new Fixture();
+        using var world = fixture.Open();
+        var index = (ulong)fixture.Region;
+        var tile = world.GetRegion(index);
+        var factory = MakeDef(EngineFactoryState.BuildingId);
+        var preset = EnginePresetCatalogue.All[0];
+        foreach (var batch in new[] { true, false })
+        {
+            var campaign = new CampaignState(world, new BuildingRegistry(new[] { factory }))
+                { Reliability = new ReliabilitySettings(0) };
+            campaign.Meta.Stockpile["metals"] = 10000;
+            Assert.True(campaign.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+            var id = Assert.Single(campaign.Buildings(index)).Id;
+            Assert.True(campaign.TryInstallEngineTooling(index, id, preset.Id, out _));
+            var credits = campaign.Meta.Credits;
+            var metals = campaign.Meta.Stockpile["metals"];
+            if (batch)
+                for (var i = 0; i < 3; i++)
+                    Assert.True(campaign.TryQueueEngine(index, id, preset.Id, out _));
+            for (var i = 0; i < 3; i++)
+            {
+                if (!batch) Assert.True(campaign.TryQueueEngine(index, id, preset.Id, out _));
+                campaign.Tick(CampaignState.ProductionHours(preset, i) - 0.125);
+                Assert.Equal(0.125, campaign.Factory(id)!.Queue[0].RemainingHours, 7);
+                campaign.Tick(0.125);
+                Assert.Equal(i + 1, campaign.EngineInventory[preset.Id]);
+                Assert.All(campaign.Factory(id)!.Queue, order => Assert.NotNull(order.Reservation));
+            }
+            Assert.Equal(credits - 3 * preset.Credits, campaign.Meta.Credits);
+            Assert.Equal(metals - 3 * preset.Metals, campaign.Meta.Stockpile["metals"]);
+            Assert.True(campaign.TryInstallEngineTooling(index, id, EnginePresetCatalogue.All[1].Id, out _));
+            Assert.Equal(1, campaign.Factory(id)!.CompletedWithTooling);
+            Assert.True(campaign.TryInstallEngineTooling(index, id, preset.Id, out _));
+            Assert.Equal(0, campaign.Factory(id)!.CompletedWithTooling);
+        }
+    }
+
+    [Fact]
+    public void EngineFactory_RefundsOnlyUnusedInputsOnceAcrossReloadAndRejectsInflatedReservations()
+    {
+        using var fixture = new Fixture();
+        using var world = fixture.Open();
+        var index = (ulong)fixture.Region;
+        var tile = world.GetRegion(index);
+        var factory = MakeDef(EngineFactoryState.BuildingId);
+        var campaign = new CampaignState(world, new BuildingRegistry(new[] { factory }))
+            { Reliability = new ReliabilitySettings(0) };
+        var preset = EnginePresetCatalogue.All[0];
+        Assert.True(campaign.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var id = Assert.Single(campaign.Buildings(index)).Id;
+        Assert.True(campaign.TryInstallEngineTooling(index, id, preset.Id, out _));
+        var credits = campaign.Meta.Credits;
+        var metals = campaign.Meta.Stockpile["metals"];
+        Assert.True(campaign.TryQueueEngine(index, id, preset.Id, out _));
+        Assert.True(campaign.TryCancelEngineQueue(index, id));
+        Assert.Equal(credits, campaign.Meta.Credits);
+        Assert.Equal(metals, campaign.Meta.Stockpile["metals"]);
+        for (var i = 0; i < 3; i++)
+            Assert.True(campaign.TryQueueEngine(index, id, preset.Id, out _));
+        campaign.Tick(preset.Hours + 0.25);
+
+        var store = new CampaignStore(Path.Combine(fixture.Root, "refund"));
+        var fingerprint = BakeFingerprint.From(world.Manifest);
+        store.SaveMeta(campaign.Meta, fingerprint);
+        campaign.RestoreMeta(store.LoadMeta(fingerprint));
+        Assert.True(campaign.TryCancelEngineQueue(index, id));
+        Assert.False(campaign.TryCancelEngineQueue(index, id));
+        Assert.Equal(credits - 2 * preset.Credits, campaign.Meta.Credits);
+        Assert.Equal(metals - 2 * preset.Metals, campaign.Meta.Stockpile["metals"]);
+        Assert.Equal(1, campaign.EngineInventory[preset.Id]);
+        Assert.Equal(1, campaign.Factory(id)!.CompletedWithTooling);
+
+        var json = JsonNode.Parse(File.ReadAllText(store.MetaPath))!;
+        json["engineFactories"]![id.ToString("D")]![1]!["reservation"]!["credits"] = preset.Credits + 1;
+        File.WriteAllText(store.MetaPath, json.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => store.LoadMeta(fingerprint));
     }
 
     [Fact]
@@ -560,6 +641,7 @@ public class SimulationTests
         store.SaveMeta(campaign.Meta, fingerprint);
         var json = JsonNode.Parse(File.ReadAllText(store.MetaPath))!.AsObject();
         json["version"] = 5;
+        json["engineFactories"]![id.ToString("D")]![0]!.AsObject().Remove("reservation");
         json.Remove("factoryTooling");
         json.Remove("rockets");
         File.WriteAllText(store.MetaPath, json.ToJsonString());

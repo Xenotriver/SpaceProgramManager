@@ -1584,8 +1584,8 @@ No files were pushed.
 entries. Each finished factory can hold eight paid orders, processed in FIFO
 order while powered and operational. The normal clock runs when the player
 returns from the modal screen. Empty queues draw no power. Completed engines
-go into campaign inventory; clearing a queue requires confirmation, gives no
-refund, and is required before demolition. Costs and durations are game balance
+go into campaign inventory. Clearing a queue requires confirmation before
+demolition. M7.C11 below supersedes the original no-refund policy. Costs and durations are game balance
 values. Tiny Tim, A-4 Model 39 and RD-100 use labeled stylized game models.
 WAC Corporal uses the RFNA/Aniline benchmark; Viking has its own ethanol label
 and uses the existing alcohol model coefficients as a proxy. The XLR11 represents
@@ -1723,3 +1723,18 @@ with altitude and contains the cutaway animation; D58 settles the deterministic
 transient TEST view; D59 settles the transient thrust-vs-time curve editor;
 D60 adds persistent catalogue production. Advanced factory mechanics, delegated
 management, engine families, TVC and vehicle integration stay open.
+
+## M7.C11 — Factory learning and cancellation (#18)
+
+An order reserves its full price. On the first powered work step, lock its
+duration using current factory experience and consume that reservation.
+Cancellation returns all credits and metals for untouched orders only.
+Started work, qualification, completed units and tooling never generate a
+refund. Older orders lack proof of unused inputs, so preserve their saved
+work and treat them as committed. This avoids duplicate refunds and keeps
+a queue as fast as individually scheduled work.
+
+Changing tooling costs the full installation price and retains half of
+the completed experience points, rounded down. This models transferable
+shop practice while rewarding uninterrupted specialization. Repeated
+switches can only reduce experience. Keep the existing ten-point cap.
