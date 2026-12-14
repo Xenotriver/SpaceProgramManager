@@ -24,6 +24,8 @@ public sealed partial class CampaignState
     private readonly SiteScorerConfig _siteConfig;
     private readonly Dictionary<ulong, RegionState> _regions = new();
     private readonly HashSet<ulong> _loaded = new();
+    private readonly SortedSet<ulong> _developed = new();
+    internal IReadOnlyCollection<ulong> DevelopedRegions => _developed;
     private readonly Dictionary<string, RegionalRoutePlan> _roverRoutes =
         new(StringComparer.Ordinal);
 
@@ -637,7 +639,7 @@ public sealed partial class CampaignState
         }
 
         GetRegion(regionIndex).ReplaceAll(accepted);
-        _loaded.Add(regionIndex);
+        TrackRegion(regionIndex);
         MarkVisited(regionIndex);
 
         return new RegionLoadReport(
@@ -651,9 +653,7 @@ public sealed partial class CampaignState
     public const double MaxTickHours = 0.25;
 
     /// <summary>
-    /// Advances time and simulates every region installed in memory. Regions whose
-    /// shards were never opened are not ticked; that keeps memory bounded and is a
-    /// documented M1 limitation (a future fleet pass can walk all shards).
+    /// Advances time and simulates every region installed in memory. AgencySimulation installs all developed shards.
     /// </summary>
     public TickReport Tick(double hours)
     {
@@ -694,6 +694,11 @@ public sealed partial class CampaignState
             return false;
         }
 
+        return TrySetPaused(tile.Entry.Index, building, paused, out error);
+    }
+
+    internal bool TrySetPaused(ulong region, BuildingInstance building, bool paused, out string error)
+    {
         if (building.Status is BuildingStatus.Destroyed or BuildingStatus.Damaged)
         {
             error = $"cannot pause a {building.Status.ToString().ToLowerInvariant()} building";
@@ -707,7 +712,7 @@ public sealed partial class CampaignState
                 : "paused"
             : string.Empty;
 
-        Touch(tile.Entry.Index);
+        Touch(region);
         error = string.Empty;
         return true;
     }
@@ -757,7 +762,7 @@ public sealed partial class CampaignState
         return new RegionEconomy(supply, demand, idle, operational, construction);
     }
 
-    private TickReport Step(double hours)
+    internal TickReport Step(double hours, bool settleAgency = true)
     {
         Meta.GameTimeHours += hours;
 
@@ -767,18 +772,20 @@ public sealed partial class CampaignState
         var steps = 1;
 
         // Sorted region order makes shared-stockpile updates reproducible.
-        foreach (var regionIndex in _loaded.OrderBy(index => index))
+        foreach (var regionIndex in _developed)
         {
-            if (!_regions.TryGetValue(regionIndex, out var region))
-                continue;
+            var region = _regions[regionIndex];
 
             AdvanceMaintenance(region, hours);
             SimulateRegion(region, hours, ref completed, ref idled);
         }
 
         arrived += CompleteRoverArrivals();
-        SettleExpiredContracts();
-        TryRaiseRandomEvent();
+        if (settleAgency)
+        {
+            SettleExpiredContracts();
+            TryRaiseRandomEvent();
+        }
 
         return new TickReport(hours, steps, completed, idled, arrived);
     }
@@ -1018,9 +1025,16 @@ public sealed partial class CampaignState
 
     private sealed record Candidate(BuildingInstance Building, BuildingDef Def);
 
-    private void Touch(ulong regionIndex)
+    private void TrackRegion(ulong regionIndex)
     {
         _loaded.Add(regionIndex);
+        if (BuildingCount(regionIndex) == 0) _developed.Remove(regionIndex);
+        else if (!_developed.Contains(regionIndex)) _developed.Add(regionIndex);
+    }
+
+    private void Touch(ulong regionIndex)
+    {
+        TrackRegion(regionIndex);
         Meta.VisitedRegions.Add(regionIndex);
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         RegionChanged?.Invoke(regionIndex);

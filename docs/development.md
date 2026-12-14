@@ -234,7 +234,7 @@ rolls. Player-selected event failures and already-saved damage are unaffected.
 | `--fresh` | Clear the selected slot's region shards and start a new campaign. |
 | `--nosave` | Disable persistence for this run. |
 | `--time=<0\|1\|2\|4\|8>` | Starting clock speed (default `1×`; `0` pauses). |
-| `--advance=<hours>` | Tick loaded regions immediately, save, then continue (e.g. finish a 24 h build). |
+| `--advance=<hours>` | Advance all developed regions across bodies, save, then continue (e.g. finish a 24 h build). |
 | `--shot=<png>` | Wait a few frames, save a screenshot, quit. |
 | `--frame-budget=<ms>` | Run the p95 frame-time gate; exits 1 on failure. |
 | `--frames=<n>` | Measured frames for the gate, clamped to 30–3600 (default 180). |

@@ -42,6 +42,8 @@ public sealed class CampaignContract
 /// <summary>An event awaiting a player choice.</summary>
 public sealed class PendingCampaignEvent
 {
+    public string? BodyKey { get; set; }
+
     public string Id { get; set; } = Guid.NewGuid().ToString("D");
 
     public string DefId { get; set; } = string.Empty;

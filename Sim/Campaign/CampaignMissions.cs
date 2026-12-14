@@ -166,7 +166,9 @@ public sealed partial class CampaignState
     }
 
     /// <summary>Rolls a random event, honouring the earliest hour and cooldown.</summary>
-    public EventActionResult TryRaiseRandomEvent()
+    public EventActionResult TryRaiseRandomEvent() => TryRaiseRandomEvent(Meta.VisitedRegions);
+
+    internal EventActionResult TryRaiseRandomEvent(IEnumerable<ulong> eligibleRegions)
     {
         if (Meta.PendingEvents.Count > 0)
             return new EventActionResult(EventActionStatus.NothingRaised, "an event is already waiting");
@@ -182,7 +184,7 @@ public sealed partial class CampaignState
         ulong? target = null;
         if (def.TargetsRegion)
         {
-            var regions = Meta.VisitedRegions.OrderBy(index => index).ToArray();
+            var regions = eligibleRegions.OrderBy(index => index).ToArray();
             if (regions.Length > 0)
                 target = regions[(int)Math.Floor(NextRandom() * regions.Length) % regions.Length];
         }

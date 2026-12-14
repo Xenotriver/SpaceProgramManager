@@ -94,6 +94,12 @@ public sealed class AgencyCampaignStore
             || state.UnlockedTechs is null || state.Contracts is null
             || state.PendingEvents is null || state.EventLog is null)
             throw new InvalidDataException("Invalid agency scenario, calendar or economy.");
+        if (state.PendingEvents.Any(e => e is null || e.BodyKey is { } key && !state.Bodies.ContainsKey(key))
+            || state.ScheduledPauses is null || state.ScheduledPauses.Any(op => op is null
+                || string.IsNullOrEmpty(op.BodyKey) || !state.Bodies.ContainsKey(op.BodyKey)
+                || !ValidTargetRegion(op.Region, op.BodyKey, state) || op.BuildingId == Guid.Empty
+                || !NonNegativeFinite(op.GameHour)))
+            throw new InvalidDataException("Invalid agency event or scheduled operation.");
         if (state.EngineQualifications is null || state.EngineQualifications.Any(test => test is null
             || !state.Bodies.ContainsKey(test.BodyKey) || EnginePresetCatalogue.Find(test.PresetId) is null
             || !NonNegativeFinite(test.GameHour) || test.GameHour > state.GameTimeHours

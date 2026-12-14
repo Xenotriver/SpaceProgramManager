@@ -91,6 +91,26 @@ their previous outcomes and assets:
   derived from that history and the flown vehicles. Flight program progress uses
   the existing contract counters and reward fields.
 
+### M7.C0 background simulation
+
+Two optional v8 additions are read in memory for v7 and previous v8 roots.
+Missing `scheduledPauses` defaults to an empty list. Each entry has a finite
+nonnegative `gameHour`, a known `bodyKey`, a numeric H3 `region` at that body's
+region resolution, an installation GUID `buildingId` and a boolean `paused`.
+The scheduler consumes entries in deadline order at the first step ending at
+or after the deadline. Ties follow insertion order. Missing or damaged targets
+produce a notice and consume the entry. Pending events gain an optional
+`bodyKey`. Old decisions inherit the saved active body before switching views.
+Unknown body references fail validation. No offline catch-up or retroactive
+production is applied to older saves.
+
+The agency clock and inventory override duplicated body metadata on load.
+All developed shards are installed before the first step. Mid-step writes
+are suppressed. A normal checkpoint saves all bodies, including factory work,
+rover travel and building progress. Files are replaced individually, so a
+process crash during a multi-file checkpoint can leave different generations
+of progress. The v6 shard schema and fingerprint gate are unchanged.
+
 ## Legacy v6 body shard format
 
 ## Layout
@@ -286,8 +306,8 @@ Example fields in `campaign.json`:
 }
 ```
 
-Placement and installation identity remain in the region shard. Only loaded,
-operational, powered, unpaused factories advance their queue. The queue is capped
+Placement and installation identity remain in the region shard. Only operational, powered,
+unpaused factories advance their queue. The queue is capped
 at eight units per factory. Queueing prepays credits and metals; completion removes
 the order and adds one unit to inventory. Costs, queues and finished inventory
 are written in the same atomic metadata file. Queues must be explicitly cancelled
@@ -570,9 +590,8 @@ every region mutation, pausing the clock, the 5-second autosave, manual save
 (`F5`), and `Flush()` on exit. Region shards are saved immediately on mutation.
 `slot.json` also records the view snapshot taken when the scene closes or the
 player returns to the menu, including the shared isometric yaw in the existing
-`colonyRotationSteps` field (no schema change). Only regions installed in memory
-are ticked, so a long pause in one region does not silently advance distant
-colonies.
+`colonyRotationSteps` field (no schema change). All developed regions advance together while the
+campaign clock runs. Pausing stops every body.
 
 ## Compatibility policy
 

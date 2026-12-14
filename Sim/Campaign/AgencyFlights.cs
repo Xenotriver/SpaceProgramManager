@@ -40,6 +40,14 @@ public sealed record LunarFlightRecord(Guid Id, Guid LauncherId, LunarMissionGoa
 
 public sealed partial class AgencyCampaign
 {
+    internal Action<double>? FlightClock { get; set; }
+
+    private void AdvanceFlightTime(double hours)
+    {
+        if (FlightClock is { } advance) advance(hours);
+        else AdvanceProduction(hours, key => Bodies[key].PartFactoryOperational);
+    }
+
     public IEnumerable<LunarSurfacePayload> LunarSurfacePayloads()
     {
         if (!Bodies.TryGetValue(KnownBodies.Earth, out var earth)) yield break;
@@ -192,7 +200,7 @@ public sealed partial class AgencyCampaign
             return false;
         }
         var launchDelayHours = Math.Max(0, (window.LaunchUtc - CurrentDateUtc).TotalHours);
-        AdvanceProduction(launchDelayHours, key => Bodies[key].PartFactoryOperational);
+        AdvanceFlightTime(launchDelayHours);
         var arrivalHours = outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer
             ? Math.Ceiling(ascent.DurationSeconds / 3600)
             : Math.Ceiling(((insertionPoint is null ? window.ArrivalUtc
@@ -228,7 +236,7 @@ public sealed partial class AgencyCampaign
         };
         earth.Launchers[earth.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
         LunarFlights.Add(flight);
-        AdvanceProduction(arrivalHours, key => Bodies[key].PartFactoryOperational);
+        AdvanceFlightTime(arrivalHours);
         if (capturedOrbit is not null && Bodies.ContainsKey(KnownBodies.Moon)
             && MissionParts.Payload(launcher.PayloadPartId) is { Kind: PayloadKind.Satellite } payload)
             DeploySatellite(new SatelliteAsset(Guid.NewGuid(), payload.Name, capturedOrbit,
@@ -386,8 +394,7 @@ public sealed partial class AgencyCampaign
         };
         body.Launchers[body.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
         Flights.Add(flight);
-        AdvanceProduction(Math.Ceiling(result.DurationSeconds / 3600 + (recovery?.Hours ?? 0)),
-            key => Bodies[key].PartFactoryOperational);
+        AdvanceFlightTime(Math.Ceiling(result.DurationSeconds / 3600 + (recovery?.Hours ?? 0)));
         if (result.OrbitAchieved && result.FinalApoapsisKm is { } achievedApoapsis
             && MissionParts.Payload(launcher.PayloadPartId) is
             { Kind: PayloadKind.Satellite } payload)

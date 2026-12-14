@@ -6,6 +6,43 @@ is the launch default when its bake exists. For
 *what is planned next*, see [`roadmap.md`](roadmap.md); for the save contract,
 see [`save-format.md`](save-format.md).
 
+## Background simulation (M7.C0)
+
+Each baked body has a `BodyWorld`, a `CampaignState` and a `CampaignService`.
+Startup enumerates region shard files independently of the view cache, validates
+each against a temporary tile, and retains the installations. The foreground
+alone owns the rendered scene. Changing bodies checkpoints and reopens the same
+generation. With `--nosave`, the scene handoff transfers metadata and installations
+in memory. A failed checkpoint cancels a normal body switch.
+
+| Tier | Selection | Work |
+|---|---|---|
+| 0 | Active region on the viewed body | Render, accept commands and simulate installations |
+| 1 | Every other developed region | Same simulation step without rendering |
+| 2 | Other undeveloped regions | Load terrain on demand, no periodic hex work |
+
+`AgencySimulation.Advance` divides game time into at most 0.25 h steps. Each
+body reads the same starting hour, in ordinal body order. A sorted index of
+populated regions drives construction, maintenance, power, production and
+consumption. Rover arrivals run even without installations. The metadata
+bridge carries shared credits, science and RNG forward between bodies while
+keeping physical inventory local. Part queues use current factory availability.
+The agency clock advances once, then managers, contract deadlines, one global
+event roll and due operations run. The same path handles launch waits, flight
+durations and CLI advances. Distance and wall time never select a tier.
+
+The current RNG state selects a developed body for a decision, with the first
+baked body in ordinal order as fallback. Region targets use developed regions.
+Missions resolves choices against the origin, including local stock and damage.
+The global toast stream reports decisions, construction, failures, repairs,
+qualifications, scheduled operations and arrivals. Toasts are transient.
+The first scheduled command supports installation pause/resume via the Sim API.
+There is no scheduling UI. See [save compatibility](save-format.md#m7c0-background-simulation).
+
+Memory includes each body's region directory plus developed installations.
+Startup and checkpoint cost grow with stored shards. Long advances process
+every step synchronously. See [measurements](roadmap.md#m7c0-background-simulation).
+
 ## 1. Principles
 
 1. **`Sim` is engine-free.** No Godot types, no file-system side effects beyond
@@ -84,7 +121,7 @@ typed state keyed by installation GUID, and completed units are counted by prese
 id. Both live alongside the treasury and stockpile in the atomic v5 metadata
 file. The region shard supplies placement, pause, power and damage state. The
 simulation advances queues after the region's operating status is resolved;
-unloaded regions do not tick. `ShellOverlay` renders the factory view supplied by
+all developed regions participate regardless of view. `ShellOverlay` renders the factory view supplied by
 `Main`, and `Main` routes order/cancel commands through `CampaignState` and
 `CampaignService`.
 Save v6 adds a campaign-wide rocket hangar. Assembly consumes one finished
@@ -487,16 +524,15 @@ projected cell centre within a radius, not polygon containment.
 | New overlay | `RegionViewMode`, palette in `RegionPalettes`, fill computation in `RegionView`/`AreaView`/`ManagementView`, globe routing in `Main.SetOverlay` |
 | New imagery source | `pipeline/spm/imagery.py` `SOURCES` + `pipeline/spm/fetch.py`; keep the sidecar format and validation rules unchanged |
 | New building | Add a `BuildingDef` to `MoonBuildings`, keep `MoonBuildings_AreConsistent` green |
-| Simulation tick | `Sim/Time/SimulationClock.cs` + `CampaignState.Tick(hours)`; already driven from `Main._Process` |
+| Simulation tick | `Sim/Time/SimulationClock.cs` + `AgencySimulation.Advance(hours)` from `Main._Process`, CLI and flight paths |
 | Site grid size | `Sim/Site/LocalGrid.cs`; footprint validation in `CampaignState.Preview` |
 | Site view | `Game/Scripts/SiteView.cs`; reuses `IsoProjection` and the campaign shard |
 | Save migration | `CampaignStore.Version` + `EnsureSupported` + migration tests |
 
 ## 9. Known constraints
 
-- Three bodies (Moon, Mars and Earth) and one open region; the clock now runs, but
-  `CampaignState.Tick` only simulates regions installed in memory so the globe
-  stays cheap. The pre-elevation-fix Mars test save is intentionally
+- Three bodies (Moon, Mars and Earth) with one rendered region and all developed
+  regions simulated. The pre-elevation-fix Mars test save is intentionally
   incompatible; no migration or archive exists.
 - Earth water is authoritative only in the biome byte: placement defaults to
   forbidden on water, while `offshore_pad` and `barge_port` opt in. Fluid sidecar
