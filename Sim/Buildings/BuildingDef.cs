@@ -455,6 +455,8 @@ public sealed record BuildingInstance
     public BuildingFailure? Failure { get; set; }
 
     public AdministrationOffice? Office { get; internal set; }
+    internal DistrictBudget? Budget { get; set; }
+    internal ulong[] ClaimedRegions { get; set; } = Array.Empty<ulong>();
 
     public double CrewCapacity(BuildingDef definition) =>
         definition.CrewCapacity * (Office is null ? 1 : 0.7);
@@ -494,6 +496,7 @@ public sealed class BuildingFailure
 
     /// <summary>Game hour when the failure happened.</summary>
     public double StartedGameHour { get; set; }
+    public double ResponseProgress { get; internal set; }
 
     /// <summary>Game hour when repairs began, if any.</summary>
     public double? RepairStartGameHour { get; set; }

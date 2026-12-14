@@ -31,7 +31,16 @@ catalogue data, so it adds no save field.
 An installation may carry an `office` object. Missing or null means an
 ordinary habitat, so earlier shards load without conversion. An empty object
 on a large habitat is a vacant SOM Headquarters. A small habitat office
-requires `headquartersId`, the GUID of a large habitat office in that region.
+requires `headquartersId`, the GUID of its large habitat office. M7.C5 adds
+optional `headquartersRegion` for a remote parent. Absence means the host
+region. Optional `claims` lists directly assigned regions. Both use decimal
+H3 strings. Earlier offices start with no claims and acquire unassigned
+regions after all developed shards load. Agency simulation startup rejects
+missing parents, duplicate office IDs, duplicate claims and claims outside
+the host disk. Connected coverage is rebuilt from the fingerprinted bake,
+office links, staffing and host status. An outage preserves assignments.
+These optional v6 fields migrate in memory on load and persist on next save.
+
 Optional `specialistId` records a filled position. M7.C4 adds `staff` to
 that office with matching `id`, role name, host `assignmentId`,
 `baseCompetence`, `experienceHours`, `hourlySalary` and `unpaid`. An
@@ -47,6 +56,24 @@ Duplicate personnel are rejected within a shard, across installed regions
 and across bodies at agency simulation startup. Current competence,
 efficiency, capacity, activity and housing capacity are derived.
 No root, fingerprint, or slot cache changes are required.
+
+### Administrative response and spending in v6 shards
+
+M7.C6 adds optional `failure.responseProgress` in [0,1], default zero.
+Workload and response hours are derived. Old region claims remain valid
+after removal of the capacity gate.
+
+M7.C7 adds an optional `office.budget` on SOM Headquarters only. Absent
+means zero authorized spending and both repair permissions off. Local
+offices resolve the parent by ID. The budget records the UTC campaign
+month as YYYYMM, monthly limit, one-time supplement, spent credits,
+technical and environmental permissions, the aggregate request (count,
+estimated cost and shortfall), decline status and repair expenses.
+Expense entries retain game hour, office and installation GUIDs, cause
+and credits across renewals. The YYYYMM key controls renewal after load.
+Migration uses defaults in memory and writes on the next normal save.
+The agency treasury remains authoritative. Version, fingerprint and
+slot cache contracts are unchanged.
 
 ## v8 root layout
 

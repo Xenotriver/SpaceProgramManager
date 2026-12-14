@@ -1,0 +1,230 @@
+using System.Text.Json.Serialization;
+using Sim.Buildings;
+using Sim.Time;
+
+namespace Sim.Campaign;
+
+public sealed record AdministrationSettings
+{
+    public double CoordinationCost { get; init; } = 1;
+    public double BaseResponseHours { get; init; } = 1;
+    public double OverloadSlope { get; init; } = 20;
+    public IReadOnlyDictionary<BuildingCategory, double> Weights { get; init; } =
+        new Dictionary<BuildingCategory, double>
+        {
+            [BuildingCategory.Storage] = 0.5,
+            [BuildingCategory.Habitat] = 1,
+            [BuildingCategory.Power] = 1.5,
+            [BuildingCategory.Logistics] = 2,
+            [BuildingCategory.LifeSupport] = 2,
+            [BuildingCategory.Production] = 3,
+            [BuildingCategory.Science] = 3
+        };
+}
+
+public sealed record OfficeWorkload(double Infrastructure, double Coordination, double Capacity,
+    double? ResponseHours)
+{
+    public double Load => Infrastructure + Coordination;
+}
+
+public sealed record RepairExpense(double GameHour, Guid OfficeId, Guid InstallationId, string Cause, double Credits);
+public sealed record FundingRequest(int Repairs, double EstimatedCost, double Shortfall);
+
+public sealed record DistrictBudget
+{
+    public int Month { get; init; }
+    public double MonthlyLimit { get; init; }
+    public double Supplement { get; init; }
+    public double Spent { get; init; }
+    public bool TechnicalRepairs { get; init; }
+    public bool EnvironmentalRepairs { get; init; }
+    public FundingRequest? Request { get; init; }
+    public bool Declined { get; init; }
+    public IReadOnlyList<RepairExpense> Expenses { get; init; } = Array.Empty<RepairExpense>();
+    [JsonIgnore] public double Remaining => Math.Max(0, MonthlyLimit + Supplement - Spent);
+
+    internal DistrictBudget Validated(Guid? parent)
+    {
+        static bool Invalid(double amount) => !double.IsFinite(amount) || amount < 0;
+        if (parent != null || Month is < 101 or > 999912 || Month % 100 is < 1 or > 12
+            || Invalid(MonthlyLimit) || Invalid(Supplement) || Invalid(MonthlyLimit + Supplement)
+            || Invalid(Spent) || Expenses == null || Expenses.Any(e => e == null || Invalid(e.Credits)
+                || Invalid(e.GameHour) || e.OfficeId == Guid.Empty || e.InstallationId == Guid.Empty
+                || string.IsNullOrWhiteSpace(e.Cause))
+            || Request is { } r && (r.Repairs <= 0 || Invalid(r.EstimatedCost)
+                || Invalid(r.Shortfall) || r.Shortfall > r.EstimatedCost || Declined))
+            throw new InvalidDataException("Invalid SOM spending policy or repair history.");
+        return this with { Expenses = Array.AsReadOnly(Expenses.ToArray()) };
+    }
+
+    internal DistrictBudget ForMonth(int month) => Month == month ? this : this with
+    {
+        Month = month, Supplement = 0, Spent = 0, Request = null, Declined = false
+    };
+}
+
+public sealed partial class CampaignState
+{
+    private readonly AdministrationSettings _administration = new();
+    public AdministrationSettings Administration
+    {
+        get => _administration;
+        init
+        {
+            static bool Invalid(double weight) => !double.IsFinite(weight) || weight < 0;
+            if (Invalid(value.CoordinationCost) || Invalid(value.OverloadSlope)
+                || Invalid(value.BaseResponseHours) || value.BaseResponseHours == 0
+                || value.Weights.Values.Any(Invalid))
+                throw new ArgumentOutOfRangeException(nameof(value), "Invalid administrative balance settings.");
+            _administration = value;
+        }
+    }
+    internal DateTimeOffset ScenarioEpoch { get; set; } = StartingScenarios.Founding.EpochUtc!.Value;
+
+    private int CampaignMonth
+    {
+        get
+        {
+            var date = ScenarioCalendar.AtGameHour(ScenarioEpoch, Meta.GameTimeHours);
+            return date.Year * 100 + date.Month;
+        }
+    }
+
+    public OfficeWorkload? Workload(Guid officeId)
+    {
+        var host = Offices().FirstOrDefault(o => o.Host.Id == officeId).Host;
+        return host == null ? null : Workload(host, Network());
+    }
+
+    private OfficeWorkload Workload(BuildingInstance host, AdministrationNetwork network)
+    {
+        double infrastructure = 0;
+        foreach (var region in host.ClaimedRegions)
+            foreach (var building in Buildings(region))
+                if (_registry.TryGet(building.DefId, out var def) && def != null)
+                    infrastructure += Administration.Weights.GetValueOrDefault(def.Category, 1);
+        var coordination = host.Office!.HeadquartersId == null
+            ? Offices().Count(o => o.Host.Office!.HeadquartersId == host.Id) * Administration.CoordinationCost : 0;
+        var capacity = network.Direct.ContainsKey(host.Id) ? StaffCapacity(host) : 0;
+        var excess = capacity > 0 ? Math.Max(0, (infrastructure + coordination) / capacity - 1) : 0;
+        return new OfficeWorkload(infrastructure, coordination, capacity, capacity <= 0 ? null
+            : Administration.BaseResponseHours * (1 + Administration.OverloadSlope * excess));
+    }
+
+    private (ulong Region, BuildingInstance Host) Headquarters(Guid officeId)
+    {
+        var office = Offices().FirstOrDefault(o => o.Host.Id == officeId);
+        return office.Host?.Office?.HeadquartersId is Guid parent
+            ? Offices().FirstOrDefault(o => o.Host.Id == parent) : office;
+    }
+
+    public DistrictBudget? BudgetFor(Guid officeId)
+    {
+        var hq = Headquarters(officeId).Host;
+        return hq == null ? null : (hq.Budget ?? new DistrictBudget()).ForMonth(CampaignMonth);
+    }
+
+    public (bool Success, string Message) SetDistrictPolicy(Guid officeId, double monthlyLimit,
+        bool technicalRepairs, bool environmentalRepairs)
+    {
+        var budget = BudgetFor(officeId);
+        if (budget == null || monthlyLimit < 0 || !double.IsFinite(monthlyLimit + budget.Supplement))
+            return (false, "Choose an office and a valid monthly limit.");
+        return UpdateBudget(officeId, budget with
+        {
+            MonthlyLimit = monthlyLimit, TechnicalRepairs = technicalRepairs,
+            EnvironmentalRepairs = environmentalRepairs, Declined = false, Request = null
+        }, $"SOM monthly limit {monthlyLimit:N0} cr");
+    }
+
+    public (bool Success, string Message) GrantSupplement(Guid officeId, double amount)
+    {
+        var budget = BudgetFor(officeId);
+        if (budget == null || amount <= 0 || !double.IsFinite(budget.MonthlyLimit + budget.Supplement + amount))
+            return (false, "Choose an office and a positive supplement.");
+        return UpdateBudget(officeId, budget with
+        {
+            Supplement = budget.Supplement + amount, Declined = false, Request = null
+        }, $"Added {amount:N0} cr to this month's limit.");
+    }
+
+    public (bool Success, string Message) DeclineRequest(Guid officeId)
+    {
+        var budget = BudgetFor(officeId);
+        if (budget?.Request == null) return (false, "No pending repair request.");
+        return UpdateBudget(officeId, budget with { Request = null, Declined = true },
+            "Further funding requests muted until next month or policy change.");
+    }
+
+    private (bool Success, string Message) UpdateBudget(Guid officeId, DistrictBudget budget, string message)
+    {
+        var (region, host) = Headquarters(officeId);
+        host.Budget = budget;
+        Touch(region);
+        return (true, message);
+    }
+
+    private void ProcessDistrictRepairs(AdministrationNetwork network, double hours)
+    {
+        var headquarters = Offices().Where(o => o.Host.Office!.HeadquartersId == null && o.Host.Budget != null)
+            .ToDictionary(o => o.Host.Id, o => o.Host);
+        if (headquarters.Count == 0) return;
+        var month = CampaignMonth;
+        foreach (var hq in headquarters.Values) hq.Budget = hq.Budget!.ForMonth(month);
+        var blocked = new Dictionary<Guid, (int Count, double Cost)>();
+        var workloads = new Dictionary<Guid, OfficeWorkload>();
+
+        // Both simulation tiers settle in the same region and installation order.
+        // Check the live balance again for every bill, including siblings sharing a SOM.
+        foreach (var region in _developed)
+        {
+            if (!network.Owners.TryGetValue(region, out var owner) || !network.Direct.ContainsKey(owner.Id)
+                || !headquarters.TryGetValue(owner.Office!.HeadquartersId ?? owner.Id, out var hq)) continue;
+            foreach (var building in Buildings(region).Where(b => b.Failure is
+                         { RepairStartGameHour: null, RepairCompleteGameHour: null }).OrderBy(b => b.Id))
+            {
+                var failure = building.Failure!;
+                var budget = hq.Budget!;
+                if (!FailureCatalogue.TryGet(failure.Cause, out var cause) || cause == null
+                    || !(cause.Kind == DamageKind.Technical ? budget.TechnicalRepairs : budget.EnvironmentalRepairs))
+                    continue;
+                if (!workloads.TryGetValue(owner.Id, out var work))
+                    workloads[owner.Id] = work = Workload(owner, network);
+                var elapsed = Math.Clamp(Meta.GameTimeHours - failure.StartedGameHour, 0, hours);
+                failure.ResponseProgress = Math.Min(1, failure.ResponseProgress + elapsed / work.ResponseHours!.Value);
+                if (failure.ResponseProgress < 1 - 1e-9) continue;
+
+                var cost = FailureCatalogue.RepairCost(cause, failure).GetValueOrDefault("credits");
+                if (cost > budget.Remaining)
+                {
+                    var waiting = blocked.GetValueOrDefault(hq.Id);
+                    blocked[hq.Id] = (waiting.Count + 1, waiting.Cost + cost);
+                    continue;
+                }
+                if (cost > Meta.Credits) continue;
+                StartRepair(region, building.Id, paid =>
+                {
+                    var expense = new RepairExpense(Meta.GameTimeHours, owner.Id, building.Id, cause.Id, paid);
+                    hq.Budget = budget with
+                    {
+                        Spent = budget.Spent + paid,
+                        Expenses = Array.AsReadOnly(budget.Expenses.Append(expense).ToArray())
+                    };
+                });
+            }
+        }
+        foreach (var hq in headquarters.Values)
+        {
+            var budget = hq.Budget!;
+            var (count, cost) = blocked.GetValueOrDefault(hq.Id);
+            var request = count == 0 || budget.Declined ? null
+                : new FundingRequest(count, cost, cost - budget.Remaining);
+            if (request == budget.Request) continue;
+            hq.Budget = budget with { Request = request };
+            if (request != null && budget.Request == null)
+                MaintenanceNotice?.Invoke($"SOM {hq.Id.ToString("N")[..8]} · {count} repairs need {cost:N0} cr"
+                    + $" · {request.Shortfall:N0} cr above monthly limit");
+        }
+    }
+}

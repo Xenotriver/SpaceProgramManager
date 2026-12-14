@@ -324,7 +324,25 @@ public partial class SiteView : Node2D
         }
         var region = _tile.Entry.Index;
         (bool Success, string Message) result;
-        if (key == Key.K && host.Office?.Staff is { } person)
+        if (key == Key.L)
+        {
+            result = _campaign.TryReassignRegion(region, host.Id);
+        }
+        else if (key is Key.B or Key.P or Key.N)
+        {
+            var budget = _campaign.BudgetFor(host.Id);
+            result = budget == null ? (false, "Hover over an administrative office.") : key switch
+            {
+                Key.B => _campaign.SetDistrictPolicy(host.Id, Math.Max(0, budget.MonthlyLimit + (shift ? -10000 : 10000)),
+                    budget.TechnicalRepairs, budget.EnvironmentalRepairs),
+                Key.P => _campaign.SetDistrictPolicy(host.Id, budget.MonthlyLimit,
+                    shift ? budget.TechnicalRepairs : !budget.TechnicalRepairs,
+                    shift ? !budget.EnvironmentalRepairs : budget.EnvironmentalRepairs),
+                _ => shift ? _campaign.DeclineRequest(host.Id)
+                    : _campaign.GrantSupplement(host.Id, budget.Request?.Shortfall ?? 10000)
+            };
+        }
+        else if (key == Key.K && host.Office?.Staff is { } person)
         {
             _transferId = _transferId == person.Id ? null : person.Id;
             result = (true, _transferId == null ? "Transfer cancelled."
@@ -367,20 +385,38 @@ public partial class SiteView : Node2D
     {
         if (_campaign == null || HoveredInstallation is not { Office: { } office } host)
             return Array.Empty<string>();
-        if (office.Staff is not { } person)
-            return new[] { $"J hire · {Specialist.Salary(office.Role):0} cr/h"
-                + (_transferId.HasValue ? " · K transfer here" : "") };
-
-        var region = _tile.Entry.Index;
-        var efficiency = _campaign.ManagementEfficiency(region, host.Id);
-        var capacity = _campaign.AdministrativeCapacity(region, host.Id);
-        return new[]
+        var lines = new List<string>();
+        if (office.Staff is { } person)
         {
-            $"{person.Id.ToString("N")[..8]} · {person.ExperienceHours:0.##} h · {person.HourlySalary:0.##} cr/h",
-            $"Skill {person.Competence:P1} · efficiency {efficiency:P1}",
-            $"Administrative capacity {capacity:0.##}",
-            (_transferId == person.Id ? "K cancel transfer" : "K transfer") + " · Shift+J dismiss"
-        };
+            var efficiency = _campaign.ManagementEfficiency(_tile.Entry.Index, host.Id);
+            lines.Add($"{person.Id.ToString("N")[..8]} · {person.ExperienceHours:0.##} h · {person.HourlySalary:0.##} cr/h");
+            lines.Add($"Skill {person.Competence:P1} · efficiency {efficiency:P1}");
+            lines.Add((_transferId == person.Id ? "K cancel transfer" : "K transfer") + " · Shift+J dismiss");
+        }
+        else
+            lines.Add($"J hire · {Specialist.Salary(office.Role):0} cr/h"
+                + (_transferId.HasValue ? " · K transfer here" : ""));
+
+        if (_campaign.Workload(host.Id) is { } work && _campaign.BudgetFor(host.Id) is { } budget)
+        {
+            lines.Add($"AC {work.Load:0.##} / {work.Capacity:0.##} · coordination {work.Coordination:0.#}");
+            lines.Add(work.ResponseHours is not double delay ? "Response suspended"
+                : $"{(work.Load > work.Capacity ? "Overloaded" : "Normal")} · response {delay:0.##} game h");
+            lines.Add("L assign this region to this office");
+            lines.Add($"SOM {(office.HeadquartersId ?? host.Id).ToString("N")[..8]} · {budget.Spent:N0} cr spent");
+            if (budget.Expenses.LastOrDefault() is { } last)
+                lines.Add($"Last repair {last.Credits:N0} cr · hour {last.GameHour:N1}");
+            lines.Add($"B / Shift+B limit ±10k · {budget.MonthlyLimit:N0} cr/mo");
+            lines.Add($"Available {budget.Remaining:N0} · extra {budget.Supplement:N0} cr");
+            lines.Add($"P technical {(budget.TechnicalRepairs ? "on" : "off")} · Shift+P hazards {(budget.EnvironmentalRepairs ? "on" : "off")}");
+            if (budget.Request is { } request)
+            {
+                lines.Add($"{request.Repairs} repairs · estimate {request.EstimatedCost:N0} cr");
+                lines.Add($"N grant {request.Shortfall:N0} cr · Shift+N decline");
+            }
+            else lines.Add(budget.Declined ? "Requests muted · N add 10k once" : "N add 10k this month");
+        }
+        return lines.ToArray();
     }
 
     public bool ShowsFootprints { get; private set; }

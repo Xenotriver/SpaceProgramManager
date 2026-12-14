@@ -467,20 +467,22 @@ public class WorldLoaderTests
     /// Writes a two-region synthetic bake: one normal region (343 hexes) and one
     /// pentagon region (286), with deterministic biome/elevation/crater values.
     /// </summary>
-    private sealed class BakedFixture : IDisposable
+    internal sealed class BakedFixture : IDisposable
     {
-        public BakedFixture()
+        public BakedFixture(IEnumerable<H3Index>? area = null)
         {
             Root = Path.Combine(Path.GetTempPath(), "spm-loader-tests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(Root, BodyKey));
 
-            var normal = BuildRegion(NormalRegion, i => (byte)(i % 10));
-            var pentagon = BuildRegion(PentagonRegion, _ => (byte)3);
-            var regions = new[]
+            var blocks = area?.Select(cell => BuildRegion(cell, _ => (byte)0))
+                ?? new[] { BuildRegion(NormalRegion, i => (byte)(i % 10)), BuildRegion(PentagonRegion, _ => (byte)3) };
+            var regions = new List<RegionBlock>();
+            long offset = 0;
+            foreach (var block in blocks)
             {
-                normal with { Offset = 0 },
-                pentagon with { Offset = normal.Length },
-            };
+                regions.Add(block with { Offset = offset });
+                offset += block.Length;
+            }
 
             Regions = regions;
             WriteTiles(regions);

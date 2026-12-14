@@ -43,6 +43,19 @@ support designs across the existing catalogue and simulation range.
 **M7.C11 complete (#18).** Engine orders use current experience when work
 starts. Cancellation refunds unused reservations. Changeovers retain half
 of experience, rounded down. Background production follows the same rules.
+**M7.C7 complete (#14).** SOM districts share a calendar-month spending
+limit and technical and environmental repair permissions. Site controls
+change recurring limits, grant one-time supplements and decline requests.
+The save retains spending history and pending requests.
+
+**M7.C6 complete (#13).** Weighted workload and coordination costs now
+delay automatic responses without limiting claims. Site inspectors show
+capacity and delay. See [balance settings](architecture.md#administrative-workload-and-spending).
+
+**M7.C5 complete (#12).** Active headquarters and connected local offices
+extend H3 coverage across regions. First claims and manual transfers persist
+per body. [Simulation queries](architecture.md#administrative-coverage-and-jurisdiction)
+expose district regions and direct responsibility. Rendering is separate.
 
 **M7.C4 complete (#11).** Specialists retain experience and pay across
 same-role transfers. Shared payroll, duty hours, competence, management
@@ -51,8 +64,7 @@ regions. Site controls support hiring, dismissal and transfer.
 
 **M7.C3 complete (#10).** Site controls upgrade large and small habitats
 into SOM Headquarters and Local Administration, retain 70% housing and
-fill vacancies. Local offices currently link within one region. Cross-region
-jurisdiction is tracked in #12.
+fill vacancies. See M7.C5 for cross-region links.
 
 **M7.C2 complete (#9).** Body-specific dust, solar storms and nearby impacts
 affect regional power, surface links, vehicle arrivals and physical condition.

@@ -3,7 +3,7 @@ using Sim.Buildings;
 namespace Sim.Campaign;
 
 /// <summary>The host installation supplies identity, role and physical location.</summary>
-public sealed record AdministrationOffice(Guid? HeadquartersId, Specialist? Staff)
+public sealed record AdministrationOffice(Guid? HeadquartersId, Specialist? Staff, ulong? HeadquartersRegion = null)
 {
     public Guid? SpecialistId => Staff?.Id;
     public SpecialistRole Role => HeadquartersId.HasValue
@@ -26,7 +26,8 @@ public sealed partial class CampaignState
         building.Status == BuildingStatus.Operational && !building.Paused && building.Capacity > 0;
 
     public bool HasLocalOffices(ulong region, Guid headquartersId) =>
-        Buildings(region).Any(b => b.Office?.HeadquartersId == headquartersId);
+        Offices().Any(o => o.Host.Office!.HeadquartersId == headquartersId
+            && (o.Host.Office.HeadquartersRegion ?? o.Region) == region);
 
     public bool IsOfficeActive(ulong region, Guid id) =>
         IsOfficeActive(region, Buildings(region).FirstOrDefault(b => b.Id == id));
@@ -35,8 +36,7 @@ public sealed partial class CampaignState
     {
         if (host?.Office is not { Staff.Unpaid: false } office || !CanOperate(host))
             return false;
-        return office.HeadquartersId is not Guid parent || Buildings(region).Any(b =>
-            b.Id == parent && b.DefId == LargeHabitat && b.Office?.Staff?.Unpaid == false && CanOperate(b));
+        return office.HeadquartersId is not Guid parent || Network().Covers(parent, region);
     }
 
     public (bool Success, string Message) TryUpgradeHabitat(ulong region, Guid id, Guid? headquartersId = null)
@@ -50,19 +50,24 @@ public sealed partial class CampaignState
             return (false, "The habitat must be operational.");
         if (host.DefId == LargeHabitat && headquartersId != null)
             return (false, "SOM Headquarters cannot have a parent.");
+        ulong? parentRegion = null;
         if (host.DefId == SmallHabitat)
         {
-            var parent = Buildings(region).Where(b => b.DefId == LargeHabitat && b.Office != null
-                && CanOperate(b) && (headquartersId == null || b.Id == headquartersId))
-                .OrderByDescending(b => b.Office!.Staff is { Unpaid: false })
-                .ThenByDescending(b => b.Office!.SpecialistId.HasValue)
-                .ThenBy(b => b.Id).FirstOrDefault();
-            if (parent is null)
-                return (false, "An operational SOM Headquarters is required in this region.");
-            headquartersId = parent.Id;
+            var network = Network();
+            var parent = Offices().Where(o => o.Host.DefId == LargeHabitat && CanOperate(o.Host)
+                && (headquartersId == null || o.Host.Id == headquartersId)
+                && (o.Region == region || network.Covers(o.Host.Id, region)))
+                .OrderByDescending(o => o.Host.Office!.Staff is { Unpaid: false })
+                .ThenByDescending(o => o.Host.Office!.SpecialistId.HasValue)
+                .ThenBy(o => o.Host.Id).FirstOrDefault();
+            if (parent.Host is null)
+                return (false, "Choose a region reached by an operational SOM Headquarters.");
+            headquartersId = parent.Host.Id;
+            if (parent.Region != region) parentRegion = parent.Region;
         }
 
-        host.Office = new AdministrationOffice(headquartersId, null);
+        host.Office = new AdministrationOffice(headquartersId, null, parentRegion);
+        _officeCount++;
         Touch(region);
         return (true, $"{name} created · position vacant");
     }
@@ -75,7 +80,7 @@ public sealed partial class CampaignState
             return "This position is already filled.";
         if (!CanOperate(host))
             return "The habitat must be operational.";
-        if (office.HeadquartersId is Guid parent && !IsOfficeActive(region, parent))
+        if (office.HeadquartersId is Guid parent && !Network().Covers(parent, region))
             return "Staff and restore the parent SOM Headquarters first.";
         return null;
     }
@@ -132,14 +137,17 @@ public sealed partial class CampaignState
     public double AdministrativeCapacity(ulong region, Guid id)
     {
         var host = Buildings(region).FirstOrDefault(b => b.Id == id);
-        var maximum = host?.Office?.Role == SpecialistRole.SiteOperationsManager ? 20 : 8;
-        return ManagementEfficiency(region, host) * maximum;
+        return IsOfficeActive(region, host) ? StaffCapacity(host!) : 0;
     }
+
+    private static double StaffCapacity(BuildingInstance host) =>
+        host.Office!.Staff!.Competence * host.Capacity *
+        (host.Office.Role == SpecialistRole.SiteOperationsManager ? 20 : 8);
 
     private void AdvanceSpecialists(RegionState region, double hours)
     {
         // Shards group by site, so placement order is not stable across reloads.
-        // Pay headquarters first so subordinates see their parent's current funding.
+        // Resolve experience after all regions have paid their staff.
         List<BuildingInstance>? staffed = null;
         foreach (var host in region.Buildings)
             if (host.Office?.Staff != null) (staffed ??= new()).Add(host);
@@ -160,7 +168,18 @@ public sealed partial class CampaignState
                 person = person with { Unpaid = unpaid };
                 host.Office = host.Office with { Staff = person };
             }
-            if (!IsOfficeActive(region.RegionIndex, host)) continue;
+        }
+    }
+
+    private void AdvanceAdministration(double hours)
+    {
+        if (_officeCount == 0) return;
+        var network = Network(assignUnclaimed: true);
+        ProcessDistrictRepairs(network, hours);
+        foreach (var (_, host) in Offices())
+        {
+            if (!network.Direct.ContainsKey(host.Id)) continue;
+            var person = host.Office!.Staff!;
             host.Office = host.Office with
             {
                 Staff = person with { ExperienceHours = person.ExperienceHours + hours }
@@ -168,7 +187,7 @@ public sealed partial class CampaignState
         }
     }
 
-    internal static void ValidateOffices(IReadOnlyList<BuildingInstance> buildings)
+    internal static void ValidateOffices(ulong region, IReadOnlyList<BuildingInstance> buildings)
     {
         var staff = new HashSet<Guid>();
         foreach (var host in buildings)
@@ -180,9 +199,10 @@ public sealed partial class CampaignState
                 throw new InvalidDataException("Invalid office or specialist identity.");
             var valid = host.DefId switch
             {
-                LargeHabitat => office.HeadquartersId == null,
-                SmallHabitat => buildings.Any(b => b.Id == office.HeadquartersId
-                    && b.DefId == LargeHabitat && b.Office != null),
+                LargeHabitat => office.HeadquartersId == null && office.HeadquartersRegion == null,
+                SmallHabitat => office.HeadquartersId is Guid parent && parent != Guid.Empty
+                    && (office.HeadquartersRegion is ulong remote && remote != region
+                        || buildings.Any(b => b.Id == parent && b.DefId == LargeHabitat && b.Office != null)),
                 _ => false
             };
             if (!valid) throw new InvalidDataException($"Invalid administration link on {host.Id}.");

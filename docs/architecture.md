@@ -43,9 +43,9 @@ still use the habitat definition. Effective crew capacity retains 70% without
 rounding (11.2 large, 2.8 small) for aggregate housing and shortage priority.
 
 Local Administration links to an operational SOM Headquarters in the same
-region. The site view chooses staffed headquarters first, then lowest GUID.
+region or to one whose active district reaches the host. The site view chooses staffed headquarters first, then lowest GUID.
 The simulation also accepts an explicit parent ID. Remove subordinate habitats
-before removing headquarters. Clearing a region removes the entire hierarchy.
+before removing headquarters. Clearing a headquarters region is blocked while remote subordinates exist.
 
 `TryHireAdministrator` fills the role fixed by habitat size. A local hire
 requires an active parent. `IsOfficeActive` checks staffing, operation, pause
@@ -74,7 +74,75 @@ Each hour of paid active duty adds 0.0005 to competence, starting at
 efficiency and capacity. Otherwise management efficiency equals competence
 times the host's physical capacity fraction. Administrative capacity is
 20 times efficiency at headquarters or 8 times efficiency locally.
-Jurisdiction and coverage remain separate work (#12).
+
+## Administrative coverage and jurisdiction
+
+`CampaignState.AdministrativeCoverage(officeId)` returns a snapshot of H3
+region IDs. SOM Headquarters start with two rings (normally 19 regions).
+A local office adds one ring (normally 7 including its centre) when its host
+is reachable from its own SOM. Both use `GeographyProvider.Window`, including
+pentagon distortion and bake boundaries. A queue expands each SOM's district
+through paid, operating offices until no new centres are reachable. All
+locals report directly to the SOM regardless of distance. An isolated cycle
+cannot sustain coverage. Payroll settles across the body before duty accrues.
+
+`Jurisdiction()` maps each claimed region to its SOM, direct office and
+activity. `ResponsibleOffice(region, installationId)` uses that assignment
+for every installation there. These are operational duties only. Each office
+claims unassigned regions in its own disk, centre first. Existing claims survive loss of capacity, pay or connection,
+with suspended offices marked inactive. Demolition releases their claims.
+When several offices first qualify together, headquarters precede relays,
+with stable GUID order for headquarters and colocated relays.
+
+`TryReassignRegion(region, officeId)` moves the direct duty to a reachable
+office covering the region in its own disk. The same operation delegates within
+a district or transfers between SOMs. Overlap alone never moves a claim.
+The renderer can consume these snapshots without loading additional tiles.
+
+## Administrative workload and spending
+
+M7.C6 replaces the earlier claim limit. Expansion, hiring, construction and
+manual repairs remain available at any workload. Each installation in a
+claimed region contributes once to the direct office, including damaged and
+paused buildings. A SOM pays a separate coordination cost for each attached
+local office. Delegation transfers the entire region's infrastructure load.
+
+Set `CampaignState.Administration` at construction to tune the simulation.
+`AdministrationSettings.Weights` maps building categories to capacity points.
+
+| Category | Default points |
+|---|---:|
+| Storage | 0.5 |
+| Habitat and unlisted categories | 1 |
+| Power | 1.5 |
+| Logistics and life support | 2 |
+| Production and science | 3 |
+
+`CoordinationCost` defaults to 1. For active offices, response hours equal
+`BaseResponseHours × (1 + OverloadSlope × max(0, load / capacity − 1))`.
+Defaults of 1 game hour and 20 double the delay at 105% utilization.
+Each eligible failure accrues a fraction of a response per step, using the
+current workload and staff capacity. Inactive offices and disabled repair
+classes pause progress. A completed response waits for authorization,
+credits and materials. The normal repair timer starts only after payment.
+No production multiplier depends on administrative load.
+
+M7.C7 provides independent technical and environmental repair permissions,
+both off initially. The SOM and its locals share one monthly credit limit
+(initially zero). Limits and supplements reserve no money. Payroll and
+manual repairs remain separate. The common simulation step processes
+regions in H3 order and competing repairs by installation GUID, rechecking
+the remaining limit and agency treasury before each ordinary repair payment.
+Successful automatic repairs log the game hour, direct office, target,
+cause and credits. The site panel shows the latest expense.
+
+A blocked district raises one notification with the repair count, estimated
+cost and shortfall. Further blocked bills update that request. Declining
+mutes funding requests while monitoring continues. Policy changes and
+one-time supplements reopen consideration on the next step. A new UTC
+calendar month resets spending, supplements and declines, preserving the
+recurring limit, permissions and expense history. The same policy runs
+in observed and background simulation.
 
 ## Infrastructure reliability
 

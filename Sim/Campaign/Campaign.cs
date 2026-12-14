@@ -514,6 +514,7 @@ public sealed partial class CampaignState
             return false;
         }
 
+        if (removed.Office != null) _officeCount--;
         state.Remove(removed);
         if (removed.DefId == EngineFactoryState.BuildingId)
             Meta.EngineFactories.Remove(removed.Id);
@@ -537,12 +538,14 @@ public sealed partial class CampaignState
 
         var regionIndex = tile.Entry.Index;
         var region = GetRegion(regionIndex);
-        if (region.Buildings.Any(HasEngineOrders))
+        if (region.Buildings.Any(HasEngineOrders) || Offices().Any(o =>
+            o.Region != regionIndex && o.Host.Office!.HeadquartersRegion == regionIndex))
             return 0;
 
         foreach (var building in region.Buildings)
             if (building.DefId == EngineFactoryState.BuildingId)
                 Meta.EngineFactories.Remove(building.Id);
+        _officeCount -= region.Buildings.Count(b => b.Office != null);
         var removed = region.Clear();
 
         if (removed > 0)
@@ -642,11 +645,12 @@ public sealed partial class CampaignState
                 occupancy[cell] = building;
         }
 
-        ValidateOffices(accepted);
+        ValidateOffices(regionIndex, accepted);
         var incomingStaff = accepted.Select(b => b.Office?.Staff).OfType<Specialist>().Select(s => s.Id).ToHashSet();
         if (incomingStaff.Count > 0 && _developed.Where(r => r != regionIndex).SelectMany(Buildings)
             .Any(b => b.Office?.Staff is { } person && incomingStaff.Contains(person.Id)))
             throw new InvalidDataException("Specialist already assigned in another region.");
+        _officeCount += accepted.Count(b => b.Office != null) - Buildings(regionIndex).Count(b => b.Office != null);
         GetRegion(regionIndex).ReplaceAll(accepted);
         TrackRegion(regionIndex);
         MarkVisited(regionIndex);
@@ -794,6 +798,7 @@ public sealed partial class CampaignState
             AdvanceSpecialists(region, hours);
         }
 
+        AdvanceAdministration(hours);
         DelaySurfaceTraffic(hours);
         arrived += CompleteRoverArrivals();
         if (settleAgency)
@@ -1038,6 +1043,7 @@ public sealed partial class CampaignState
     private void Touch(ulong regionIndex)
     {
         TrackRegion(regionIndex);
+        if (_officeCount > 0) Network(assignUnclaimed: true);
         Meta.VisitedRegions.Add(regionIndex);
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         RegionChanged?.Invoke(regionIndex);
