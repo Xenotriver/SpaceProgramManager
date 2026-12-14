@@ -1933,7 +1933,7 @@ public partial class ShellOverlay : Node2D
     private Layout BuildLayout(Vector2? viewportSize = null)
     {
         var size = viewportSize ?? GetViewportRect().Size;
-        var width = _screen is Screen.Hardware or Screen.OrbitalMap
+        var width = _screen is Screen.Hardware or Screen.OrbitalMap or Screen.Maintenance
             ? Mathf.Min(1180f, size.X - 32f)
             : Mathf.Min(780f, size.X - 80f);
 
@@ -2350,13 +2350,13 @@ public partial class ShellOverlay : Node2D
                 {
                     specs.Add(new RowSpec(row.DisplayName, row.Detail, row.Right,
                         row.Repairable, ShellCommand.StartRepair, row.Payload,
-                        false, row.Repairable ? null : "repair already in progress or unknown cause"));
+                        false, row.Repairable ? null : row.Detail));
                 }
 
                 if (maintenance.Rows.Count > 8)
                 {
-                    specs.Add(new RowSpec($"+ {maintenance.Rows.Count - 8} more failure(s)",
-                        "Repair the first ones to see the rest", null,
+                    specs.Add(new RowSpec($"+ {maintenance.Rows.Count - 8} more issue(s)",
+                        "Resolve the first issues to see the rest", null,
                         false, ShellCommand.None, null));
                 }
 

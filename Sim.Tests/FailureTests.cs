@@ -55,7 +55,9 @@ public class FailureTests : IDisposable
         var damaged = campaign.TryDamageBuilding(region, building.Id, FailureCatalogue.DustIntrusionId, 0.4);
 
         Assert.Equal(MaintenanceActionStatus.Damaged, damaged.Status);
-        Assert.Equal(BuildingStatus.Damaged, building.Status);
+        Assert.Equal(BuildingStatus.Operational, building.Status);
+        Assert.Equal(OperationState.Reduced, building.Operation);
+        Assert.Equal(BuildingStatus.Damaged, building.MapStatus);
         Assert.NotNull(building.Failure);
         Assert.Equal(FailureCatalogue.DustIntrusionId, building.Failure!.Cause);
         Assert.Equal(0.4, building.Failure.Severity, 2);
@@ -175,7 +177,7 @@ public class FailureTests : IDisposable
         var result = campaign.TryResolveEvent(pending.Id, "push_on");
 
         Assert.Equal(EventActionStatus.Resolved, result.Status);
-        Assert.Equal(BuildingStatus.Damaged, building.Status);
+        Assert.True(building.HasDamage);
         Assert.Equal(FailureCatalogue.PowerSurgeId, building.Failure?.Cause);
         Assert.Contains("Power surge", Assert.Single(campaign.Meta.EventLog).Summary ?? string.Empty,
             StringComparison.Ordinal);
@@ -198,6 +200,71 @@ public class FailureTests : IDisposable
 
         Assert.Equal(BuildingStatus.Operational, building.Status);
         Assert.Null(building.Failure);
+    }
+
+    [Fact]
+    public void Earth_SkipsEvenGuaranteedFaultsButStillTakesEnvironmentalDamage()
+    {
+        using var fixture = new Fixture(KnownBodies.Earth);
+        using var world = fixture.Open();
+        var campaign = CreateCampaign(world, GuaranteedFault);
+        var (_, building, region) = PlaceOperational(world, campaign);
+        Assert.Equal(0, campaign.TechnicalHazardPerHour);
+        campaign.Tick(0.25);
+        Assert.Null(building.Failure);
+        Assert.True(campaign.TryDamageBuilding(region, building.Id, FailureCatalogue.DustIntrusionId, 0.6).Success);
+        Assert.Equal(DamageKind.Environmental, FailureCatalogue.DustIntrusion.Kind);
+        Assert.Equal(OperationState.Offline, building.Operation);
+        Assert.Equal(0, campaign.GetEconomy(region).SupplyKw);
+    }
+
+    private static readonly ReliabilitySettings GuaranteedFault = new(1 / CampaignState.MaxTickHours);
+
+    [Fact]
+    public void OffWorld_SpontaneousRollOnlySelectsTechnicalCauses()
+    {
+        using var world = _fixture.Open();
+        var campaign = CreateCampaign(world, GuaranteedFault);
+        var (_, building, _) = PlaceOperational(world, campaign);
+        campaign.Tick(0.25);
+        Assert.NotNull(building.Failure);
+        Assert.True(FailureCatalogue.TryGet(building.Failure.Cause, out var cause));
+        Assert.Equal(DamageKind.Technical, cause!.Kind);
+        Assert.Equal(DamageKind.Technical, FailureCatalogue.PickTechnical(0).Kind);
+        Assert.Equal(DamageKind.Technical, FailureCatalogue.PickTechnical(0.999).Kind);
+    }
+
+    [Fact]
+    public void Research_ReducesRiskWithoutHealingOrChangingSavedOutput()
+    {
+        using var world = _fixture.Open();
+        var campaign = CreateCampaign(world);
+        var (_, building, region) = PlaceOperational(world, campaign);
+        campaign.TryDamageBuilding(region, building.Id, FailureCatalogue.PowerSurgeId, 0.4);
+        var initial = campaign.TechnicalHazardPerHour;
+        campaign.UnlockTech("unknown");
+        Assert.Equal(initial, campaign.TechnicalHazardPerHour);
+        foreach (var tech in TechCatalogue.All)
+        {
+            var before = campaign.TechnicalHazardPerHour;
+            campaign.UnlockTech(tech.Id);
+            Assert.True(campaign.TechnicalHazardPerHour < before);
+        }
+        Assert.Equal(initial * 0.2, campaign.TechnicalHazardPerHour, 12);
+        campaign.Tick(1);
+        Assert.Equal(60, building.Health, 6);
+        Assert.Equal(6, campaign.GetEconomy(region).SupplyKw, 6);
+
+        var store = new CampaignStore(_fixture.Root);
+        store.SaveRegion(region, campaign.Buildings(region));
+        var resumed = CreateCampaign(world);
+        Assert.Equal(1, resumed.InstallRegion(store.LoadRegion(region), world.GetRegion(region)).Loaded);
+        resumed.Tick(1);
+        var loaded = Assert.Single(resumed.DamagedInstallations).Building;
+        Assert.Equal(OperationState.Reduced, loaded.Operation);
+        Assert.Equal(60, loaded.Health, 6);
+        Assert.Equal(6, resumed.GetEconomy(region).SupplyKw, 6);
+        Assert.Equal(FailureCatalogue.PowerSurgeId, loaded.Failure!.Cause);
     }
 
     [Fact]
@@ -246,7 +313,7 @@ public class FailureTests : IDisposable
         Assert.Equal(building.Failure!.RepairStartGameHour, restored.Failure.RepairStartGameHour);
     }
 
-    private CampaignState CreateCampaign(BodyWorld world)
+    private CampaignState CreateCampaign(BodyWorld world, ReliabilitySettings? reliability = null)
         => new(world, new BuildingRegistry(new[]
         {
             new BuildingDef
@@ -254,11 +321,12 @@ public class FailureTests : IDisposable
                 Id = "generator",
                 DisplayName = "Generator",
                 Category = BuildingCategory.Power,
+                PowerKw = -10,
                 Cost = new Dictionary<string, double> { ["credits"] = 1.0 },
                 BuildTimeHours = 0.25,
                 ThroughputPerHour = new Dictionary<string, double>(),
             },
-        }));
+        })) { Reliability = reliability ?? new() };
 
     private (CampaignState Campaign, BuildingInstance Building, ulong Region) PlaceOperational(
         BodyWorld world,
@@ -282,8 +350,11 @@ public class FailureTests : IDisposable
     /// <summary>Tiny one-region deterministic bake; failure logic only needs a world handle.</summary>
     private sealed class Fixture : IDisposable
     {
-        public Fixture()
+        private readonly string _bodyKey;
+
+        public Fixture(string bodyKey = BodyKey)
         {
+            _bodyKey = bodyKey;
             Region = HexGrid.FromLatLon(0.41590091884368713, 0.23004777276206262, RegionResolution);
             var cells = HexGrid.FineHexesInRegion(Region, FineResolution);
             var length = TileFormat.HeaderBytes + cells.Count * TileFormat.RecordBytes;
@@ -297,9 +368,9 @@ public class FailureTests : IDisposable
                     .All(cell => ordinalByHex.ContainsKey((ulong)cell.Index)));
 
             Root = Path.Combine(Path.GetTempPath(), "spm-failure-tests", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(Path.Combine(Root, BodyKey));
+            Directory.CreateDirectory(Path.Combine(Root, bodyKey));
 
-            using (var stream = File.Create(Path.Combine(Root, BodyKey, "fine.bin")))
+            using (var stream = File.Create(Path.Combine(Root, bodyKey, "fine.bin")))
             {
                 var header = new byte[TileFormat.HeaderBytes];
                 Encoding.ASCII.GetBytes(TileFormat.Magic, header);
@@ -320,7 +391,7 @@ public class FailureTests : IDisposable
                 format = "spm-region-tiles",
                 version = TileFormat.Version,
                 generatedUtc = "2026-01-01T00:00:00+00:00",
-                body = new { key = BodyKey, displayName = "Failure Test Body", radiusKm = 1737.4 },
+                body = new { key = bodyKey, displayName = "Failure Test Body", radiusKm = 1737.4 },
                 fineResolution = FineResolution,
                 regionResolution = RegionResolution,
                 recordBytes = TileFormat.RecordBytes,
@@ -343,7 +414,7 @@ public class FailureTests : IDisposable
                     },
                 },
             });
-            File.WriteAllText(Path.Combine(Root, BodyKey, "manifest.json"), manifest);
+            File.WriteAllText(Path.Combine(Root, bodyKey, "manifest.json"), manifest);
         }
 
         public H3Index Region { get; }
@@ -352,7 +423,7 @@ public class FailureTests : IDisposable
 
         public string Root { get; }
 
-        public BodyWorld Open() => BodyWorld.Open(BodyKey, Root);
+        public BodyWorld Open() => BodyWorld.Open(_bodyKey, Root);
 
         public void Dispose()
         {

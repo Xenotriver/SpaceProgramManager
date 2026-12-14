@@ -659,7 +659,7 @@ public partial class SiteView : Node2D
             var center = IsoProjection.Project(AxialToPlane(building.LocalCenter), 0f);
             var screen = ToScreen(center, scale);
             var radius = Mathf.Max(5f, _cellRadiusIso * scale * 0.42f);
-            var status = BuildingStatusColor(building.Status);
+            var status = BuildingStatusColor(building.MapStatus);
 
             DrawCircle(screen, radius + 2f, new Color(0f, 0f, 0f, 0.75f));
             DrawCircle(screen, radius, status);

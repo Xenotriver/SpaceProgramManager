@@ -2,6 +2,8 @@ using Sim.Buildings;
 
 namespace Sim.Campaign;
 
+public enum DamageKind { Technical, Environmental }
+
 /// <summary>
 /// Static definition of an installation failure. Causes, severity ranges and
 /// repair costs live here; the v4 shard stores only the resulting typed record.
@@ -9,6 +11,8 @@ namespace Sim.Campaign;
 public sealed record FailureDefinition
 {
     public required string Id { get; init; }
+
+    public required DamageKind Kind { get; init; }
 
     public required string DisplayName { get; init; }
 
@@ -61,6 +65,7 @@ public static class FailureCatalogue
     public static FailureDefinition DustIntrusion { get; } = new()
     {
         Id = DustIntrusionId,
+        Kind = DamageKind.Environmental,
         DisplayName = "Dust intrusion",
         Description = "Regolith has fouled seals and exposed electronics.",
         MinSeverity = 0.15,
@@ -72,6 +77,7 @@ public static class FailureCatalogue
     public static FailureDefinition PowerSurge { get; } = new()
     {
         Id = PowerSurgeId,
+        Kind = DamageKind.Technical,
         DisplayName = "Power surge",
         Description = "A distribution fault damaged the installation's power bus.",
         MinSeverity = 0.25,
@@ -83,6 +89,7 @@ public static class FailureCatalogue
     public static FailureDefinition Micrometeorite { get; } = new()
     {
         Id = MicrometeoriteId,
+        Kind = DamageKind.Environmental,
         DisplayName = "Micrometeorite impact",
         Description = "A high-velocity strike breached the installation's shell.",
         MinSeverity = 0.4,
@@ -94,6 +101,7 @@ public static class FailureCatalogue
     public static FailureDefinition LifeSupportLeak { get; } = new()
     {
         Id = LifeSupportLeakId,
+        Kind = DamageKind.Technical,
         DisplayName = "Life-support leak",
         Description = "A pressure loop is losing consumables into the regolith.",
         MinSeverity = 0.2,
@@ -118,9 +126,11 @@ public static class FailureCatalogue
         return definition is not null;
     }
 
-    /// <summary>Weighted-free uniform pick; deterministic for the same roll.</summary>
-    public static FailureDefinition Pick(double roll)
-        => All[Math.Clamp((int)Math.Floor(Math.Clamp(roll, 0.0, 0.999999999) * All.Count), 0, All.Count - 1)];
+    private static readonly FailureDefinition[] Technical = All
+        .Where(cause => cause.Kind == DamageKind.Technical).ToArray();
+
+    public static FailureDefinition PickTechnical(double roll)
+        => Technical[Math.Clamp((int)(roll * Technical.Length), 0, Technical.Length - 1)];
 
     /// <summary>Severity in the cause's own range, driven by the campaign RNG.</summary>
     public static double RollSeverity(FailureDefinition definition, double roll)

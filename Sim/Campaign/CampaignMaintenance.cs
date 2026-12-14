@@ -1,9 +1,28 @@
 using Sim.Buildings;
+using Sim.World;
 
 namespace Sim.Campaign;
 
 /// <summary>An installation with an active failure, paired with its region for the UI.</summary>
 public sealed record DamagedInstallation(ulong RegionIndex, BuildingInstance Building);
+
+/// <summary>Balance inputs, independent of campaign saves.</summary>
+public sealed record ReliabilitySettings
+{
+    public double BaseRate { get; }
+    public double MatureFraction { get; }
+
+    public ReliabilitySettings(double baseRate = CampaignDefaults.HazardPerBuildingHour,
+        double matureFraction = CampaignDefaults.MatureHazardFraction)
+    {
+        if (!double.IsFinite(baseRate) || baseRate < 0 || baseRate * CampaignState.MaxTickHours > 1)
+            throw new ArgumentOutOfRangeException(nameof(baseRate));
+        if (!double.IsFinite(matureFraction) || matureFraction is < 0 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(matureFraction));
+        BaseRate = baseRate;
+        MatureFraction = matureFraction;
+    }
+}
 
 /// <summary>
 /// M5 C4 gameplay: damage installations, pay for repairs and complete them in
@@ -13,6 +32,20 @@ public sealed record DamagedInstallation(ulong RegionIndex, BuildingInstance Bui
 public sealed partial class CampaignState
 {
     internal event Action<string>? MaintenanceNotice;
+
+    public ReliabilitySettings Reliability { get; init; } = new();
+
+    /// <summary>Only known research contributes. Shared agency tech is refreshed before each step.</summary>
+    public double TechnicalHazardPerHour
+    {
+        get
+        {
+            if (string.Equals(_world.BodyKey, KnownBodies.Earth, StringComparison.OrdinalIgnoreCase)) return 0;
+            var maturity = TechCatalogue.All.Count(tech => IsTechUnlocked(tech.Id))
+                / (double)Math.Max(1, TechCatalogue.All.Count);
+            return Reliability.BaseRate * (1 - maturity * (1 - Reliability.MatureFraction));
+        }
+    }
 
     /// <summary>Unresolved failures in loaded regions, stable order for display.</summary>
     public IReadOnlyList<DamagedInstallation> DamagedInstallations => _regions
@@ -68,10 +101,13 @@ public sealed partial class CampaignState
         building.Health = Math.Max(0.0, (_registry.TryGet(building.DefId, out var def) && def is not null
             ? def.MaxHealth
             : 100.0) * (1.0 - clamped));
-        building.Status = destroyed ? BuildingStatus.Destroyed : BuildingStatus.Damaged;
-        building.StatusReason = $"{cause.DisplayName} · severity {clamped:P0}";
+        if (destroyed || building.Capacity == 0)
+        {
+            building.Status = destroyed ? BuildingStatus.Destroyed : BuildingStatus.Damaged;
+            building.StatusReason = $"{cause.DisplayName} · severity {clamped:P0}";
+        }
         Touch(regionIndex);
-        MaintenanceNotice?.Invoke($"{DisplayName(building)} · {cause.DisplayName} · {building.Status}");
+        MaintenanceNotice?.Invoke($"{DisplayName(building)} · {cause.Kind} · {cause.DisplayName} · {clamped:P0} damage");
 
         return new MaintenanceActionResult(
             MaintenanceActionStatus.Damaged,
@@ -111,6 +147,8 @@ public sealed partial class CampaignState
             return new MaintenanceActionResult(MaintenanceActionStatus.CannotAfford, error);
 
         failure.RepairStartGameHour = Meta.GameTimeHours;
+        if (building.Status != BuildingStatus.Destroyed)
+            building.Status = BuildingStatus.Damaged;
         building.StatusReason = $"repairing {cause.DisplayName} · {FailureCatalogue.RepairHours(cause, failure):0.#} h";
         Touch(regionIndex);
 
@@ -121,7 +159,7 @@ public sealed partial class CampaignState
     }
 
     /// <summary>Completes due repairs and rolls the per-building hazard.</summary>
-    internal void AdvanceMaintenance(RegionState region, double hours)
+    private void AdvanceMaintenance(RegionState region, double probability)
     {
         var now = Meta.GameTimeHours;
         var repaired = 0;
@@ -153,18 +191,18 @@ public sealed partial class CampaignState
         if (repaired > 0)
             Touch(region.RegionIndex);
 
-        if (hours <= 0.0)
+        if (probability <= 0.0)
             return;
 
-        foreach (var building in region.Buildings.ToArray())
+        foreach (var building in region.Buildings)
         {
-            if (building.Status is not (BuildingStatus.Operational or BuildingStatus.Idle) || building.Paused)
+            if (building.Operation != OperationState.Running || building.HasDamage)
                 continue;
 
-            if (NextRandom() >= CampaignDefaults.HazardPerBuildingHour * hours)
+            if (NextRandom() >= probability)
                 continue;
 
-            var cause = FailureCatalogue.Pick(NextRandom());
+            var cause = FailureCatalogue.PickTechnical(NextRandom());
             TryDamageBuilding(region.RegionIndex, building.Id, cause.Id);
         }
     }

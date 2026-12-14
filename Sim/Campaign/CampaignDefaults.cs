@@ -46,6 +46,12 @@ public static class CampaignDefaults
     /// <summary>Severity at or above which a failure destroys rather than damages.</summary>
     public const double FailureDestroyedSeverity = 0.85;
 
+    /// <summary>At this severity production stops until repair.</summary>
+    public const double FailureOfflineSeverity = 0.50;
+
+    /// <summary>Fraction of the off-world base rate retained after all research.</summary>
+    public const double MatureHazardFraction = 0.20;
+
     /// <summary>
     /// Per-building, per-game-hour hazard for active installations. A small base
     /// rate keeps failures meaningful without routinely disabling entire bases.

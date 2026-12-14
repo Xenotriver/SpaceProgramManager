@@ -541,7 +541,7 @@ public partial class RegionView : Node2D
     {
         // Worst-first so a damaged or unfinished installation is never hidden
         // by a healthy neighbour in the same site.
-        var statuses = installations.Select(building => building.Status).ToList();
+        var statuses = installations.Select(building => building.MapStatus).ToList();
         if (statuses.Contains(BuildingStatus.Destroyed)) return BuildingStatus.Destroyed;
         if (statuses.Contains(BuildingStatus.Damaged)) return BuildingStatus.Damaged;
         if (statuses.Contains(BuildingStatus.UnderConstruction)) return BuildingStatus.UnderConstruction;

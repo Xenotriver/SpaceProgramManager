@@ -102,6 +102,34 @@ public class SimulationTests
     }
 
     [Fact]
+    public void RestoringPower_ResumesReducedProductionWithoutRepairingDamage()
+    {
+        using var fixture = new Fixture();
+        using var world = fixture.Open();
+        var region = (ulong)fixture.Region;
+        var tile = world.GetRegion(region);
+        var lab = MakeDef("lab", powerKw: 5,
+            throughput: new Dictionary<string, double> { ["samples"] = 4 }) with { SciencePerHour = 8 };
+        var generator = MakeDef("generator", powerKw: -10);
+        var campaign = fixture.CreateCampaign(world, lab, generator);
+        Assert.True(campaign.TryPlace(lab, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var consumer = Assert.Single(campaign.Buildings(region));
+        Assert.True(campaign.TryDamageBuilding(region, consumer.Id, FailureCatalogue.DustIntrusionId, 0.25).Success);
+        campaign.Tick(1);
+        Assert.Equal(OperationState.OperationalFailure, consumer.Operation);
+        Assert.Contains("power deficit", consumer.StatusReason);
+        Assert.Equal(0, campaign.Meta.Stockpile.GetValueOrDefault("samples"));
+        Assert.True(campaign.TryPlace(generator, tile, fixture.NeighborOrdinals[0], LocalGrid.Center).Success);
+        var science = campaign.Meta.SciencePoints;
+        campaign.Tick(1);
+        Assert.Equal(OperationState.Reduced, consumer.Operation);
+        Assert.Equal(75, consumer.Health);
+        Assert.Equal(3, campaign.Meta.Stockpile["samples"]);
+        Assert.Equal(6, campaign.Meta.SciencePoints - science);
+        Assert.Single(campaign.DamagedInstallations);
+    }
+
+    [Fact]
     public void PowerDeficit_IdlesConsumer_UntilGeneratorComesOnline()
     {
         using var fixture = new Fixture();
@@ -121,6 +149,10 @@ public class SimulationTests
         var consumer = Assert.Single(campaign.Buildings(region));
         Assert.Equal(BuildingStatus.Idle, consumer.Status);
         Assert.Contains("power deficit", consumer.StatusReason);
+        Assert.Equal(OperationState.OperationalFailure, consumer.Operation);
+        Assert.False(consumer.HasDamage);
+        Assert.Null(consumer.Failure);
+        Assert.Equal(100, consumer.Health);
         Assert.True(campaign.GetEconomy(region).HasDeficit);
 
         Assert.True(campaign.TryPlace(generator, tile, fixture.NeighborOrdinals[0], LocalGrid.Center).Success);

@@ -744,7 +744,7 @@ public sealed partial class CampaignState
                     if (building.Paused || (building.DefId == EngineFactoryState.BuildingId && !HasEngineOrders(building)))
                         break;
                     if (def.PowerKw < 0.0)
-                        supply += -def.PowerKw;
+                        supply += -def.PowerKw * building.Capacity;
                     else
                         demand += def.PowerKw;
                     break;
@@ -771,12 +771,13 @@ public sealed partial class CampaignState
         var arrived = 0;
         var steps = 1;
 
+        var technicalProbability = _developed.Count == 0 ? 0 : TechnicalHazardPerHour * hours;
         // Sorted region order makes shared-stockpile updates reproducible.
         foreach (var regionIndex in _developed)
         {
             var region = _regions[regionIndex];
 
-            AdvanceMaintenance(region, hours);
+            AdvanceMaintenance(region, technicalProbability);
             SimulateRegion(region, hours, ref completed, ref idled);
         }
 
@@ -826,7 +827,7 @@ public sealed partial class CampaignState
             if (!_registry.TryGet(building.DefId, out var def) || def is null)
                 continue;
 
-            if (building.Status is BuildingStatus.Destroyed or BuildingStatus.Damaged)
+            if (building.Capacity == 0)
                 continue;
 
             if (building.Status is BuildingStatus.Planned or BuildingStatus.UnderConstruction)
@@ -862,7 +863,18 @@ public sealed partial class CampaignState
             building.Status = BuildingStatus.Operational;
             building.StatusReason = building.Paused ? "paused" : string.Empty;
 
-            if (!building.Paused && (def.Id != EngineFactoryState.BuildingId || HasEngineOrders(building)))
+            if (building.Paused)
+                continue;
+
+            if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _))
+            {
+                building.Status = BuildingStatus.Idle;
+                building.StatusReason = "maintenance unpaid";
+                idled++;
+                continue;
+            }
+
+            if (def.Id != EngineFactoryState.BuildingId || HasEngineOrders(building))
                 candidates.Add(new Candidate(building, def));
         }
 
@@ -872,11 +884,10 @@ public sealed partial class CampaignState
         var active = ApplyPowerBalance(candidates, ref idled);
         ApplyInputBalance(active, hours, ref idled);
         ApplyThroughput(active, hours);
-        ApplyMaintenance(region, ref idled);
         foreach (var candidate in active)
         {
             if (candidate.Def.Id == EngineFactoryState.BuildingId && candidate.Building.Status == BuildingStatus.Operational)
-                AdvanceFactory(candidate.Building.Id, hours);
+                AdvanceFactory(candidate.Building.Id, hours * candidate.Building.Capacity);
         }
     }
 
@@ -888,7 +899,7 @@ public sealed partial class CampaignState
         foreach (var candidate in candidates)
         {
             if (candidate.Def.PowerKw < 0.0)
-                supply += -candidate.Def.PowerKw;
+                supply += -candidate.Def.PowerKw * candidate.Building.Capacity;
             else if (candidate.Def.PowerKw <= 0.0)
                 active.Add(candidate);
         }
@@ -932,7 +943,7 @@ public sealed partial class CampaignState
             {
                 var net = 0.0;
                 foreach (var candidate in active)
-                    net += candidate.Def.ThroughputPerHour.GetValueOrDefault(resource);
+                    net += candidate.Def.ThroughputPerHour.GetValueOrDefault(resource) * candidate.Building.Capacity;
 
                 var projected = Meta.Stockpile.GetValueOrDefault(resource) + net * hours;
                 if (projected >= -1e-9)
@@ -968,33 +979,11 @@ public sealed partial class CampaignState
                     continue;
 
                 var current = Meta.Stockpile.GetValueOrDefault(resource);
-                Meta.Stockpile[resource] = Math.Max(0.0, current + perHour * hours);
+                Meta.Stockpile[resource] = Math.Max(0.0, current + perHour * hours * candidate.Building.Capacity);
             }
 
             if (candidate.Def.SciencePerHour > 0.0)
-                Meta.SciencePoints += candidate.Def.SciencePerHour * hours;
-        }
-    }
-
-    private void ApplyMaintenance(RegionState region, ref int idled)
-    {
-        foreach (var building in region.Buildings)
-        {
-            if (building.Status is not (BuildingStatus.Operational or BuildingStatus.Idle))
-                continue;
-
-            if (!_registry.TryGet(building.DefId, out var def) || def is null)
-                continue;
-
-            if (def.MaintenancePerHour.Count == 0)
-                continue;
-
-            if (TryPay(def.MaintenancePerHour, out _))
-                continue;
-
-            building.Status = BuildingStatus.Idle;
-            building.StatusReason = "maintenance unpaid";
-            idled++;
+                Meta.SciencePoints += candidate.Def.SciencePerHour * hours * candidate.Building.Capacity;
         }
     }
 

@@ -3,6 +3,7 @@ using System.Linq;
 using H3;
 using H3.Algorithms;
 using Sim.Biomes;
+using Sim.Campaign;
 using Sim.Movement;
 using Sim.Site;
 using Sim.World;
@@ -452,7 +453,30 @@ public sealed record BuildingInstance
     /// gameplay data belongs here rather than in the generic <see cref="State"/> bag.
     /// </summary>
     public BuildingFailure? Failure { get; set; }
+
+    public bool HasDamage => Failure is { RepairCompleteGameHour: null }
+        || Status is BuildingStatus.Damaged or BuildingStatus.Destroyed;
+
+    public BuildingStatus MapStatus => HasDamage && Status != BuildingStatus.Destroyed
+        ? BuildingStatus.Damaged : Status;
+
+    /// <summary>Physical capacity independent of power, inputs and player pause.
+    /// Legacy damage without a typed record stays offline.</summary>
+    public double Capacity => Status == BuildingStatus.Destroyed ? 0
+        : Failure is { RepairCompleteGameHour: null } damage
+            ? damage.RepairStartGameHour is null && damage.Severity < CampaignDefaults.FailureOfflineSeverity
+                ? 1 - damage.Severity : 0
+            : Status == BuildingStatus.Damaged ? 0 : 1;
+
+    public OperationState Operation => Status is BuildingStatus.Planned or BuildingStatus.UnderConstruction
+        ? OperationState.Construction
+        : Capacity == 0 ? OperationState.Offline
+        : Paused ? OperationState.Paused
+        : Status == BuildingStatus.Idle ? OperationState.OperationalFailure
+        : Capacity < 1 ? OperationState.Reduced : OperationState.Running;
 }
+
+public enum OperationState { Construction, Offline, Paused, OperationalFailure, Reduced, Running }
 
 /// <summary>Persistent failure/repair state for one installation (M5).</summary>
 public sealed class BuildingFailure
