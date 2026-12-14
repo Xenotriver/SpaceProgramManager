@@ -278,7 +278,10 @@ public sealed class CampaignStore
             foreach (var order in orders)
             {
                 if (order is null || string.IsNullOrEmpty(order.PresetId)
-                    || EnginePresetCatalogue.Find(order.PresetId)?.Id != order.PresetId
+                    || EnginePresetCatalogue.Find(order.PresetId) is not { } preset || preset.Id != order.PresetId
+                    || order.Reservation is { } paid && (paid.Credits != preset.Credits
+                        || paid.Metals != preset.Metals || order.RemainingHours > preset.Hours
+                        || order.RemainingHours < CampaignState.ProductionHours(preset, EngineFactoryState.LearningUnits))
                     || !double.IsFinite(order.RemainingHours) || order.RemainingHours <= 0)
                     throw new InvalidDataException($"{path}: invalid or unsupported engine order.");
 
@@ -305,6 +308,17 @@ public sealed class CampaignStore
 
             factory.ToolingPresetId = tooling.PresetId;
             factory.CompletedWithTooling = tooling.Completed;
+        }
+
+        foreach (var factory in meta.EngineFactories.Values)
+        {
+            var waiting = false;
+            foreach (var order in factory.Queue)
+            {
+                if (order.Reservation != null) waiting = true;
+                if (waiting && (factory.ToolingPresetId == null || order.Reservation == null))
+                    throw new InvalidDataException($"{path}: invalid engine reservation sequence.");
+            }
         }
 
         foreach (var (presetId, count) in dto.EngineInventory ?? new())

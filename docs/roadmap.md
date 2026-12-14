@@ -36,6 +36,13 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+**M7.C12 complete (#19).** The editor and evaluator share [input bounds](architecture.md#hardware-designer-input-audit-m7c12).
+Manual chamber counts, a logarithmic mass control and fitted previews
+support designs across the existing catalogue and simulation range.
+
+**M7.C11 complete (#18).** Engine orders use current experience when work
+starts. Cancellation refunds unused reservations. Changeovers retain half
+of experience, rounded down. Background production follows the same rules.
 **M7.C7 complete (#14).** SOM districts share a calendar-month spending
 limit and technical and environmental repair permissions. Site controls
 change recurring limits, grant one-time supplements and decline requests.
@@ -663,8 +670,8 @@ time. Partial progress and the single settlement survive save/reload in v5.
 **Factory tooling slice (2026-12-05):** build a factory → install tooling for a
 chosen engine → produce units with efficiency improving gradually through
 repeated work. Tooling costs 25% of a preset's credits plus 50% of its metals
-(both rounded up); changeover requires an empty queue and resets experience.
-Each completed matching engine reduces work for *new* orders by 2.5% up to
+(both rounded up); changeover requires an empty queue and now retains half of experience (M7.C11).
+Each completed matching engine reduces work for subsequent starts by 2.5% up to
 10 units (25% maximum). Optional v5 metadata persists tooling and experience;
 old paid queues remain playable without retroactive charges. The factory screen's
 Install tooling action now dispatches to the campaign and refreshes the UI

@@ -165,6 +165,12 @@ public class AgencySimulationTests(ITestOutputHelper output)
         Assert.Equal(1, agency.Body("earth").TankInventory["small_tank"]);
         Assert.Empty(agency.Body("mars").TankInventory);
         Assert.Empty(agency.Body("earth").PartOrders);
+        agency.Body("earth").Manager = null;
+        var design = Sim.Hardware.EnginePresetCatalogue.Find(preset)!;
+        simulation.Advance(design.Hours * 2);
+        Assert.Equal(2, state.Factory(id)!.CompletedWithTooling);
+        Assert.Empty(state.Factory(id)!.Queue);
+        Assert.Equal(2, state.EngineInventory[preset]);
     }
 
     [Fact]

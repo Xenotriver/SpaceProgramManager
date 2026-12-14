@@ -115,28 +115,25 @@ public sealed record EngineDesign
         {
             Architecture = architecture,
             PropellantId = propellantId,
-            ChamberCount = architecture == EngineArchitecture.SolidMotor ? 1 : Math.Clamp(ChamberCount, 1, 4),
-            ChamberDiameterMm = Clamp(ChamberDiameterMm, 40, 1200),
-            ChamberLengthMm = Clamp(ChamberLengthMm, 60, 3000),
-            TargetLStarM = Clamp(TargetLStarM, 0.1, 20),
-            ChamberPressureBar = Clamp(ChamberPressureBar, 1, 120),
-            ThroatDiameterMm = Clamp(ThroatDiameterMm, 5, 600),
-            NozzleLengthMm = Clamp(NozzleLengthMm, 20, 4000),
-            ExitDiameterMm = Clamp(ExitDiameterMm, ThroatDiameterMm + 1, 3000),
-            TestAltitudeKm = Clamp(TestAltitudeKm, 0, 100),
-            InjectorPressureDropBar = Clamp(InjectorPressureDropBar, 0.1, 40),
-            PumpMarginPercent = Clamp(PumpMarginPercent, 0, 100),
-            GrainOuterDiameterMm = Clamp(GrainOuterDiameterMm, 50, 2000),
-            GrainLengthMm = Clamp(GrainLengthMm, 100, 6000),
-            GrainWebMm = Clamp(GrainWebMm, 5, 900),
-            TestPropellantMassKg = Clamp(TestPropellantMassKg, 1, 100000),
-            DevelopmentPace = Clamp(DevelopmentPace, 0, 1),
+            ChamberCount = architecture == EngineArchitecture.SolidMotor ? 1 : Math.Clamp(ChamberCount, 1, DesignLimits.MaxChambers),
+            ChamberDiameterMm = DesignLimits.ChamberDiameterMm.Clamp(ChamberDiameterMm),
+            ChamberLengthMm = DesignLimits.ChamberLengthMm.Clamp(ChamberLengthMm),
+            TargetLStarM = DesignLimits.TargetLStarM.Clamp(TargetLStarM),
+            ChamberPressureBar = DesignLimits.ChamberPressureBar.Clamp(ChamberPressureBar),
+            ThroatDiameterMm = DesignLimits.ThroatDiameterMm.Clamp(ThroatDiameterMm),
+            NozzleLengthMm = DesignLimits.NozzleLengthMm.Clamp(NozzleLengthMm),
+            ExitDiameterMm = DesignLimits.ExitFor(ThroatDiameterMm).Clamp(ExitDiameterMm),
+            TestAltitudeKm = DesignLimits.TestAltitudeKm.Clamp(TestAltitudeKm),
+            InjectorPressureDropBar = DesignLimits.InjectorPressureDropBar.Clamp(InjectorPressureDropBar),
+            PumpMarginPercent = DesignLimits.PumpMarginPercent.Clamp(PumpMarginPercent),
+            GrainOuterDiameterMm = DesignLimits.GrainOuterDiameterMm.Clamp(GrainOuterDiameterMm),
+            GrainLengthMm = DesignLimits.GrainLengthMm.Clamp(GrainLengthMm),
+            GrainWebMm = DesignLimits.GrainWebMm.Clamp(GrainWebMm),
+            TestPropellantMassKg = DesignLimits.TestPropellantMassKg.Clamp(TestPropellantMassKg),
+            DevelopmentPace = DesignLimits.DevelopmentPace.Clamp(DevelopmentPace),
             ThrustCurve = EngineCurve.Normalize(ThrustCurve),
         };
     }
-
-    private static double Clamp(double value, double min, double max) =>
-        Math.Min(max, Math.Max(min, double.IsFinite(value) ? value : min));
 }
 
 public sealed record LiquidPropellantPair(
