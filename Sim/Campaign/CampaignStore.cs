@@ -605,6 +605,7 @@ public sealed class CampaignStore
             }
         }
 
+        CampaignState.ValidateOffices(regionIndex, buildings);
         return new RegionLoadResult(regionIndex, buildings, warnings);
     }
 
@@ -637,9 +638,10 @@ public sealed class CampaignStore
             }
         }
 
+        var buildingId = Guid.TryParse(stored.Id, out var id) && id != Guid.Empty ? id : Guid.NewGuid();
         return new BuildingInstance
         {
-            Id = Guid.TryParse(stored.Id, out var id) && id != Guid.Empty ? id : Guid.NewGuid(),
+            Id = buildingId,
             DefId = stored.DefId,
             ParentHex = parentHex,
             LocalCenter = localCenter,
@@ -658,6 +660,8 @@ public sealed class CampaignStore
             ConstructionCompleteTime = stored.ConstructionCompleteTime,
             State = state,
             Failure = ToFailure(stored.Failure),
+            Office = stored.Office?.Restore(buildingId),
+            ClaimedRegions = stored.Office?.Claims?.Select(OfficeDto.RegionId).ToArray() ?? Array.Empty<ulong>(),
         };
     }
 
@@ -763,6 +767,9 @@ public sealed class CampaignStore
             ConstructionStartTime = building.ConstructionStartTime,
             ConstructionCompleteTime = building.ConstructionCompleteTime,
             State = state.Count > 0 ? state : null,
+            Office = building.Office is { } office
+                ? new OfficeDto(office.HeadquartersId, office.SpecialistId, office.Staff,
+                    HexString(office.HeadquartersRegion), building.ClaimedRegions.Select(HexString).ToArray()) : null,
             Failure = building.Failure is null ? null : new FailureDto
             {
                 Cause = building.Failure.Cause,
@@ -1232,6 +1239,26 @@ public sealed class CampaignStore
         public double? ConstructionCompleteTime { get; set; }
         public Dictionary<string, object>? State { get; set; }
         public FailureDto? Failure { get; set; }
+        public OfficeDto? Office { get; set; }
+    }
+
+    private sealed record OfficeDto(Guid? HeadquartersId, Guid? SpecialistId, Specialist? Staff,
+        string? HeadquartersRegion, string[]? Claims)
+    {
+        public static ulong RegionId(string text) => TryParseHex(text, out var hex) && hex.IsValidCell
+            ? (ulong)hex : throw new InvalidDataException("Invalid administrative region.");
+
+        public AdministrationOffice Restore(Guid hostId)
+        {
+            var office = new AdministrationOffice(HeadquartersId, Staff,
+                HeadquartersRegion == null ? null : RegionId(HeadquartersRegion));
+            if (Staff != null && Staff.Id != SpecialistId)
+                throw new InvalidDataException("Specialist identity does not match the office.");
+            // M7.C3 stored the assignee ID alone. Preserve it without inventing prior service.
+            if (Staff == null && SpecialistId is Guid legacyId)
+                return office with { Staff = Specialist.Recruit(legacyId, office.Role, hostId) };
+            return office;
+        }
     }
 
     private sealed class FailureDto

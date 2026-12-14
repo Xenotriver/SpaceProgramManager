@@ -58,6 +58,7 @@ public partial class SiteView : Node2D
     private RegionTile _tile = null!;
     private int _hexOrdinal = -1;
     private CampaignState? _campaign;
+    private Guid? _transferId;
 
     private BuildingDef? _activeBuilding;
     private readonly List<BuildingDef> _buildingChoices = new();
@@ -151,6 +152,7 @@ public partial class SiteView : Node2D
         _world = world;
         _tile = tile;
         _hexOrdinal = hexOrdinal;
+        if (_campaign != campaign) _transferId = null;
         _campaign = campaign;
         campaign.MarkVisited(tile.Entry.Index);
 
@@ -276,8 +278,13 @@ public partial class SiteView : Node2D
         if (_campaign is null || _tile is null)
             return false;
 
-        if (_campaign.TryGetAt(_tile, _hexOrdinal, cell, out var selected)
-            && selected?.DefId == EngineFactoryState.BuildingId
+        _campaign.TryGetAt(_tile, _hexOrdinal, cell, out var selected);
+        if (selected?.Office != null && _campaign.HasLocalOffices(_tile.Entry.Index, selected.Id))
+        {
+            EmitSignal(SignalName.PlacementFeedback, false, "Remove subordinate local offices first.");
+            return false;
+        }
+        if (selected?.DefId == EngineFactoryState.BuildingId
             && _campaign.Factory(selected.Id) is { Queue.Count: > 0 })
         {
             EmitSignal(SignalName.PlacementFeedback, false, "Cancel this factory's orders in Hardware → Factories before removing it.");
@@ -303,6 +310,77 @@ public partial class SiteView : Node2D
     {
         var index = _selected >= 0 ? _selected : _hovered;
         return index >= 0 && index < _cells.Length && RemoveAt(_cells[index].Q, _cells[index].R);
+    }
+
+    private BuildingInstance? HoveredInstallation => _hovered >= 0 && _campaign != null
+        && _campaign.TryGetAt(_tile, _hexOrdinal, _cells[_hovered], out var building) ? building : null;
+
+    public void ManageHabitat(Key key, bool shift)
+    {
+        if (_campaign == null || HoveredInstallation is not { } host)
+        {
+            EmitSignal(SignalName.PlacementFeedback, false, "Hover over a habitat first.");
+            return;
+        }
+        var region = _tile.Entry.Index;
+        (bool Success, string Message) result;
+        if (key == Key.K && host.Office?.Staff is { } person)
+        {
+            _transferId = _transferId == person.Id ? null : person.Id;
+            result = (true, _transferId == null ? "Transfer cancelled."
+                : "Hover a matching vacancy on this body and press K. Press K here to cancel.");
+        }
+        else if (key == Key.K)
+        {
+            result = _transferId is Guid id ? _campaign.TryTransferSpecialist(id, region, host.Id)
+                : (false, "Press K over a staffed office first.");
+            if (result.Success) _transferId = null;
+        }
+        else if (key == Key.J && shift)
+        {
+            if (host.Office?.SpecialistId == _transferId) _transferId = null;
+            result = _campaign.TryDismissSpecialist(region, host.Id);
+        }
+        else
+        {
+            result = key == Key.J ? _campaign.TryHireAdministrator(region, host.Id)
+                : _campaign.TryUpgradeHabitat(region, host.Id);
+        }
+        EmitSignal(SignalName.PlacementFeedback, result.Success, result.Message);
+        QueueRedraw();
+    }
+
+    public string? HabitatHint()
+    {
+        if (_campaign == null || HoveredInstallation is not { } host
+            || CampaignState.OfficeName(host.DefId) is not string name
+            || !_campaign.Registry.TryGet(host.DefId, out var def) || def == null)
+            return null;
+        if (host.Office == null) return $"U · {name} (−30% housing)";
+        var status = host.Office.Staff == null ? "vacant"
+            : host.Office.Staff.Unpaid ? "unpaid"
+            : _campaign.IsOfficeActive(_tile.Entry.Index, host.Id) ? "active" : "suspended";
+        return $"{name} · {host.CrewCapacity(def):0.#} crew · {status}";
+    }
+
+    public string[] PersonnelDetails()
+    {
+        if (_campaign == null || HoveredInstallation is not { Office: { } office } host)
+            return Array.Empty<string>();
+        if (office.Staff is not { } person)
+            return new[] { $"J hire · {Specialist.Salary(office.Role):0} cr/h"
+                + (_transferId.HasValue ? " · K transfer here" : "") };
+
+        var region = _tile.Entry.Index;
+        var efficiency = _campaign.ManagementEfficiency(region, host.Id);
+        var capacity = _campaign.AdministrativeCapacity(region, host.Id);
+        return new[]
+        {
+            $"{person.Id.ToString("N")[..8]} · {person.ExperienceHours:0.##} h · {person.HourlySalary:0.##} cr/h",
+            $"Skill {person.Competence:P1} · efficiency {efficiency:P1}",
+            $"Administrative capacity {capacity:0.##}",
+            (_transferId == person.Id ? "K cancel transfer" : "K transfer") + " · Shift+J dismiss"
+        };
     }
 
     public bool ShowsFootprints { get; private set; }
@@ -689,15 +767,16 @@ public partial class SiteView : Node2D
         var cell = _cells[_hovered];
         var anchor = ToScreen(IsoProjection.Project(AxialToPlane(cell), 0f), scale)
                      + new Vector2(14f, -10f);
-        var text = _ghostValid
+        var hint = HabitatHint();
+        var text = hint ?? (_ghostValid
             ? $"{_activeBuilding!.DisplayName} · place"
-            : _ghostError;
+            : _ghostError);
 
         if (text.Length > 64)
             text = text[..61] + "...";
 
         DrawString(_font, anchor, text, HorizontalAlignment.Left, -1, 11,
-            _ghostValid ? new Color(0.65f, 1f, 0.72f) : new Color(1f, 0.68f, 0.62f));
+            hint != null || _ghostValid ? new Color(0.65f, 1f, 0.72f) : new Color(1f, 0.68f, 0.62f));
     }
 
     private void DrawCellOutline(LocalCell cell, Color color, float width, float scale, Color? fill = null)

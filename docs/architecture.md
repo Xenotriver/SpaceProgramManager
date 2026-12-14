@@ -3,6 +3,73 @@
 The pipeline bakes Moon, Mars and Earth. Earth is the launch default when its
 bake exists. See the [roadmap](roadmap.md) and [save contract](save-format.md).
 
+## Habitat administration
+
+`CampaignState.TryUpgradeHabitat` adds an office to an operational Moon or
+Mars habitat in place. The installation ID, region, parent H3 cell and local
+centre locate it. Power, storage, maintenance, footprint and life support
+still use the habitat definition. Effective crew capacity retains 70% without
+rounding (11.2 large, 2.8 small) for aggregate housing and shortage priority.
+
+Local Administration links to an operational SOM Headquarters in the same
+region or to one whose active district reaches the host. The site view chooses staffed headquarters first, then lowest GUID.
+The simulation also accepts an explicit parent ID. Remove subordinate habitats
+before removing headquarters. Clearing a headquarters region is blocked while remote subordinates exist.
+
+`TryHireAdministrator` fills the role fixed by habitat size. A local hire
+requires an active parent. `IsOfficeActive` checks staffing, operation, pause
+and damage capacity up the chain. Restoring operation resumes the assignment.
+Upgrades and hires are immediate with no upfront fee.
+
+## Specialists and payroll
+
+`Specialist` holds identity, role, assignment, base competence, service
+hours, salary and pay status. The office holds the assigned person.
+`CampaignState.Specialists` enumerates employees across developed regions.
+Transfers move a specialist to an operational vacancy of the same role on
+the same body. Both assignments change before the save notification.
+Dismissal or demolition ends employment. Other residents remain aggregate.
+
+After each region's economy step, employees draw 40 credits per hour for a
+Site Operations Manager or 20 for a local administrator, even while the
+building is offline. The agency bridge carries the deduction into the
+shared treasury for observed and background bodies. Within the existing
+body and region order, headquarters receive priority, then local offices.
+Installation GUID breaks ties. If a full step's salary is unavailable,
+the employee takes unpaid leave for that step without accruing debt.
+
+Each hour of paid active duty adds 0.0005 to competence, starting at
+0.60 and reaching 1.00 after 800 hours. Inactive offices have zero
+efficiency and capacity. Otherwise management efficiency equals competence
+times the host's physical capacity fraction. Administrative capacity is
+20 times efficiency at headquarters or 8 times efficiency locally.
+
+## Administrative coverage and jurisdiction
+
+`CampaignState.AdministrativeCoverage(officeId)` returns a snapshot of H3
+region IDs. SOM Headquarters start with two rings (normally 19 regions).
+A local office adds one ring (normally 7 including its centre) when its host
+is reachable from its own SOM. Both use `GeographyProvider.Window`, including
+pentagon distortion and bake boundaries. A queue expands each SOM's district
+through paid, operating offices until no new centres are reachable. All
+locals report directly to the SOM regardless of distance. An isolated cycle
+cannot sustain coverage. Payroll settles across the body before duty accrues.
+
+`Jurisdiction()` maps each claimed region to its SOM, direct office and
+activity. `ResponsibleOffice(region, installationId)` uses that assignment
+for every installation there. These are operational duties only. Each office
+claims unassigned regions in its own disk, centre first, at 0.5 capacity
+per region. Full-strength recruits can cover their base disks. Damage can
+limit new claims. Existing claims survive loss of capacity, pay or connection,
+with suspended offices marked inactive. Demolition releases their claims.
+When several offices first qualify together, headquarters precede relays,
+with stable GUID order for headquarters and colocated relays.
+
+`TryReassignRegion(region, officeId)` moves the direct duty to a reachable
+office with capacity in its own disk. The same operation delegates within
+a district or transfers between SOMs. Overlap alone never moves a claim.
+The renderer can consume these snapshots without loading additional tiles.
+
 ## Infrastructure reliability
 
 Every developed region uses the same fixed step. Earth skips the technical

@@ -2759,6 +2759,10 @@ public partial class Main : Node2D
                 _siteView.CycleActiveBuilding(1);
                 break;
 
+            case Key.U or Key.J or Key.K when _mode == Mode.Site && !_shell.IsOpen:
+                _siteView.ManageHabitat(key.Keycode, key.ShiftPressed);
+                break;
+
             case Key.Delete when _mode == Mode.Site:
                 _siteView.RemoveSelected();
                 break;
@@ -3814,7 +3818,9 @@ public partial class Main : Node2D
         var active = _siteView.ActiveBuilding;
 
         var rows = installations.Count == 0 ? 1 : Math.Min(installations.Count, MaxColonyRows);
-        var height = 226f + rows * LegendRowHeight + 18f;
+        var personnel = _siteView.PersonnelDetails();
+        var personnelHeight = 16f * personnel.Length;
+        var height = 226f + rows * LegendRowHeight + 18f + personnelHeight;
         var panel = new Rect2(PanelLeft, PanelTop, PanelWidth, height);
 
         DrawRect(panel, PanelColor);
@@ -3850,7 +3856,12 @@ public partial class Main : Node2D
                 HorizontalAlignment.Left, -1, 12, MutedText);
         }
 
-        if (!_siteView.GhostValid && _siteView.GhostError.Length > 0)
+        if (_siteView.HabitatHint() is string hint)
+        {
+            DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 166), hint,
+                HorizontalAlignment.Left, -1, 11, AccentText);
+        }
+        else if (!_siteView.GhostValid && _siteView.GhostError.Length > 0)
         {
             var error = _siteView.GhostError.Length > 42 ? _siteView.GhostError[..39] + "..." : _siteView.GhostError;
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 166), error,
@@ -3862,10 +3873,14 @@ public partial class Main : Node2D
                 "click cell · Del remove and refund", HorizontalAlignment.Left, -1, 11, MutedText);
         }
 
-        DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 190), "installations",
+        for (var i = 0; i < personnel.Length; i++)
+            DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 182 + i * 16),
+                personnel[i], HorizontalAlignment.Left, -1, 11, AccentText);
+
+        DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 190 + personnelHeight), "installations",
             HorizontalAlignment.Left, -1, 11, MutedText);
 
-        var y = PanelTop + 210f;
+        var y = PanelTop + 210f + personnelHeight;
         if (installations.Count == 0)
         {
             DrawString(_font, new Vector2(PanelLeft + 18, y + 11), "empty site",
@@ -3881,7 +3896,8 @@ public partial class Main : Node2D
             foreach (var building in installations.Take(MaxColonyRows))
             {
                 var def = _registry.TryGet(building.DefId, out var found) ? found : null;
-                var name = def?.DisplayName ?? building.DefId;
+                var name = building.Office != null ? CampaignState.OfficeName(building.DefId)
+                    : def?.DisplayName ?? building.DefId;
                 var color = BuildingStatusColor(building.MapStatus);
 
                 DrawRect(new Rect2(PanelLeft + 18, y, 12, 12), color);

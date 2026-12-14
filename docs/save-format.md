@@ -26,6 +26,37 @@ The optional Earth-orbit contract uses the existing shared contract progress
 map with counter `orbit:earth:200`; its definition and payout remain static
 catalogue data, so it adds no save field.
 
+## Habitat offices in v6 region shards
+
+An installation may carry an `office` object. Missing or null means an
+ordinary habitat, so earlier shards load without conversion. An empty object
+on a large habitat is a vacant SOM Headquarters. A small habitat office
+requires `headquartersId`, the GUID of its large habitat office. M7.C5 adds
+optional `headquartersRegion` for a remote parent. Absence means the host
+region. Optional `claims` lists directly assigned regions. Both use decimal
+H3 strings. Earlier offices start with no claims and acquire unassigned
+regions after all developed shards load. Agency simulation startup rejects
+missing parents, duplicate office IDs, duplicate claims and claims outside
+the host disk. Connected coverage is rebuilt from the fingerprinted bake,
+office links, staffing and host status. An outage preserves assignments.
+These optional v6 fields migrate in memory on load and persist on next save.
+
+Optional `specialistId` records a filled position. M7.C4 adds `staff` to
+that office with matching `id`, role name, host `assignmentId`,
+`baseCompetence`, `experienceHours`, `hourlySalary` and `unpaid`. An
+ID-only M7.C3 entry retains its original identity and starts with zero
+experience, 0.6 competence, the host role's starting salary and no unpaid
+flag. Migration is in memory until the next save. A vacancy has neither
+field. Dismissal removes both. A transfer changes the assignment and
+moves the record to the destination.
+
+Load checks role, host, nonempty matching IDs, competence in [0,1],
+nonnegative experience and positive salary. Numeric fields must be finite.
+Duplicate personnel are rejected within a shard, across installed regions
+and across bodies at agency simulation startup. Current competence,
+efficiency, capacity, activity and housing capacity are derived.
+No root, fingerprint, or slot cache changes are required.
+
 ## v8 root layout
 
 ```
