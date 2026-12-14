@@ -36,6 +36,15 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+**M7.C7 complete (#14).** SOM districts share a calendar-month spending
+limit and technical and environmental repair permissions. Site controls
+change recurring limits, grant one-time supplements and decline requests.
+The save retains spending history and pending requests.
+
+**M7.C6 complete (#13).** Weighted workload and coordination costs now
+delay automatic responses without limiting claims. Site inspectors show
+capacity and delay. See [balance settings](architecture.md#administrative-workload-and-spending).
+
 **M7.C5 complete (#12).** Active headquarters and connected local offices
 extend H3 coverage across regions. First claims and manual transfers persist
 per body. [Simulation queries](architecture.md#administrative-coverage-and-jurisdiction)

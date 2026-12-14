@@ -37,6 +37,8 @@ See the development guide for verification commands.
 | Environmental events | **Done (M7.C2)** — regional storms and impacts affect power, surface communications, damage and vehicle travel |
 | Administration | **Done (M7.C3)** — upgrade habitats and staff regional headquarters and local offices |
 | Jurisdiction | **Done (M7.C5)** — connected H3 districts, first claim and manual transfers in Sim |
+| Administrative workload | **Done (M7.C6)** — weighted infrastructure load scales automatic response time |
+| SOM spending | **Done (M7.C7)** — shared monthly limits, repair permissions and funding requests |
 | Specialists | **Done (M7.C4)** — transfer or dismiss administrators, pay salaries and grow capacity through experience |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
 | Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
@@ -314,6 +316,11 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Hover | Preview the active building's local footprint |
 | `U` | Upgrade the hovered operational large habitat to SOM Headquarters or a small habitat to Local Administration |
 | `J` | Hire the hovered office's Site Operations Manager or local administrator |
+| `L` | Give the hovered office direct responsibility for its region |
+| `B` / `Shift+B` | Raise or lower the SOM's monthly repair limit by 10,000 credits |
+| `P` / `Shift+P` | Toggle automatic technical / environmental repairs for the whole district |
+| `N` | Grant the requested shortfall for this month, or add 10,000 credits if no request is pending |
+| `Shift+N` | Decline the request and mute further requests until the next month or policy change |
 | `Shift+J` | Dismiss the hovered specialist and end their salary |
 | `K` | Select a specialist, then press again over a matching vacancy on this body to transfer. Repeat over the source to cancel |
 | Left click | Select a local cell and place the active building there |
@@ -322,12 +329,12 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | `Delete` | Remove the selected or hovered installation and refund its full construction cost |
 | `Backspace` | Back to the region or colony view |
 
-On Moon and Mars, upgrade a large habitat first. A local office needs an
-headquarters in its region or an active district reaching its region.
+On Moon and Mars, upgrade a large habitat first. A local office needs
+operational headquarters in its region or an active district reaching it.
 Staff headquarters before hiring local administrators. Headquarters cover
 two H3 rings. Each connected local office adds its own one-ring disk.
-The [simulation API](docs/architecture.md#administrative-coverage-and-jurisdiction)
-supports reassignment. Map controls are outside this milestone. Offices retain 70% of housing capacity and suspend work
+Press `L` over a local office to [delegate its region](docs/architecture.md#administrative-coverage-and-jurisdiction).
+Offices retain 70% of housing capacity and suspend work
 when their habitat or headquarters goes offline. Remove local offices before
 demolishing their headquarters.
 
@@ -337,6 +344,13 @@ and local administrators cost 20, including during outages. If the agency
 cannot cover a pay period, the specialist stops work until funded. Only
 active duty builds experience. Transfers retain the same career. Dismissal
 or demolition ends it.
+
+The site panel shows workload, capacity and estimated response time.
+Overload slows automatic decisions. Manual repairs remain available immediately.
+Automatic repairs start disabled with a zero spending limit. Hover over any
+office to change the district's settings. The limit authorizes spending
+from the agency treasury. Only successful repairs consume the allowance.
+See [workload and spending](docs/architecture.md#administrative-workload-and-spending).
 
 Region and colony views are **inspectors**: they draw one aggregate marker per
 occupied fine hex with a count and the most urgent status. All placement and
