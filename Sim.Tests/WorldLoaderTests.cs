@@ -15,8 +15,7 @@ namespace Sim.Tests;
 /// Tests for the baked region-tile loader (<see cref="BodyWorld"/>).
 ///
 /// Most tests build a tiny synthetic bake in a temp directory so they always run.
-/// The <c>RealBake_*</c> tests additionally read <c>data/moon</c> and
-/// <c>data/mars</c> when they exist and are no-ops otherwise (bakes are gitignored).
+/// The RealBake tests read full-size bakes from SPM_DATA or the local data directory.
 /// </summary>
 public class WorldLoaderTests
 {
@@ -67,7 +66,7 @@ public class WorldLoaderTests
     [Fact]
     public void RealBake_Earth_WindowExpandsInStableRingsAndHonoursPolicy()
     {
-        var root = TryFindRealDataRoot("earth");
+        var root = TestBakes.Find("earth");
         if (root is null) return;
         using var world = BodyWorld.Open("earth", root);
         const ulong cape = 591179639586553855;
@@ -252,7 +251,7 @@ public class WorldLoaderTests
     [Fact]
     public void RealBake_Moon_ManifestIsSelfConsistent()
     {
-        var root = TryFindRealDataRoot();
+        var root = TestBakes.Find();
         if (root is null)
             return;
 
@@ -279,7 +278,7 @@ public class WorldLoaderTests
     [Fact]
     public void RealBake_Moon_ReadsSampleRegions()
     {
-        var root = TryFindRealDataRoot();
+        var root = TestBakes.Find();
         if (root is null)
             return;
 
@@ -308,7 +307,7 @@ public class WorldLoaderTests
     [Fact]
     public void RealBake_Mars_ManifestIsSelfConsistent()
     {
-        var root = TryFindRealDataRoot("mars");
+        var root = TestBakes.Find("mars");
         if (root is null)
             return;
 
@@ -338,15 +337,24 @@ public class WorldLoaderTests
             Assert.Equal(TileFormat.HeaderBytes + region.HexCount * TileFormat.RecordBytes, region.Length);
         });
 
-        Assert.Contains("MOLA", world.Manifest.Sources["dem"]);
-        Assert.Contains("USGS Mars", world.Manifest.Sources["geology"]);
-        Assert.Contains("Robbins", world.Manifest.Sources["craters"]);
+        var sources = world.Manifest.Sources;
+        if (sources["dem"].StartsWith("Synthetic deterministic elevation for Mars", StringComparison.Ordinal))
+        {
+            Assert.Equal("synthetic (no external raster)", sources["geology"]);
+            Assert.Equal("synthetic overlay disabled", sources["craters"]);
+        }
+        else
+        {
+            Assert.Contains("MOLA", sources["dem"]);
+            Assert.Contains("USGS Mars", sources["geology"]);
+            Assert.Contains("Robbins", sources["craters"]);
+        }
     }
 
     [Fact]
     public void RealBake_Mars_ReadsSampleRegions()
     {
-        var root = TryFindRealDataRoot("mars");
+        var root = TestBakes.Find("mars");
         if (root is null)
             return;
 
@@ -374,7 +382,7 @@ public class WorldLoaderTests
     [Fact]
     public void RealBake_Earth_ManifestHasAuthoritativeWaterBiomes()
     {
-        var root = TryFindRealDataRoot("earth");
+        var root = TestBakes.Find("earth");
         if (root is null)
             return;
 
@@ -400,7 +408,7 @@ public class WorldLoaderTests
     [Fact]
     public void RealBake_Earth_ReadsSampleRegions()
     {
-        var root = TryFindRealDataRoot("earth");
+        var root = TestBakes.Find("earth");
         if (root is null)
             return;
 
@@ -427,7 +435,7 @@ public class WorldLoaderTests
     [Fact]
     public void RealBake_Mars_EmptyHexesHaveSampledElevation()
     {
-        var root = TryFindRealDataRoot("mars");
+        var root = TestBakes.Find("mars");
         if (root is null)
             return;
 
@@ -453,26 +461,6 @@ public class WorldLoaderTests
         Assert.True(
             atSeaLevel * 100.0 / sampled < 1.0,
             $"{atSeaLevel}/{sampled} sampled hexes are at 0 m; empty-hex elevation was not filled.");
-    }
-
-    private static string? TryFindRealDataRoot(string bodyKey = "moon")
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "data", bodyKey, "manifest.json")))
-                return Path.Combine(directory.FullName, "data");
-
-            directory = directory.Parent;
-        }
-
-        // Local/CI opt-in: fail instead of silently skipping when the bake is required.
-        if (Environment.GetEnvironmentVariable("SPM_REQUIRE_DATA") == "1")
-            throw new DirectoryNotFoundException(
-                $"SPM_REQUIRE_DATA=1 but data/{bodyKey}/manifest.json was not found.");
-
-        return null;
     }
 
     /// <summary>

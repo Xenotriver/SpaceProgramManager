@@ -28,7 +28,7 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Multi-body | **Done (M4, extended for Earth)** | Moon + Mars + Earth, `--body`, system-map travel, body-keyed saves, cross-body refusal, fresh-slot creation; Earth is the launch default |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** | Real Moon/Mars/Earth colour sidecars in globe/region/colony; Earth uses Blue Marble, CI uses a synthetic fixture; `Tab` or `--overlay=biome` falls back; no manifest/save change |
 | Water presentation | **Done (Earth)** | Presentation-only `fluid.bin` sidecar, flat water fills, river strokes and water hover text; biome byte stays authoritative |
-| CI and performance gate | **Awaiting GitHub verification** | `.github/workflows/ci.yml` initializes the synthetic data path on the runner before building, testing and running 53 headless Godot smokes with a 20 ms p95 gate. |
+| CI and performance gate | **Passed locally, hosted run pending** | [M6.5 #5](#surface-integration-results) verified the synthetic data path, build, tests and 56 headless Godot smokes with a 20 ms p95 gate. |
 | M5 verification | **Done (M5 C5)** | Clean build, 190/190 C# tests, 5/5 pipeline tests, 25/25 smokes PASS (worst p95 7.14 ms), `git diff --check` clean; D43. Earth verification after D48: 212/212 C#, 22/22 pipeline, 32/32 smokes (worst p95 7.14 ms) |
 | Navigation verification | **Done (D54/D55)** | 19-tile flat window measured at p95 6.67 ms, isometric at p95 6.94 ms; shared-yaw, LMB/RMB, site-entry and Move-screen smokes added to CI; 212/212 C#, 22/22 pipeline, 39/39 smokes (worst p95 7.14 ms) |
 | Hardware verification | **Done (M6 C0–C4b, plus D61–D62 audit)** | Presets and clusters, bounded TEST odds and graded warnings, curve and flow checks, production/save migration, and a two-launch factory resume smoke |
@@ -657,7 +657,7 @@ higher-pass simulation becomes too slow, consult the player before reducing
 fidelity; `EngineQuality.Interactive` exists for diagnostics but the default
 stays `Accurate`.
 
-### M6.5 — Earth biomes and body-aware site/movement scoring (in progress)
+### M6.5 — Earth biomes and body-aware site/movement scoring
 
 **#6, completed and accepted 2026-12-12** — [Planetary navigation and Earth audit](planetary-navigation.md).
 Optional Natural Earth geometry adds detailed shorelines within mixed Res6
@@ -690,10 +690,31 @@ and operational satellite passes. Scores average one rotation.
 **2026-12-14 · #4 complete.** [Rover routes](architecture.md#rover-and-barge-routing)
 use directed fine-cell grades and one travel-time search across region
 borders. Missing heights imply level ground. Barges ignore seabed relief.
-Higher-resolution horizons, current solar output and batteries remain open.
-Retain the bake fingerprint gate and protect existing
-Earth saves before any rebake. The detailed acceptance brief lives in
-`~/.opencode/plan/game_development_plan.md` §11.
+
+#### Surface integration results
+
+**2026-12-14 · #5 complete locally.** Issues #1–#4 passed together on Windows
+with Godot 4.7.2 .NET. [D63](decisions.md#d63--verify-surface-data-and-simulation-together)
+records the assumptions and [the verification guide](development.md#surface-integration)
+describes the fixtures. The real Earth tile hash still matches the #1 bake.
+
+| Check | Synthetic CI fixtures | Local real bakes |
+|---|---|---|
+| Sim with required data | 371/371 | 371/371 |
+| Python pipeline | 29 passed, 2 real-only checks skipped | 31/31 |
+| Headless Godot | 56/56 workflow scenarios, worst p95 15.13 ms | 14/14 acceptance scenarios, 13 timed, worst p95 7.14 ms |
+
+The solution built with zero errors and NU1900 warnings when the NuGet
+audit endpoint was unavailable. Two earlier attempts exceeded the 20 ms
+limit in Moon Area and Mars Management. The full Bash smoke block then
+passed with output redirected to a file and the original budget unchanged.
+These results cover the local workflow commands. GitHub-hosted Linux
+verification remains pending.
+
+Changing any Earth fingerprint field blocked load and overwrite and left
+the agency file byte-identical. No existing save or playable bake was
+replaced. Higher-resolution lunar horizons, runtime solar generation and
+battery storage remain separate M6.5 work.
 
 ## Cross-cutting backlog
 

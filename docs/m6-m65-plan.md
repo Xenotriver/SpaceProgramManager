@@ -130,6 +130,10 @@ orbit. Those gameplay approximations are described in the architecture guide.
 - **Rover grade complete (#4).** Preview and dispatch share [directed grade
   costs](architecture.md#rover-and-barge-routing). Tests cover elevation-driven
   detours, boundary crossings, missing samples and water-only barge travel.
+- **Surface integration verified locally (#5, 2026-12-14).** [Results](roadmap.md#surface-integration-results)
+  cover the three exported worlds, placement rules, site factors, movement,
+  fingerprint refusal and both Godot matrices. Runtime power and storage
+  remain open.
 
 ## Save and delivery sequence
 

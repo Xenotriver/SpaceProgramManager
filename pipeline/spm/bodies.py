@@ -17,7 +17,7 @@ class BiomeDef:
 
     id: str
     display_name: str
-    #: Ascending elevation rank used by the movement model.
+    #: Descriptive class. Sim computes grade from the signed metre samples.
     elevation_rank: int
     buildable: bool = True
     #: Authoritative water class written to the manifest so Sim can identify

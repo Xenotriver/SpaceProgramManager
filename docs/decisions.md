@@ -1664,6 +1664,39 @@ breakdown reported by `--hardware-test`.
 
 ---
 
+## D63 — Verify surface data and simulation together
+
+**Decision (2026-12-14).** Keep the v1 fine record as the shared input to
+placement, scoring and movement. A biome byte selects a body-specific
+manifest row, the next two bytes give signed little-endian elevation in
+metres, and the final byte selects a crater overlay. Imagery, coast meshes
+and fluid animation have no authority over water access or elevation.
+
+**Why.** A dry salt pan above 950 m can be buildable, while a lake below
+sea level still requires water access. Neither latitude nor a biome rank
+establishes local slope. Match H3 children across the exporter and Sim,
+then verify the actual records, placements and travel times. The real
+Earth bake uses RESOLVE for cold and desert classes, Natural Earth for
+water and playas, and ETOPO1 heights. The procedural Earth fixture tests
+the same format without claiming geographic accuracy.
+
+**Limits.** [Sunlight](architecture.md#site-sunlight) is annual usable
+time. Local lunar horizons stop at the tile boundary. [Communication
+quality](architecture.md#site-communications) averages one rotation with
+simplified direct links and sampled relays. [Route planning](architecture.md#rover-and-barge-routing)
+uses fine-cell means within a region corridor. It can miss distant detours
+and sub-cell cliffs. None of these calculations changes saved arrival times.
+
+**Verification and saves.** Use an explicit data root for each run. A
+missing required fixture fails the gate even if a different local bake
+exists. Both the synthetic and real runs use the same Sim integration
+tests. The agency store must reject changes to any Earth fingerprint field
+on load and save, leaving the original bytes intact. Even an identical
+tile hash with a new generation timestamp requires a fresh slot or the
+original bake. No save migration is part of this decision.
+
+---
+
 ## Open decisions
 
 Tracked in [`roadmap.md`](roadmap.md#open-questions): bake-change save migration,

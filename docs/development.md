@@ -26,16 +26,16 @@ dotnet build SpaceProgramManager.slnx
 dotnet test Sim.Tests/Sim.Tests.csproj
 ```
 
-Expected: `powodzenie: 325` — 325 passed, 0 failed, 0 skipped on a machine with
-`data/moon`, `data/mars` and `data/earth` present. Tests that need a real bake **skip** when it
-is absent — do not make them fail. Set `SPM_REQUIRE_DATA=1` to turn those skips
-into failures (intended for CI).
+The M6.5 #5 suite has 371 cases. Bake-dependent tests return early when
+data is absent unless `SPM_REQUIRE_DATA=1`. Set `SPM_DATA` to the parent
+of the three body directories to select a specific set. Tests treat an
+explicit root as exclusive so a local bake cannot hide a missing CI fixture.
 
 `dotnet build` builds `Sim`, `Sim.Tests`, and `Game`. Building `Game` requires the
 Godot .NET SDK (`Godot.NET.Sdk/4.7.2`) to be resolvable, which the mono editor
 installs.
 
-### Test inventory
+### Historical test inventory
 
 | File | Tests | Covers |
 |---|---:|---|
@@ -63,8 +63,8 @@ installs.
 
 The inventory above predates the latest rocket, calendar, agency save, orbital
 budget, route grade, solar exposure, orbital assets, staged assembly, guided
-ascent, the DE440 lunar window tests, lunar outcomes and v7→v8 agency migration. **Total: 325 test cases.** Real-bake tests skip gracefully when `data/` is
-absent (see §2); CI sets `SPM_REQUIRE_DATA=1` so those skips become failures.
+ascent, the DE440 lunar window tests, lunar outcomes and v7→v8 agency migration.
+See [surface integration](#surface-integration) for the M6.5 checks.
 
 ## 3. Run the game
 
@@ -330,9 +330,9 @@ git diff --check
 Use the Python 3.13 environment with `pipeline/requirements.txt` installed (the
 `pipeline/.venv` path above on this machine); the system Python may lack `numpy`.
 
-Expected: clean build (0 warnings, 0 errors), 325/325 C# tests, 22/22 pipeline
-tests and no whitespace errors (Git may warn about LF → CRLF on checkout, which
-is not a diff error). Then run all 53 headless smokes with `--frame-budget=20
+Expect a successful build, 371 C# cases and 31 pipeline cases with all
+real inputs enabled. Git may warn about LF → CRLF on checkout. Check for
+whitespace errors separately. Run all 56 headless smokes with `--frame-budget=20
 --frames=30` and `--save` pointed at a scratch directory, using the same
 argument sets as the CI step. Each must exit 0 and print `PASS`; any `FAIL`
 means the milestone is not done. The CI step also greps each new log for its
@@ -510,6 +510,35 @@ Both default-resolution runs produced SHA-256
 Only `generatedUtc` differed between manifests. To install, preserve the old
 Earth bake if needed for existing saves, then run all three Earth stages above
 and start a new Earth slot.
+
+### Surface integration
+
+After generating all three synthetic bakes in a scratch directory, run the
+following in a fresh PowerShell session from the repository root. Replace
+`_ci` with that directory. The workflow sets the same variables on Linux.
+
+```powershell
+$env:SPM_REQUIRE_DATA = '1'
+$env:SPM_DATA = (Resolve-Path _ci).Path
+Remove-Item Env:SPM_REAL_EARTH -ErrorAction SilentlyContinue
+pipeline/.venv/Scripts/python.exe -m unittest discover -s pipeline/tests -p 'test_*.py'
+dotnet build SpaceProgramManager.slnx
+dotnet test Sim.Tests/Sim.Tests.csproj --no-build
+```
+
+The synthetic run skips two real-Earth checks. To run those too, point
+`SPM_DATA` at the local full data root and `SPM_REAL_EARTH` at its Earth
+directory, then rerun both test commands. The optional coast check needs
+`coast.json` and its matching binary. Run the Godot matrix separately from
+CPU-intensive baking or test jobs when measuring frame times.
+
+`test_surface_integration.py` reads signed elevation, crater and biome bytes
+at 12 coordinates per body. `SurfaceIntegrationTests` checks 14 coordinates
+per body through Sim, including both sides of the Canadian treeline, dry
+playas, deserts, lakes, ocean and polar terrain on real Earth. The same
+coordinates on synthetic Earth verify placement and transport against the
+generated biome. The agency regression changes each fingerprint field in
+turn and checks both read and write refusal against the original file.
 
 ### H3 compatibility
 

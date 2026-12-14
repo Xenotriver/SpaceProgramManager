@@ -114,7 +114,7 @@ public class RoverTests
     [Fact]
     public void RegionalRoute_RealBake_AcrossBodyCompletes()
     {
-        var root = TryFindRealDataRoot("moon");
+        var root = TestBakes.Find("moon");
         if (root is null)
             return;
 
@@ -397,20 +397,6 @@ public class RoverTests
                 rover.Id,
                 (ulong)fixture.FirstRegion,
                 (ulong)fixture.FirstCells[0]).Status);
-    }
-
-    private static string? TryFindRealDataRoot(string bodyKey)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "data", bodyKey, "manifest.json")))
-                return Path.Combine(directory.FullName, "data");
-
-            directory = directory.Parent;
-        }
-
-        return null;
     }
 
     private sealed class RoverFixture : IDisposable
