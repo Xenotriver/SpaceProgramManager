@@ -2134,7 +2134,10 @@ public partial class Main : Node2D
                 && int.TryParse(parts[0], out var from)
                 && int.TryParse(parts[1], out var to))
             {
-                _regionView.ShowRoute(from, to);
+                if (_regionView.ShowRoute(from, to))
+                    GD.Print($"route: {from} -> {to} · {_routeLegs} legs · {_routeKm:F3} km · {_routeHours:F4} h");
+                else
+                    GD.Print($"route: {from} -> {to} unreachable");
             }
         }
 

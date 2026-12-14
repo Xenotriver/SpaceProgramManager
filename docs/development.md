@@ -131,7 +131,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--relief=<scale>` | Colony or isometric-area relief exaggeration (default `1.0`). |
 | `--active=<defId>` | Building definition to place. Requires `--view=site`. |
 | `--place=<q>,<r>[,<building-id>]` | Place at a local grid cell, optionally selecting the building by id. Repeat for more installations; requires `--view=site`. |
-| `--route=<from>,<to>` | Dev hook: plan a rover route between two fine-hex ordinals in the region view. Left-click no longer previews routes. |
+| `--route=<from>,<to>` | Plan a rover route between two fine-hex ordinals in the region view. Logs the leg count, distance in km and travel hours or an unreachable result. Reverse the ordinals to compare directed grades. |
 | `--dispatch=<rover-id>,<region>,<hex>` | Send a rover along a planned cross-region route. |
 | `--drill=<region>` | Dev hook: call the AreaView left-click handler for a region (opens the true region view). |
 | `--recenter=<region>` | Dev hook: call the AreaView right-click handler for a region (recentres the 19-tile window). |

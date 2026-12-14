@@ -16,16 +16,35 @@ public class MovementModelTests
     private static readonly Biome Mountains = new() { Id = "earth.mountains", DisplayName = "Mountains", ElevationRank = 3 };
 
     [Fact]
-    public void Uphill_AppliesTwentyPercentPenalty()
+    public void MissingElevation_IgnoresRankInBothDirections()
     {
-        Assert.Equal(MovementModel.UphillSpeedMultiplier, MovementModel.SpeedMultiplier(Plains, Hills));
+        Assert.Equal(1, MovementModel.SpeedMultiplier(Plains, Hills));
+        Assert.Equal(1, MovementModel.SpeedMultiplier(Hills, Plains));
+        Assert.Equal(1, MovementModel.SpeedMultiplierFromGrade(Plains, Hills, double.NaN, 500, 1));
+        Assert.Equal(1, MovementModel.SpeedMultiplierFromGrade(Hills, Plains, 100, double.PositiveInfinity, 1));
+        Assert.Equal(0.7, MovementModel.SpeedMultiplierFromGrade(Hills, Plains, double.NaN, 100, 1, CraterKind.SingleCell));
     }
 
-    [Fact]
-    public void Downhill_AppliesFifteenPercentBonus()
+    [Theory]
+    [InlineData(0.25, 0.25, 1.15)]
+    [InlineData(1, 0.8, 1.15)]
+    [InlineData(2, 0.9, 1.075)]
+    [InlineData(5, 0.96, 1.03)]
+    public void SameRiseOverDifferentDistancesChangesSpeed(double km, double up, double down)
     {
-        Assert.Equal(MovementModel.DownhillSpeedMultiplier, MovementModel.SpeedMultiplier(Hills, Plains));
+        Assert.Equal(up, MovementModel.SpeedMultiplierFromGrade(Hills, Plains, -20, 30, km), 12);
+        Assert.Equal(down, MovementModel.SpeedMultiplierFromGrade(Plains, Hills, 30, -20, km), 12);
+        Assert.True(down <= MovementModel.MaxSpeedMultiplier(TerrainMode.Land));
     }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void InvalidDistanceIsRejected(double km)
+        => Assert.Throws<ArgumentOutOfRangeException>(() =>
+            MovementModel.SpeedMultiplierFromGrade(Plains, Hills, 0, 100, km));
 
     [Fact]
     public void SameRank_IsUnmodified()
@@ -56,8 +75,8 @@ public class MovementModelTests
         const double distanceKm = 2.1;
         const double baseSpeedKmh = 8.0;
 
-        var downhill = MovementModel.SpeedMultiplier(Mountains, Shore);
-        var uphill = MovementModel.SpeedMultiplier(Shore, Mountains);
+        var downhill = MovementModel.SpeedMultiplierFromGrade(Mountains, Shore, 150, 0, distanceKm);
+        var uphill = MovementModel.SpeedMultiplierFromGrade(Shore, Mountains, 0, 150, distanceKm);
 
         var downhillTime = MovementModel.TravelTimeHours(distanceKm, baseSpeedKmh, downhill);
         var uphillTime = MovementModel.TravelTimeHours(distanceKm, baseSpeedKmh, uphill);
@@ -93,6 +112,11 @@ public class MovementModelTests
             MovementModel.WaterborneWaterSpeedMultiplier,
             MovementModel.SpeedMultiplier(Ocean, Ocean, CraterKind.None, TerrainMode.Waterborne));
         Assert.Equal(0.0, MovementModel.SpeedMultiplier(Ocean, Plains, CraterKind.None, TerrainMode.Waterborne));
+        Assert.Equal(0, MovementModel.SpeedMultiplierFromGrade(Plains, Ocean, 0, -100, 1, mode: TerrainMode.Waterborne));
+        Assert.Equal(1.1, MovementModel.SpeedMultiplierFromGrade(Ocean, Ocean, -5000, 0, 1,
+            CraterKind.MultiCell, TerrainMode.Waterborne));
+        Assert.Equal(0.65, MovementModel.SpeedMultiplierFromGrade(Ocean, Shore, -5000, 0, 1,
+            mode: TerrainMode.Amphibious));
     }
 
     [Fact]

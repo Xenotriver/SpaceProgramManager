@@ -240,6 +240,10 @@ near the limb. Cycle back to the overlay to refresh the network forecast.
 
 **Area view (rover logistics, flat map or isometric diorama)**
 
+Rovers choose routes by travel time. A longer path around a steep climb
+can be faster, and the return trip can take a different route. Barges stay
+on water and ignore seabed elevation. See [route costs](docs/architecture.md#rover-and-barge-routing).
+
 | Input | Action |
 |---|---|
 | Wheel / right drag | Zoom / pan |

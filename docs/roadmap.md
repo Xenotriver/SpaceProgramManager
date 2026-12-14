@@ -676,9 +676,7 @@ taiga, tundra and deserts in real Earth bakes. Natural Earth Playas adds
 buildable salt flats. Two full bakes agreed byte for byte on tiles, with 22
 global sample checks. [Rebake instructions](development.md#verify-earth-biomes-issue-1).
 
-**Implementation update (2026-12-06):** rover route cost now uses sampled
-fine-hex elevation difference divided by leg distance, including region
-crossings. Site scoring averages daylight across the day and seasonal cycle,
+**Implementation update (2026-12-06):** Site scoring averages daylight across the day and seasonal cycle,
 using the selected body's tilt; the old polar 100%-light shortcut is removed.
 
 **2026-12-14 · #2 complete.** The [site sunlight model](architecture.md#site-sunlight)
@@ -688,6 +686,10 @@ The region inspector shows annual usable sunlight on the score overlay.
 **2026-12-14 · #3 complete.** [Site communications](architecture.md#site-communications)
 use station coverage on Earth, lunar libration and terrain, Martian rotation
 and operational satellite passes. Scores average one rotation.
+
+**2026-12-14 · #4 complete.** [Rover routes](architecture.md#rover-and-barge-routing)
+use directed fine-cell grades and one travel-time search across region
+borders. Missing heights imply level ground. Barges ignore seabed relief.
 Higher-resolution horizons, current solar output and batteries remain open.
 Retain the bake fingerprint gate and protect existing
 Earth saves before any rebake. The detailed acceptance brief lives in

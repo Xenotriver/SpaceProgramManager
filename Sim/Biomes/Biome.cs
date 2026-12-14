@@ -15,8 +15,7 @@ public sealed record Biome
     public required string DisplayName { get; init; }
 
     /// <summary>
-    /// Elevation rank used by the movement model. Higher = higher terrain.
-    /// Moving to a higher rank is uphill; to a lower rank is downhill.
+    /// Descriptive terrain class. Routing uses measured fine-cell heights.
     /// </summary>
     public int ElevationRank { get; init; }
 

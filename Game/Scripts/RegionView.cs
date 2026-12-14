@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Linq;
 using Godot;
 using H3;
-using H3.Algorithms;
 using H3.Extensions;
 using Sim.Biomes;
 using Sim.Buildings;
@@ -107,7 +106,6 @@ public partial class RegionView : Node2D
     private CraterKind[] _craters = Array.Empty<CraterKind>();
     private bool[] _water = Array.Empty<bool>();
     private bool[] _buildable = Array.Empty<bool>();
-    private int[][] _neighbours = Array.Empty<int[]>();
     private readonly Dictionary<ulong, int> _ordinalByIndex = new();
     private float _cellRadius;
     private double _radiusKm = 1737.4;
@@ -337,7 +335,9 @@ public partial class RegionView : Node2D
             _buildingFills[i] = new Color(biomeFill.R * 0.32f, biomeFill.G * 0.32f, biomeFill.B * 0.32f, 1f);
         }
 
-        BuildAdjacency(cells);
+        _ordinalByIndex.Clear();
+        for (var i = 0; i < cells.Count; i++)
+            _ordinalByIndex[(ulong)cells[i]] = i;
         ClearRoute();
         _cellRadius = EstimateCellRadius();
 
@@ -882,8 +882,7 @@ public partial class RegionView : Node2D
         _routeFrom = from;
         _selected = to;
 
-        var plan = RoutePlanner.Plan(from, to, _neighbours, BiomeAt, CraterAt, DistanceKm,
-            BaseSpeedKmh, elevationM: ordinal => _tile.ElevationM(ordinal));
+        var plan = RegionalRoutePlanner.PlanLocal(_world, _tile, from, to, BaseSpeedKmh);
         if (plan is null)
         {
             ClearRoute();
@@ -896,35 +895,6 @@ public partial class RegionView : Node2D
         QueueRedraw();
         return true;
     }
-
-    private void BuildAdjacency(IReadOnlyList<H3Index> cells)
-    {
-        _ordinalByIndex.Clear();
-        _neighbours = new int[cells.Count][];
-
-        for (var i = 0; i < cells.Count; i++)
-            _ordinalByIndex[(ulong)cells[i]] = i;
-
-        for (var i = 0; i < cells.Count; i++)
-        {
-            var adjacent = new List<int>(6);
-
-            foreach (var neighbour in cells[i].GridDiskDistances(1))
-            {
-                if (neighbour.Distance == 1 && _ordinalByIndex.TryGetValue((ulong)neighbour.Index, out var ordinal))
-                    adjacent.Add(ordinal);
-            }
-
-            _neighbours[i] = adjacent.ToArray();
-        }
-    }
-
-    private Biome BiomeAt(int ordinal) => _world.Biomes[_tile[ordinal].BiomeCode];
-
-    private CraterKind CraterAt(int ordinal) => _craters[ordinal];
-
-    private double DistanceKm(int from, int to)
-        => _unitCenters[from].AngleTo(_unitCenters[to]) * _radiusKm;
 
     private int Pick(Vector2 mouse)
     {
