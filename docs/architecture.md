@@ -24,6 +24,29 @@ destruction (0.85) and ongoing repairs stop work. An unmet operating requirement
 sets an idle reason independently of damage. The next step checks it again.
 Only physical damage appears in the repair queue.
 
+## Environmental events
+
+At each 24-hour boundary, `EnvironmentalCatalogue.ForDay` uses the campaign
+seed, exposure flags and day number to select at most one regional event per
+developed body. A second value from the same local generator indexes sorted
+developed regions. Neither draw consumes the campaign RNG. Research, open
+decisions and the viewed region do not enter the schedule. These probabilities
+are game balance settings.
+
+| Exposure | Daily chance | Duration | Regional effect |
+|---|---:|---:|---|
+| Airborne dust on Mars | 3.5% | 24 h | Solar output falls 80% and surface travel slows 50% |
+| Solar activity on all three bodies | 1.5% | 8 h | Solar output falls 30% and surface radios lose contact |
+| Little atmospheric protection on Moon and Mars | 0.5% | 6 h | Debris slows travel 60%. One undamaged installation takes 65% damage at onset |
+
+Advanced Habitats halves dust and impact losses. Deep Space Comms prevents
+radio blackout and halves storm-related solar loss. Solar losses multiply
+physical capacity before power allocation. Non-solar sources retain their
+normal output. Local radios work without a tower. Once towers are built, one
+must be running. Loss of contact blocks dispatch and suspends trips. The
+slower endpoint determines how much time is added to the saved arrival hour.
+No secondary failure roll runs. Orbital geometry and site scoring are unchanged.
+
 ## Background simulation (M7.C0)
 
 Each baked body has a `BodyWorld`, a `CampaignState` and a `CampaignService`.

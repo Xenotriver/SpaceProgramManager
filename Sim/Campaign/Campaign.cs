@@ -248,6 +248,10 @@ public sealed partial class CampaignState
         if (rover.LocationRegion is not { } fromRegion || rover.LocationHex is not { } fromHex)
             return new RoverActionResult(RoverActionStatus.WrongLocation, $"{rover.Name} has no location");
 
+        if (!HasSurfaceLink(fromRegion) || !HasSurfaceLink(toRegion))
+            return new RoverActionResult(RoverActionStatus.NotAvailable,
+                "Surface link offline · check solar storms and relay power");
+
         var plan = RegionalRoutePlanner.Plan(
             _world, fromRegion, fromHex, toRegion, toHex, rover.SpeedKmh, TerrainModeFor(rover));
         if (plan is null)
@@ -731,6 +735,7 @@ public sealed partial class CampaignState
         var idle = 0;
         var operational = 0;
         var construction = 0;
+        var hazard = ActiveEnvironment(regionIndex);
 
         foreach (var building in region.Buildings)
         {
@@ -744,7 +749,7 @@ public sealed partial class CampaignState
                     if (building.Paused || (building.DefId == EngineFactoryState.BuildingId && !HasEngineOrders(building)))
                         break;
                     if (def.PowerKw < 0.0)
-                        supply += -def.PowerKw * building.Capacity;
+                        supply += Generation(building, def, hazard);
                     else
                         demand += def.PowerKw;
                     break;
@@ -764,7 +769,9 @@ public sealed partial class CampaignState
 
     internal TickReport Step(double hours, bool settleAgency = true)
     {
+        var previousHour = Meta.GameTimeHours;
         Meta.GameTimeHours += hours;
+        CheckEnvironment(previousHour);
 
         var completed = 0;
         var idled = 0;
@@ -781,6 +788,7 @@ public sealed partial class CampaignState
             SimulateRegion(region, hours, ref completed, ref idled);
         }
 
+        DelaySurfaceTraffic(hours);
         arrived += CompleteRoverArrivals();
         if (settleAgency)
         {
@@ -881,7 +889,7 @@ public sealed partial class CampaignState
         if (candidates.Count == 0)
             return;
 
-        var active = ApplyPowerBalance(candidates, ref idled);
+        var active = ApplyPowerBalance(candidates, ActiveEnvironment(region.RegionIndex), ref idled);
         ApplyInputBalance(active, hours, ref idled);
         ApplyThroughput(active, hours);
         foreach (var candidate in active)
@@ -891,7 +899,7 @@ public sealed partial class CampaignState
         }
     }
 
-    private List<Candidate> ApplyPowerBalance(List<Candidate> candidates, ref int idled)
+    private List<Candidate> ApplyPowerBalance(List<Candidate> candidates, EnvironmentalEvent? hazard, ref int idled)
     {
         var active = new List<Candidate>(candidates.Count);
         var supply = 0.0;
@@ -899,7 +907,7 @@ public sealed partial class CampaignState
         foreach (var candidate in candidates)
         {
             if (candidate.Def.PowerKw < 0.0)
-                supply += -candidate.Def.PowerKw * candidate.Building.Capacity;
+                supply += Generation(candidate.Building, candidate.Def, hazard);
             else if (candidate.Def.PowerKw <= 0.0)
                 active.Add(candidate);
         }

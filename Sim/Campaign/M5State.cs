@@ -59,6 +59,10 @@ public sealed class PendingCampaignEvent
 /// <summary>One bounded entry in the campaign's event history.</summary>
 public sealed class CampaignEventLogEntry
 {
+    // Both are absent on older entries and ordinary decision history.
+    public string? BodyKey { get; set; }
+    public ulong? TargetRegion { get; set; }
+
     public double GameHour { get; set; }
 
     public string DefId { get; set; } = string.Empty;

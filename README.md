@@ -34,6 +34,7 @@ See the development guide for verification commands.
 | Rover logistics | **Done (M5 C2, extended for Earth)** — garage/rover and port/barge purchases, terrain-aware cross-region routing, fleet and Move screens, `A`/`R`/`V` keys, area view; D39/D55 |
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
 | Infrastructure reliability | **Done (M7.C1)** — research reduces off-world faults, minor damage reduces output, and `X` shows repair bills and operational problems |
+| Environmental events | **Done (M7.C2)** — regional storms and impacts affect power, surface communications, damage and vehicle travel |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
 | Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
@@ -185,6 +186,14 @@ bonus; a partial one still pays proportionally when it is settled or when its
 deadline passes. Event choices apply credits, science and stockpile effects and
 append the bounded campaign log. Some choices can damage an installation in the
 event's region.
+
+Natural hazards run automatically, even while a decision is pending. The region
+HUD shows the current hazard and any surface link outage. Mars has dust storms,
+all three bodies have solar storms, and Moon and Mars outposts can suffer
+nearby impacts. Use non-solar generators to keep relays powered. A failed
+link at either end suspends rover and barge trips until service returns.
+Advanced Habitats halves dust and impact losses. Deep Space Comms protects
+radios against solar storms and halves the associated solar power loss.
 
 **Maintenance (`X`)**
 

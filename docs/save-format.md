@@ -91,6 +91,21 @@ their previous outcomes and assets:
   derived from that history and the flown vehicles. Flight program progress uses
   the existing contract counters and reward fields.
 
+### M7.C2 environmental history
+
+The v8 agency event log and v6 body history gain optional `bodyKey` and
+`targetRegion` on automatic environmental entries. The agency stores the
+region as an unsigned integer and the body DTO uses its usual decimal string.
+Older entries omit both fields and remain ordinary history on load. Older
+pending dust decisions remain resolvable. No version or fingerprint changes.
+
+The event ID, region, body and start hour restore temporary effects until
+the catalogue duration expires. At most three environmental entries and one
+decision per day fit within the 50-entry history. Loading never repeats the
+impact. Physical damage persists in the existing shard record and travel
+delays in the rover arrival hour. The next daily draw follows the saved clock
+and seed. Agency loading rejects partial or invalid environmental locations.
+
 ### M7.C0 background simulation
 
 Two optional v8 additions are read in memory for v7 and previous v8 roots.

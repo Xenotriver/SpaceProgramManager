@@ -36,6 +36,11 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+**M7.C2 complete (#9).** Body-specific dust, solar storms and nearby impacts
+affect regional power, surface links, vehicle arrivals and physical condition.
+Research mitigates losses without changing occurrence. Background regions
+share the [environmental model](architecture.md#environmental-events).
+
 **M7.C1 complete (#8).** The region HUD identifies damaged generators and
 `X` distinguishes physical damage from reversible operating problems. Minor
 damage reduces production across observed and background regions. Earth has
