@@ -1,36 +1,95 @@
 namespace Sim.Site;
 
-/// <summary>Annual fraction of local time with the Sun above a chosen horizon.</summary>
+/// <summary>Geometric sunlight in a circular orbit with uniform seasonal phase.</summary>
 public static class SolarExposure
 {
+    /// <summary>Elevation in degrees. Phase starts at northern spring, hour angle at local noon.</summary>
+    public static double ElevationDeg(double latitudeDeg, double axialTiltDeg,
+        double phaseDeg, double hourAngleDeg)
+    {
+        Validate(latitudeDeg, axialTiltDeg, 0);
+        if (!double.IsFinite(phaseDeg)) throw new ArgumentOutOfRangeException(nameof(phaseDeg));
+        if (!double.IsFinite(hourAngleDeg)) throw new ArgumentOutOfRangeException(nameof(hourAngleDeg));
+        var (sinLat, cosLat) = Math.SinCos(latitudeDeg * Math.PI / 180);
+        var (offset, swing, _, _) = DailyGeometry(sinLat, cosLat, Math.Sin(axialTiltDeg * Math.PI / 180),
+            phaseDeg % 360 * Math.PI / 180);
+        var sine = offset + swing * Math.Cos(hourAngleDeg % 360 * Math.PI / 180);
+        return Math.Asin(Math.Clamp(sine, -1, 1)) * 180 / Math.PI;
+    }
+
+    private static (double Offset, double Swing, double SinDec, double CosDec) DailyGeometry(
+        double sinLat, double cosLat, double sinTilt, double phase)
+    {
+        var sinDec = sinTilt * Math.Sin(phase);
+        var cosDec = Math.Sqrt(1 - sinDec * sinDec);
+        return (sinLat * sinDec, cosLat * cosDec, sinDec, cosDec);
+    }
+
     public static double AnnualDaylightFraction(double latitudeDeg, double axialTiltDeg,
         double horizonDeg = 0)
+        => AnnualDaylightFraction(latitudeDeg, axialTiltDeg, horizonDeg, []);
+
+    private static void Validate(double latitudeDeg, double axialTiltDeg, double horizonDeg)
     {
         if (!double.IsFinite(latitudeDeg) || latitudeDeg is < -90 or > 90
             || !double.IsFinite(axialTiltDeg) || axialTiltDeg is < 0 or > 90
             || !double.IsFinite(horizonDeg) || horizonDeg is < -90 or > 90)
             throw new ArgumentOutOfRangeException(nameof(latitudeDeg), "Invalid solar geometry.");
+    }
 
-        var latitude = latitudeDeg * Math.PI / 180;
-        var tilt = axialTiltDeg * Math.PI / 180;
-        var horizon = horizonDeg * Math.PI / 180;
+    internal static double AnnualDaylightFraction(double latitudeDeg, double axialTiltDeg,
+        double horizonDeg, double[] skylineDeg)
+    {
+        Validate(latitudeDeg, axialTiltDeg, horizonDeg);
+        var (sinLat, cosLat) = Math.SinCos(latitudeDeg * Math.PI / 180);
+        var sinTilt = Math.Sin(axialTiltDeg * Math.PI / 180);
+        var minimum = Math.Sin(horizonDeg * Math.PI / 180);
+        var maximum = minimum;
+        var skyline = new double[skylineDeg.Length];
+        for (int i = 0; i < skyline.Length; i++)
+        {
+            skyline[i] = Math.Sin(skylineDeg[i] * Math.PI / 180);
+            maximum = Math.Max(maximum, skyline[i]);
+        }
         const int seasons = 96;
         double annual = 0;
         for (var season = 0; season < seasons; season++)
         {
             // Sample the centre of each equal-length orbital phase interval.
             var phase = 2 * Math.PI * (season + 0.5) / seasons;
-            var declination = Math.Asin(Math.Sin(tilt) * Math.Sin(phase));
-            var dailySwing = Math.Cos(latitude) * Math.Cos(declination);
-            var noonOffset = Math.Sin(latitude) * Math.Sin(declination);
-            if (dailySwing < 1e-12)
+            var (offset, swing, sinDec, cosDec) = DailyGeometry(sinLat, cosLat, sinTilt, phase);
+            var daylight = HalfDayAngle(minimum, offset, swing);
+            if (maximum <= minimum || daylight == 0)
             {
-                annual += noonOffset >= Math.Sin(horizon) ? 1 : 0;
+                annual += daylight / Math.PI;
                 continue;
             }
-            var crossing = (Math.Sin(horizon) - noonOffset) / dailySwing;
-            annual += crossing <= -1 ? 1 : crossing >= 1 ? 0 : Math.Acos(crossing) / Math.PI;
+
+            // Integrate the unobstructed midday arc exactly. Only the two
+            // remaining arcs can be shadowed, including during polar day.
+            var clear = HalfDayAngle(maximum, offset, swing);
+            const int steps = 24;
+            var step = (daylight - clear) / steps;
+            int visible = 0;
+            for (int j = 0; j < steps; j++)
+            {
+                var (sinHour, cosHour) = Math.SinCos(clear + (j + 0.5) * step);
+                var altitude = offset + swing * cosHour;
+                var north = cosLat * sinDec - sinLat * cosDec * cosHour;
+                var bearing = Math.Atan2(cosDec * sinHour, north);
+                var morning = Math.Min((int)(bearing * skyline.Length / Math.Tau), skyline.Length - 1);
+                if (altitude > skyline[morning]) visible++;
+                if (altitude > skyline[skyline.Length - 1 - morning]) visible++;
+            }
+            annual += (clear + visible * step / 2) / Math.PI;
         }
         return annual / seasons;
+    }
+
+    // Positive hour angle from noon to the threshold crossing, in radians.
+    private static double HalfDayAngle(double threshold, double offset, double swing)
+    {
+        if (swing < 1e-12) return offset > threshold ? Math.PI : 0;
+        return Math.Acos(Math.Clamp((threshold - offset) / swing, -1, 1));
     }
 }

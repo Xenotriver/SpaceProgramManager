@@ -680,14 +680,12 @@ global sample checks. [Rebake instructions](development.md#verify-earth-biomes-i
 fine-hex elevation difference divided by leg distance, including region
 crossings. Site scoring averages daylight across the day and seasonal cycle,
 using the selected body's tilt; the old polar 100%-light shortcut is removed.
-Terrain horizon, current solar output, batteries and satellite-aware comms
-are still pending.
 
-Fix sunlight scoring's polar 100%-light shortcut and
-missing day/night cycle, including lunar terrain horizon and per-body tilt;
-replace Moon-only static-Earth comms with body-aware visibility; and use
-fine-hex elevation differences plus distance for rover grades rather than
-biome elevation ranks. Retain the bake fingerprint gate and protect existing
+**2026-12-14 · #2 complete.** The [site sunlight model](architecture.md#site-sunlight)
+includes directional lunar shadows from two rings of in-region fine hexes.
+The region inspector shows annual usable sunlight on the score overlay.
+Higher-resolution horizons, current solar output, batteries and body-aware
+satellite communications remain open. Retain the bake fingerprint gate and protect existing
 Earth saves before any rebake. The detailed acceptance brief lives in
 `~/.opencode/plan/game_development_plan.md` §11.
 

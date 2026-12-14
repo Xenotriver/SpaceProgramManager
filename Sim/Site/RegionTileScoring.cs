@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Linq;
 using H3;
 using H3.Algorithms;
@@ -15,6 +17,19 @@ namespace Sim.Site;
 /// </summary>
 public static class RegionTileScoring
 {
+    // Overlapping footprints reuse results for the lifetime of the immutable tile.
+    private static readonly ConditionalWeakTable<RegionTile, TileCache> Tiles = new();
+
+    private sealed class TileCache(RegionTile tile)
+    {
+        public readonly Dictionary<ulong, int> Ordinals = tile.Cells
+            .Select((cell, i) => (Id: (ulong)cell, Index: i)).ToDictionary(p => p.Id, p => p.Index);
+        public readonly ConcurrentDictionary<(ulong Cell, bool Lunar, double Radius, double Tilt, double Minimum), double>
+            Fractions = new();
+    }
+
+    private static TileCache Cache(RegionTile tile) => Tiles.GetValue(tile, static t => new TileCache(t));
+
     /// <summary>
     /// Scores a site footprint centered on <paramref name="centerOrdinal"/> within this region.
     /// </summary>
@@ -52,7 +67,7 @@ public static class RegionTileScoring
                         && footprint.All(h => IsBuildable(tile, world, h));
 
         // Compute factors
-        var sunlight = ComputeSunlight(footprint, config);
+        var sunlight = ComputeSunlight(tile, footprint, world.BodyKey, config);
         var comms = ComputeComms(footprint, config);
         var terrain = ComputeTerrain(tile, footprint);
         var resources = ComputeResources(footprint, config);
@@ -111,14 +126,13 @@ public static class RegionTileScoring
 
         if (radius > 0)
         {
+            var ordinals = Cache(tile).Ordinals;
             var neighbors = centerHex.GridDiskDistances(radius)
                 .Where(c => c.Distance >= 1 && c.Distance <= radius)
-                .Select(c => c.Index)
-                .ToList();
+                .Select(c => c.Index);
 
             // Only keep neighbors that are in this region's tile
-            var tileCellSet = new HashSet<ulong>(tile.Cells.Select(c => (ulong)c));
-            footprint.AddRange(neighbors.Where(h => tileCellSet.Contains((ulong)h)));
+            footprint.AddRange(neighbors.Where(h => ordinals.ContainsKey((ulong)h)));
         }
 
         return footprint;
@@ -134,28 +148,26 @@ public static class RegionTileScoring
     }
 
     private static int FindOrdinal(RegionTile tile, H3Index hex)
-    {
-        for (int i = 0; i < tile.Cells.Count; i++)
-        {
-            if ((ulong)tile.Cells[i] == (ulong)hex) return i;
-        }
-        return -1;
-    }
+        => Cache(tile).Ordinals.GetValueOrDefault((ulong)hex, -1);
 
     /// <summary>
     /// Annual fraction of local time with the Sun above the configured horizon.
-    /// This is a geometric baseline; terrain horizons need separate bake data.
     /// </summary>
-    private static double ComputeSunlight(IReadOnlyList<H3Index> footprint, SiteScorerConfig config)
+    private static double ComputeSunlight(RegionTile tile, IReadOnlyList<H3Index> footprint,
+        string bodyKey, SiteScorerConfig config)
     {
         if (footprint.Count == 0) return 0.0;
 
+        var cache = Cache(tile);
+        var lunar = bodyKey == KnownBodies.Moon;
         double total = 0.0;
         foreach (var hex in footprint)
         {
-            var (lat, _) = HexGrid.ToLatLon(hex);
-            total += SolarExposure.AnnualDaylightFraction(lat, config.AxialTiltDeg,
-                config.MinSunElevationDeg);
+            var key = ((ulong)hex, lunar, config.BodyRadiusKm, config.AxialTiltDeg, config.MinSunElevationDeg);
+            total += cache.Fractions.GetOrAdd(key, _ => lunar
+                ? LunarHorizon.Calculate(tile, hex, cache.Ordinals, config)
+                : SolarExposure.AnnualDaylightFraction(HexGrid.ToLatLon(hex).Latitude,
+                    config.AxialTiltDeg, config.MinSunElevationDeg));
         }
 
         return total / footprint.Count;

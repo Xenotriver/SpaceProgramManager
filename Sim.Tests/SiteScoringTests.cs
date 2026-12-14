@@ -183,6 +183,26 @@ public class SiteScoringTests
         Assert.True(SolarExposure.AnnualDaylightFraction(0, 23.44, 5) < 0.5);
     }
 
+    [Theory]
+    [InlineData(KnownBodies.Moon, 1737.4)]
+    [InlineData(KnownBodies.Earth, 6371)]
+    [InlineData(KnownBodies.Mars, 3389.5)]
+    public void SunFollowsLocalHourAndOppositePolarSeasons(string body, double radius)
+    {
+        var tilt = SiteScorerConfig.ForBody(body, radius).AxialTiltDeg;
+        Assert.Equal(0, SolarExposure.ElevationDeg(0, tilt, 0, -90), 10);
+        Assert.Equal(90, SolarExposure.ElevationDeg(0, tilt, 0, 0), 10);
+        Assert.Equal(-90, SolarExposure.ElevationDeg(0, tilt, 0, 180), 10);
+        Assert.Equal(tilt, SolarExposure.ElevationDeg(90, tilt, 90, 180), 10);
+        Assert.Equal(-tilt, SolarExposure.ElevationDeg(90, tilt, 270, 0), 10);
+        Assert.Equal(tilt, SolarExposure.ElevationDeg(-90, tilt, 270, 0), 10);
+        var equator = SolarExposure.AnnualDaylightFraction(0, tilt, 5);
+        var middle = SolarExposure.AnnualDaylightFraction(45, tilt, 5);
+        var high = SolarExposure.AnnualDaylightFraction(89, tilt, 5);
+        Assert.True(equator < 0.5 && equator > middle && middle > high);
+        Assert.Equal(high, SolarExposure.AnnualDaylightFraction(-89, tilt, 5), 10);
+    }
+
     [Fact]
     public void BodySiteConfigurationsUseTheirOwnAxialTilt()
     {

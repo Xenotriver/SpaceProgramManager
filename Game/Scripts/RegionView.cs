@@ -96,6 +96,7 @@ public partial class RegionView : Node2D
     private Color[] _buildingFills = Array.Empty<Color>();
     private Color[] _activeFills = Array.Empty<Color>();
     private double[]? _siteScores;
+    private double[] _sunlight = [];
     private double _siteScoreMs;
     private double _siteScoreMin;
     private double _siteScoreMax = 1.0;
@@ -222,6 +223,9 @@ public partial class RegionView : Node2D
             ? _siteScores[ordinal]
             : null;
 
+    public double? SunlightAt(int ordinal)
+        => (uint)ordinal < (uint)_sunlight.Length ? _sunlight[ordinal] : null;
+
     /// <summary>CPU time spent in the most recent <c>_Draw</c> call (ms).</summary>
     public double LastDrawMs { get; private set; }
 
@@ -260,6 +264,7 @@ public partial class RegionView : Node2D
         _buildingFills = new Color[count];
         _siteFills = Array.Empty<Color>();
         _siteScores = null;
+        _sunlight = [];
         _siteScoreMs = 0;
         _biomeIds = new string[count];
         _elevations = new short[count];
@@ -798,6 +803,7 @@ public partial class RegionView : Node2D
 
         var count = _tile.HexCount;
         var scores = new double[count];
+        _sunlight = new double[count];
         var buildable = new bool[count];
 
         var stopwatch = Stopwatch.StartNew();
@@ -805,6 +811,7 @@ public partial class RegionView : Node2D
         {
             var score = _tile.ScoreSite(i, _world, SiteConfig);
             scores[i] = score.CompositeWith(SiteConfig.Weights);
+            _sunlight[i] = score.Factors.Sunlight;
             buildable[i] = score.Factors.Buildable;
         }
 
