@@ -716,6 +716,26 @@ the agency file byte-identical. No existing save or playable bake was
 replaced. Higher-resolution lunar horizons, runtime solar generation and
 battery storage remain separate M6.5 work.
 
+## M7.C0 Background simulation
+
+Implemented and verified locally on 2026-12-14 for #7. The shared clock
+advances all developed regions, including during flight and launch waits.
+Observed and background runs matched exactly for resources, credits and RNG.
+Tests cover remote arrivals and decisions, scheduled pause/resume across
+reload, factory management and prepaid part completion. See the
+[architecture](architecture.md#background-simulation-m7c0) and
+[save contract](save-format.md#m7c0-background-simulation).
+
+| Local Debug check | Result |
+|---|---|
+| xUnit, three synthetic bodies with one producing installation each, 10,000 quarter-hour steps in the full suite | 2,500 campaign hours in 2.083 s, about 0.21 ms per shared step |
+| Headless Godot, real bakes, 60 frames after 12 warmup frames per run, clock paused after CLI advance | Earth site 6.90 ms, Mars globe 6.94 ms, Earth site 6.94 ms p95 against 20 ms |
+| Same slot across the three runs | At hour 1 both Earth buildings were under construction. After 672 h on Mars both were operational. Earth reopened and advanced to hour 674. |
+
+The frame gate measures rendering after fast-forward. The xUnit benchmark
+measures simulation without disk I/O. Neither establishes a limit for large
+settlements. Scheduling currently exposes pause and resume through Sim only.
+
 ## Cross-cutting backlog
 
 Not tied to a milestone; pull in when they start hurting.

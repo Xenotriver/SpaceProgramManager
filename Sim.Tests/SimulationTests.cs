@@ -647,7 +647,7 @@ public class SimulationTests
         Assert.Equal(17.5, restored.SciencePoints);
     }
 
-    private static BuildingDef MakeDef(
+    internal static BuildingDef MakeDef(
         string id,
         double buildHours = 0.0,
         double powerKw = 0.0,
@@ -669,7 +669,7 @@ public class SimulationTests
             RequiredTech = requiredTech,
         };
 
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         private const int FineResolution = 6;
         private const int RegionResolution = 3;

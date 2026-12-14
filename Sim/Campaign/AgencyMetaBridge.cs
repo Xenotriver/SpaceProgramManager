@@ -32,13 +32,18 @@ public sealed partial class AgencyCampaign
             meta.EngineInventory.Add(preset, count);
     }
 
-    public void CaptureFromBodyMeta(string bodyKey, CampaignMeta meta)
+    public void CaptureFromBodyMeta(string bodyKey, CampaignMeta meta, bool updateClockAndView = true)
     {
         ArgumentNullException.ThrowIfNull(meta);
         var body = Body(bodyKey);
         Credits = meta.Credits;
         SciencePoints = meta.SciencePoints;
-        GameTimeHours = meta.GameTimeHours;
+        if (updateClockAndView)
+        {
+            GameTimeHours = meta.GameTimeHours;
+            ActiveBodyKey = bodyKey;
+            UpdatedUtc = DateTimeOffset.UtcNow;
+        }
         RngSeed = meta.RngSeed;
         RngState = meta.RngState;
         EventCooldownGameHour = meta.EventCooldownGameHour;
@@ -56,7 +61,5 @@ public sealed partial class AgencyCampaign
         body.EngineInventory.Clear();
         foreach (var (preset, count) in meta.EngineInventory)
             body.EngineInventory.Add(preset, count);
-        ActiveBodyKey = bodyKey;
-        UpdatedUtc = DateTimeOffset.UtcNow;
     }
 }

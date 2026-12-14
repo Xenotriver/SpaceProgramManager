@@ -215,8 +215,7 @@ public sealed class CampaignService
 
         _campaign.Meta.ActiveRegionIndex = regionIndex;
         _campaign.Meta.UpdatedUtc = DateTimeOffset.UtcNow;
-        SaveMeta();
-        SaveSummary();
+        SaveSimulation();
     }
 
     /// <summary>Stores the camera/mode snapshot used by Continue.</summary>
@@ -300,8 +299,24 @@ public sealed class CampaignService
         }
     }
 
+    public AgencySimulation? Simulation { get; set; }
+
+    public void LoadDevelopedRegions()
+    {
+        foreach (var region in _builtRegions.ToArray())
+        {
+            if (!_world.TryGetRegionEntry(region, out _))
+                throw new InvalidDataException($"Unknown saved region {region}.");
+            EnsureRegionLoaded(region);
+            if (Store is null)
+                throw new InvalidDataException($"Incompatible saved region {region}.");
+        }
+    }
+
     private void OnRegionChanged(ulong regionIndex)
     {
+        // Repairs, failures and scheduled changes may occur mid-step.
+        if (Simulation?.Busy == true) return;
         if (Store is null)
             return;
 
@@ -312,20 +327,7 @@ public sealed class CampaignService
             _buildingTotal += count - previous;
             _regionCounts[regionIndex] = count;
 
-            if (count == 0)
-            {
-                Store.DeleteRegion(regionIndex);
-                _builtRegions.Remove(regionIndex);
-            }
-            else
-            {
-                Store.SaveRegion(regionIndex, _campaign.Buildings(regionIndex));
-                _builtRegions.Add(regionIndex);
-            }
-
-            MetaSaving?.Invoke(_campaign.Meta);
-            Store.SaveMeta(_campaign.Meta, _fingerprint);
-            SaveSummary();
+            if (!SaveSimulation()) return;
 
             var action = count == 0 ? "cleared" : $"saved · {count} building(s)";
             SetStatus($"save · {action} · {DateTime.Now:HH:mm:ss}");

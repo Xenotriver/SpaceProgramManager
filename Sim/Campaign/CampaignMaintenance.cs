@@ -12,6 +12,8 @@ public sealed record DamagedInstallation(ulong RegionIndex, BuildingInstance Bui
 /// </summary>
 public sealed partial class CampaignState
 {
+    internal event Action<string>? MaintenanceNotice;
+
     /// <summary>Unresolved failures in loaded regions, stable order for display.</summary>
     public IReadOnlyList<DamagedInstallation> DamagedInstallations => _regions
         .OrderBy(item => item.Key)
@@ -69,6 +71,7 @@ public sealed partial class CampaignState
         building.Status = destroyed ? BuildingStatus.Destroyed : BuildingStatus.Damaged;
         building.StatusReason = $"{cause.DisplayName} · severity {clamped:P0}";
         Touch(regionIndex);
+        MaintenanceNotice?.Invoke($"{DisplayName(building)} · {cause.DisplayName} · {building.Status}");
 
         return new MaintenanceActionResult(
             MaintenanceActionStatus.Damaged,
@@ -143,6 +146,7 @@ public sealed partial class CampaignState
                 : 100.0;
             building.Status = BuildingStatus.Operational;
             building.StatusReason = string.Empty;
+            MaintenanceNotice?.Invoke($"{DisplayName(building)} repaired");
             repaired++;
         }
 

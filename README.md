@@ -377,7 +377,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--fresh` | Clear the selected slot's region shards and start a new campaign |
 | `--nosave` | Disable persistence for this run |
 | `--time=<0\|1\|2\|4\|8>` | Starting speed (default `1×`; `0` pauses) |
-| `--advance=<hours>` | Tick loaded regions immediately, save, then continue |
+| `--advance=<hours>` | Advance every developed region on the shared campaign clock, save, then continue |
 | `--shot=<png>` | Render a few frames, save a screenshot, quit |
 | `--frame-budget=<ms>` | Run the p95 frame-time gate (12 warmup frames, exit 1 on failure) |
 | `--frames=<n>` | Measured frames for the gate, clamped to 30–3600 (default 180) |
@@ -391,22 +391,16 @@ slots are listed as incompatible and refused; they are never overwritten.
 
 ## Saving
 
-Campaigns live under `user://saves/<slotId>/`:
+One agency slot under `user://saves/<slotId>/` covers every baked body.
+Construction, resource use, production, repairs, rover trips and factory managers
+continue while you view another body. Missions lists decisions by body. Pausing
+stops the whole campaign. Time spent outside the game adds no progress.
 
-```
-<slot>/
-├─ campaign.json              # clock, treasury, stockpile, visited/active regions, bake fingerprint
-├─ slot.json                  # derived list summary + last view (safe to delete)
-└─ regions/
-   └─ <h3-index>.json         # sites and installations for one region
-```
-
-Writes are atomic and keep a `.bak`; unreadable shards are quarantined as
-`.corrupt` instead of being overwritten. The campaign schema is **v4**; v1–v3
-saves are migrated in memory and upgraded only on the next save. v4 adds
-contracts, events, rover fleet state and typed failure/repair records. Saving
-happens on every placement or removal, on pause, every 5 seconds, on `F5`, and
-on exit.
+`campaign.json` holds the v8 agency clock, shared economy, physical inventories,
+decisions and scheduled operations. Each `bodies/<generationId>/<bodyKey>/`
+directory holds v6 metadata and region shards. The derived `slot.json` holds
+summary and camera information. Saves run on placement, removal, pause, every
+five seconds of play, F5 and exit.
 See [`docs/save-format.md`](docs/save-format.md).
 
 ## Data pipeline

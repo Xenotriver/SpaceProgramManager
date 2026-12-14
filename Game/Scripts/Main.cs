@@ -90,6 +90,12 @@ public partial class Main : Node2D
     private AgencySlotStore _catalogue = null!;
     private IReadOnlyDictionary<string, BakeFingerprint> _fingerprints = null!;
     private AgencyCampaign? _agency;
+    private AgencySimulation _simulation = null!;
+    private readonly Dictionary<string, CampaignState> _states = new();
+    private readonly List<CampaignService> _background = new();
+    private readonly List<BodyWorld> _backgroundWorlds = new();
+    private static AgencyCampaign? _unsavedAgency;
+    private static Dictionary<string, CampaignState>? _unsavedStates;
     private AgencyCampaignStore? _agencyStore;
     private LunarWindow? _moonWindow;
     private TranslunarResult? _moonApproach;
@@ -660,6 +666,8 @@ public partial class Main : Node2D
                 _agency.RngState = _agency.RngSeed = seed;
             _agencyStore.Save(_agency);
         }
+        if (!saving && _unsavedAgency is not null)
+            _agency = _unsavedAgency;
         var bodyDirectory = Path.Combine(slotDirectory, "bodies",
             _agency.GenerationId.ToString("N"), _world.BodyKey);
 
@@ -687,11 +695,53 @@ public partial class Main : Node2D
         _campaignService.Load();
         if (_campaignService.Store is null && saving)
             throw new InvalidDataException("Body campaign is incompatible with its agency save.");
-        _agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
-        _campaign.RestoreMeta(_campaign.Meta);
-        if (_world.BodyKey == KnownBodies.Moon)
-            foreach (var payload in _agency.LunarSurfacePayloads())
-                _campaign.DeployLandedRover(payload);
+        _states.Clear();
+        _background.Clear();
+        foreach (var previous in _backgroundWorlds) previous.Dispose();
+        _backgroundWorlds.Clear();
+        foreach (var key in _agency.Bodies.Keys)
+        {
+            var world = _world;
+            var state = _campaign;
+            var service = _campaignService;
+            if (key != _world.BodyKey)
+            {
+                world = OpenBody(key);
+                _backgroundWorlds.Add(world);
+                if (BakeFingerprint.From(world.Manifest) != _agency.Fingerprints[key])
+                    throw new InvalidDataException($"Background bake mismatch: {key}");
+                state = new CampaignState(world, BuildingCatalogue.RegistryFor(key));
+                service = new CampaignService(world, state,
+                    Path.Combine(slotDirectory, "bodies", _agency.GenerationId.ToString("N"), key),
+                    slotId, slotName, saving, fresh: false);
+                service.Notified += (message, error) => _shell.PushToast($"{key} · {message}", error);
+                service.Load();
+                if (saving && service.Store is null)
+                    throw new InvalidDataException($"Incompatible body campaign: {key}");
+                _background.Add(service);
+            }
+            if (!saving && _unsavedStates?.TryGetValue(key, out var previous) == true)
+            {
+                state.RestoreMeta(previous.Meta);
+                foreach (var index in previous.LoadedRegions)
+                    state.InstallRegion(new RegionLoadResult(index, previous.Buildings(index).ToArray(),
+                        Array.Empty<string>()), world.GetRegion(index));
+            }
+            _agency.ApplyToBodyMeta(key, state.Meta);
+            state.RestoreMeta(state.Meta);
+            service.LoadDevelopedRegions();
+            if (key == KnownBodies.Moon)
+                foreach (var payload in _agency.LunarSurfacePayloads())
+                    state.DeployLandedRover(payload);
+            _states.Add(key, state);
+        }
+        _unsavedAgency = null;
+        _unsavedStates = null;
+        _simulation = new AgencySimulation(_agency, _states);
+        _agency.ActiveBodyKey = _world.BodyKey;
+        _simulation.Notified += (key, message) => _shell.PushToast($"{KnownBodies.DisplayName(key)} · {message}");
+        foreach (var service in _background.Append(_campaignService))
+            service.Simulation = _simulation;
         _campaignService.MetaSaving += OnAgencyMetaSaving;
         if (saving)
             _campaignService.SaveSimulation();
@@ -786,6 +836,9 @@ public partial class Main : Node2D
     {
         SyncAgencyFromActiveBody(meta);
         if (_agency is null || _agencyStore is null) return;
+        foreach (var service in _background)
+            if (!service.SaveSimulation())
+                throw new IOException($"Could not save background state to {service.SaveRoot}.");
         _agencyStore.Save(_agency);
         new CampaignStore(_agencyStore.SlotDirectory).SaveSummary(new SlotSummary
         {
@@ -804,17 +857,6 @@ public partial class Main : Node2D
     private void SyncAgencyFromActiveBody(CampaignMeta meta)
     {
         if (_agency is null) return;
-        var knownFactory = _campaign.LoadedRegions
-            .SelectMany(region => _campaign.Buildings(region))
-            .Where(building => building.DefId == EngineFactoryState.BuildingId)
-            .ToArray();
-        if (knownFactory.Length > 0)
-            _agency.Body(_world.BodyKey).PartFactoryOperational = knownFactory.Any(
-                building => building.Status == BuildingStatus.Operational && !building.Paused);
-        var elapsed = meta.GameTimeHours - _agency.GameTimeHours;
-        if (elapsed > 0)
-            _agency.AdvanceProduction(elapsed,
-                key => _agency.Body(key).PartFactoryOperational);
         _agency.CaptureFromBodyMeta(_world.BodyKey, meta);
     }
 
@@ -1231,7 +1273,7 @@ public partial class Main : Node2D
                         choice.Label, choice.Detail, $"{pending.Id}|{choice.Id}"))
                     .ToArray();
                 return new ShellOverlay.MissionEventRow(
-                    $"{def.DisplayName}{region}", def.Description, choices);
+                    $"{pending.BodyKey} · {def.DisplayName}{region}", def.Description, choices);
             })
             .ToArray();
 
@@ -1352,7 +1394,8 @@ public partial class Main : Node2D
                             && factory.CanQueue && factory.ToolingPresetId == fields[1]))
                         return;
                     body.Manager = new ProductionManager(region, managerFactoryId, fields[1]);
-                    RunProductionManager();
+                    SyncAgencyFromActiveBody(_campaign.Meta);
+                    _simulation.RunManager(_world.BodyKey);
                 }
                 _campaignService.SaveSimulation();
                 _shell.QueueRedraw();
@@ -1600,7 +1643,7 @@ public partial class Main : Node2D
                 if (parts.Length != 2 || _campaign is null)
                     return;
 
-                var resolved = _campaign.TryResolveEvent(parts[0], parts[1]);
+                var resolved = _simulation.ResolveEvent(parts[0], parts[1]);
                 if (resolved.Success)
                     SaveAfterMissionAction();
                 _shell.PushToast(resolved.Message, error: !resolved.Success);
@@ -1645,8 +1688,7 @@ public partial class Main : Node2D
     private void HandleMissionCommand(ShellCommand command, string? payload)
     {
         if (_agency is null) return;
-        if (command is ShellCommand.LaunchLunarMission or ShellCommand.FindMoonWindow)
-            SyncAgencyFromActiveBody(_campaign.Meta);
+        SyncAgencyFromActiveBody(_campaign.Meta);
         var view = CurrentMissionControlView();
         switch (command)
         {
@@ -1756,7 +1798,6 @@ public partial class Main : Node2D
                     CampaignState.DefaultRocketDiameterM(EnginePresetCatalogue.Find(launcher.Stages[0].EnginePresetId)!);
                 var target = new OrbitTarget(_world.BodyKey, periapsis, apoapsis, inclination);
                 if (!ValidateLaunchComplex(view, launcher, diameter)) return;
-                var startHour = _agency.GameTimeHours;
                 var launched = _agency.TryLaunchOrbital(_world.BodyKey, launcherId, target,
                     view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, diameter,
                     view.HasPad, overridePrediction, out var flight, out var reason,
@@ -1764,7 +1805,6 @@ public partial class Main : Node2D
                     joinConstellation: parts.Length == 8 && parts[7] == "constellation");
                 if (launched && flight is not null)
                 {
-                    _campaign.Tick(_agency.GameTimeHours - startHour);
                     if (contractId is not null)
                     {
                         var credited = _campaign.TryRecordOrbitalFlight(contractId,
@@ -1821,19 +1861,14 @@ public partial class Main : Node2D
                     CampaignState.DefaultRocketDiameterM(EnginePresetCatalogue.Find(launcher.Stages[0].EnginePresetId)!);
                 if (!ValidateLaunchComplex(view, launcher, diameter)) return;
                 var manifest = VehicleAssembly.Manifest(launcher);
-                var startHour = _agency.GameTimeHours;
                 var launched = _agency.TryLaunchLunar(launcherId, goal, _moonParking,
                     _moonWindow, _moonApproach, view.LaunchLatitudeDeg,
                     view.LaunchLongitudeDeg, diameter, view.HasPad, overridePrediction,
                     out var lunarFlight, out var reason, launchUtc =>
-                    {
-                        var interruption = WaitForLunarWindow(launchUtc, view.LaunchRegion, manifest, diameter);
-                        startHour = _agency.GameTimeHours;
-                        return interruption;
-                    }, landingTarget: landingSite, orbitAim: orbitAim);
+                        WaitForLunarWindow(launchUtc, view.LaunchRegion, manifest, diameter),
+                    landingTarget: landingSite, orbitAim: orbitAim);
                 if (launched && lunarFlight is not null)
                 {
-                    _campaign.Tick(_agency.GameTimeHours - startHour);
                     _clock.Reset(_campaign.Meta.GameTimeHours);
                     _moonWindow = null;
                     _moonApproach = null;
@@ -1954,28 +1989,6 @@ public partial class Main : Node2D
         return true;
     }
 
-    private void RunProductionManager()
-    {
-        if (_agency?.Body(_world.BodyKey).Manager is not { } manager
-            || !_campaign.Buildings(manager.Region).Any(building => building.Id == manager.FactoryId
-                && building.Status == BuildingStatus.Operational && !building.Paused)
-            || _campaign.Factory(manager.FactoryId) is not { } factory
-            || factory.ToolingPresetId != manager.PresetId)
-            return;
-        if (_campaign.EngineInventory.GetValueOrDefault(manager.PresetId) > 0
-            && !_agency.EngineQualifications.Any(test => test.BodyKey == _world.BodyKey
-                && test.PresetId == manager.PresetId && test.Outcome == EngineTestOutcome.Nominal))
-        {
-            var last = _agency.EngineQualifications.LastOrDefault(test =>
-                test.BodyKey == _world.BodyKey && test.PresetId == manager.PresetId);
-            if (last is null || _campaign.Meta.GameTimeHours >= last.GameHour + 24)
-                QualifyLocalEngine(manager.PresetId, out _);
-        }
-        if (_campaign.EngineInventory.GetValueOrDefault(manager.PresetId)
-            + factory.Queue.Count(order => order.PresetId == manager.PresetId) < 2)
-            _campaign.TryQueueEngine(manager.Region, manager.FactoryId, manager.PresetId, out _);
-    }
-
     private void PrepareLunarSmokeWindow(double altitude, double coastHours, bool futureDeparture)
     {
         SyncAgencyFromActiveBody(_campaign.Meta);
@@ -2001,8 +2014,7 @@ public partial class Main : Node2D
         var damaged = _campaign.DamagedInstallations.Select(item => item.Building.Id).ToHashSet();
         while (_campaign.Meta.GameTimeHours + 1e-8 < launchHour)
         {
-            _campaign.Tick(Math.Min(CampaignState.MaxTickHours, launchHour - _campaign.Meta.GameTimeHours));
-            RunProductionManager();
+            _simulation.Advance(Math.Min(CampaignState.MaxTickHours, launchHour - _campaign.Meta.GameTimeHours));
             SyncAgencyFromActiveBody(_campaign.Meta);
             if (_campaign.Meta.PendingEvents.Count > 0)
                 return InterruptLunarWait("Launch wait stopped for a campaign decision.");
@@ -2058,7 +2070,11 @@ public partial class Main : Node2D
         if (_campaignService is not null)
         {
             _campaignService.SetViewState(CaptureView());
-            _campaignService.SaveSimulation();
+            if (!HasArgument("--nosave") && !_campaignService.SaveSimulation())
+            {
+                _shell.PushToast("Body switch cancelled because the campaign could not be saved.", error: true);
+                return;
+            }
         }
 
         try
@@ -2073,6 +2089,12 @@ public partial class Main : Node2D
             _settings.SetLastSlot(target, slotId);
             _pendingBody = target;
             _pendingSlot = slotId;
+            if (HasArgument("--nosave"))
+            {
+                SyncAgencyFromActiveBody(_campaign.Meta);
+                _unsavedAgency = _agency;
+                _unsavedStates = _states;
+            }
             _bodySwitch = true;
             _skipCliView = true;
             _forceMenu = false;
@@ -2249,7 +2271,7 @@ public partial class Main : Node2D
             GD.PushWarning("--place requires --view=site (use --place=q,r)");
         }
 
-        // Automation hook: advance the loaded regions immediately, e.g.
+        // Automation hook: advance all developed regions immediately, e.g.
         // --advance=24 to prove a 24 h construction finishes before a screenshot.
         AdvanceFromCommandLine(DoubleArgument("--advance", 0.0));
     }
@@ -2258,7 +2280,7 @@ public partial class Main : Node2D
     {
         if (double.IsFinite(advance) && advance > 0.0)
         {
-            var report = _campaign.Tick(advance);
+            var report = _simulation.Advance(advance);
             _clock.Reset(_campaign.Meta.GameTimeHours);
             _campaignService.SaveSimulation();
             _regionView.QueueRedraw();
@@ -2442,8 +2464,7 @@ public partial class Main : Node2D
             var steps = _clock.Advance(delta);
             if (steps > 0)
             {
-                _campaign.Tick(steps * SimulationClock.FixedStepHours);
-                RunProductionManager();
+                _simulation.Advance(steps * SimulationClock.FixedStepHours);
 
                 if (_mode == Mode.Region)
                     _regionView.QueueRedraw();
@@ -3187,13 +3208,14 @@ public partial class Main : Node2D
 
     public override void _ExitTree()
     {
-        if (_campaignService is not null)
+        if (_campaignService?.Simulation is not null)
         {
             _campaignService.SetViewState(CaptureView());
             _campaignService.SaveSimulation();
             _campaignService.Flush();
         }
 
+        foreach (var world in _backgroundWorlds) world.Dispose();
         _settings?.Save();
     }
 
