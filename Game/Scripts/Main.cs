@@ -665,7 +665,9 @@ public partial class Main : Node2D
 
         var siteConfig = SiteScorerConfig.ForBody(_world.BodyKey, _world.Manifest.Body.RadiusKm) with
         {
-            NetworkCoverage = LocalNetworkCoverage,
+            NetworkCoverage = GroundStationCoverage,
+            Satellites = _agency.Satellites,
+            GameHour = () => _campaign.Meta.GameTimeHours,
         };
         _campaign = new CampaignState(_world, _registry, siteConfig);
         _campaignService = new CampaignService(
@@ -967,8 +969,14 @@ public partial class Main : Node2D
     private double LocalNetworkCoverage(double latitude, double longitude)
     {
         if (_agency is null) return 0;
-        var quality = OrbitGeometry.RelayCoverage(_agency.Satellites, _world.BodyKey,
-            _campaign.Meta.GameTimeHours, latitude, longitude);
+        return Math.Max(GroundStationCoverage(latitude, longitude),
+            OrbitGeometry.RelayCoverage(_agency.Satellites, _world.BodyKey,
+                _campaign.Meta.GameTimeHours, latitude, longitude));
+    }
+
+    private double GroundStationCoverage(double latitude, double longitude)
+    {
+        var quality = 0.0;
         foreach (var region in _campaign.LoadedRegions)
         foreach (var building in _campaign.Buildings(region))
         {

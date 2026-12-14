@@ -223,6 +223,11 @@ the Sun clears the 5° threshold and any modelled lunar terrain. It averages
 the selected hex and its in-region neighbours. See the
 [sunlight model](docs/architecture.md#site-sunlight) for limits near region edges.
 
+The score also includes [communications](docs/architecture.md#site-communications)
+over the next rotation. Earth sites rely on your stations and satellites.
+Mars rotates through contact windows. On the Moon, a ridge can hide Earth
+near the limb. Cycle back to the overlay to refresh the network forecast.
+
 | Input | Action |
 |---|---|
 | Wheel / right drag | Zoom / pan |

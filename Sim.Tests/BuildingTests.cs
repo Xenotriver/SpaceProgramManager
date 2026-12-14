@@ -722,6 +722,46 @@ public class BuildingTests
         return null;
     }
 
+    [Fact]
+    public void SiteScore_LunarCraterRimBlocksLowEarthRegardlessOfSunThreshold()
+    {
+        using var fixture = new BuildingFixture(KnownBodies.Moon, region: HexGrid.FromLatLon(0, 75, 3));
+        var config = SiteScorerConfig.ForBody(KnownBodies.Moon, 1737.4) with
+        {
+            FootprintRadius = 0, MinSunElevationDeg = 80
+        };
+        double Link()
+        {
+            using var world = fixture.Open();
+            return world.GetRegion((ulong)fixture.Region).ScoreSite(fixture.CenterOrdinal, world, config).Factors.Comms;
+        }
+        Assert.Equal(1, Link());
+        foreach (var i in fixture.NeighborOrdinals) fixture.Elevations[i] = 3000;
+        fixture.Save();
+        Assert.InRange(Link(), 0, 0.25);
+    }
+
+    [Theory]
+    [InlineData(KnownBodies.Earth, 6371, 0, 0)]
+    [InlineData(KnownBodies.Mars, 3389.5, 0.47, 0.48)]
+    [InlineData(KnownBodies.Moon, 1737.4, 1, 1)]
+    public void SiteScore_UsesBodyAndReevaluatesTheNetwork(string body, double radius, double min, double max)
+    {
+        using var fixture = new BuildingFixture(body, radiusKm: radius);
+        using var world = fixture.Open();
+        var tile = world.GetRegion((ulong)fixture.Region);
+        var strength = 0.0;
+        var config = SiteScorerConfig.ForBody(body, radius) with { NetworkCoverage = (_, _) => strength };
+        var score = tile.ScoreSite(fixture.CenterOrdinal, world, config);
+        Assert.InRange(score.Factors.Comms, min, max);
+        var batch = new RegionTileScoring.Batch(world, config);
+        Assert.Equal(score.Factors, batch.Score(tile, fixture.CenterOrdinal).Factors);
+        var neighbor = fixture.NeighborOrdinals[0];
+        Assert.Equal(tile.ScoreSite(neighbor, world, config).Factors, batch.Score(tile, neighbor).Factors);
+        strength = 1;
+        Assert.Equal(1, new RegionTileScoring.Batch(world, config).Score(tile, fixture.CenterOrdinal).Factors.Comms);
+    }
+
     [Theory]
     [InlineData(KnownBodies.Moon, 1737.4)]
     [InlineData(KnownBodies.Mars, 3389.5)]
@@ -770,14 +810,15 @@ public class BuildingTests
             string bodyKey = "test",
             IReadOnlyList<(string Id, string DisplayName, int ElevationRank, bool Buildable)>? biomes = null,
             double radiusKm = 1737.4,
-            IReadOnlyList<WaterKind>? waterKinds = null)
+            IReadOnlyList<WaterKind>? waterKinds = null,
+            H3Index? region = null)
         {
             BodyKey = bodyKey;
             BiomeDefinitions = biomes ?? TestFixtureBiomes;
             WaterKinds = waterKinds ?? Enumerable.Repeat(WaterKind.None, BiomeDefinitions.Count).ToArray();
             RadiusKm = radiusKm;
 
-            Region = NormalRegion;
+            Region = region ?? NormalRegion;
             Cells = HexGrid.FineHexesInRegion(Region, FineResolution);
             Biomes = new byte[Cells.Count];
             Elevations = new short[Cells.Count];

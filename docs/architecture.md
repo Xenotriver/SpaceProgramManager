@@ -162,7 +162,7 @@ sampling so its output is deterministic.
 
 For M6.5, regional rover routes now pass actual fine-hex elevations into the
 movement model, and site sunlight uses a seasonal/daylight average with the
-selected body's axial tilt. Runtime solar power and relay visibility remain separate work.
+selected body's axial tilt. Runtime solar power remains separate work.
 
 ### Site sunlight
 
@@ -194,6 +194,42 @@ Only the loaded tile contributes. Missing neighbours at edges and ridges
 beyond two rings can make sites look too bright. Baked cell averages cannot
 resolve sub-cell crater rims or establish permanent shadow. This estimate
 requires no extra DEM files, rebake or save migration.
+
+### Site communications
+
+The former site score assigned every body a fixed Earth above (0°, 0°).
+`CommunicationVisibility.AtHour` now returns instantaneous link quality.
+`SiteFactors.Comms` averages `MeanQuality` across footprint cells. Each cell
+uses the best available link at each time, on a scale from 0 to 1. Hours
+start at campaign hour zero. Coordinates are degrees north and east.
+
+| Body | Rotation (game hours) | Direct link model |
+|---|---:|---|
+| Earth | 23.9344696 | No implicit link. Ground stations rotate with sites. Satellites move relative to the rotating surface. |
+| Moon | 655.728 | Tidally locked with approximate libration. Sub-Earth longitude is 7° × sin(phase), latitude 6° × cos(phase). Earth must clear both 5° and the local [terrain horizon](#site-sunlight). |
+| Mars | 24.622962 | A distant Earth lies in the equatorial plane, overhead at longitude zero at hour zero. Its subpoint moves west one turn per spin. |
+
+Phase advances uniformly from zero to 2π per spin. The 5° mask gives Mars
+an exact direct fraction of acos(min(1, sin(5°)/cos(latitude))) / π, with
+acos in radians. All longitudes at one latitude have equal direct time.
+The model omits orbital drift, conjunctions, atmosphere, signal delay and
+link budgets. The libration amplitudes are gameplay approximations.
+
+The forecast covers the next spin from the current game hour (default 0).
+It takes the next occurrence of each of 96 fixed phase midpoints. During
+direct outages it averages the better of local station quality and the
+best same-body operational satellite's age-adjusted reliability, using
+`OrbitGeometry` and a 5° satellite mask. Short passes can fall between
+samples. Only the direct lunar link checks terrain. Active, unpaused
+tracking stations (0.1 km) and relay towers (0.035 km) in loaded regions
+use spherical line of sight with quality decreasing to zero at the horizon.
+Their state is held fixed for the forecast. A local relay implies onward
+connectivity. No multi-hop path is traced. Without a network, Earth sites
+and the lunar far side receive zero. Unknown bodies use local stations only.
+
+Placement computes a fresh score. The overlay snapshots the network on
+entry. Mission Control retains its instantaneous network display and lunar
+descent keeps its separate flight-specific downlink check.
 
 ### World loading
 
@@ -385,7 +421,7 @@ projected cell centre within a radius, not polygon containment.
   and markers stay in the parent `_Draw` above the mesh (`ZIndex = -1`).
 - **Region view** — fills are batched into an `ArrayMesh` (rebuilt when the overlay
   changes); outlines, site markers and route are drawn per frame. Imagery colours
-  are copied per region at load; site scores are computed once and cached.
+  are copied per region at load. Site scores refresh on overlay entry.
 - **Colony view** — the entire terrain is a single `ArrayMesh` with painter-sorted
   triangles, so the region costs one mesh draw; overlays only swap vertex colours
   (mesh rebuild). Each hex is a six-triangle fan from its own elevation to corner

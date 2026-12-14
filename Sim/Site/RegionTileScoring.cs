@@ -26,9 +26,24 @@ public static class RegionTileScoring
             .Select((cell, i) => (Id: (ulong)cell, Index: i)).ToDictionary(p => p.Id, p => p.Index);
         public readonly ConcurrentDictionary<(ulong Cell, bool Lunar, double Radius, double Tilt, double Minimum), double>
             Fractions = new();
+        private readonly ConcurrentDictionary<(ulong Cell, double Radius), double[]> _horizons = new();
+
+        public double[] Horizon(H3Index cell, double radiusKm)
+            => _horizons.GetOrAdd(((ulong)cell, radiusKm),
+                _ => LunarHorizon.Calculate(tile, cell, Ordinals, radiusKm));
     }
 
     private static TileCache Cache(RegionTile tile) => Tiles.GetValue(tile, static t => new TileCache(t));
+
+    /// <summary>One synchronous scoring pass. Discard before the clock or network changes.</summary>
+    public sealed class Batch(BodyWorld world, SiteScorerConfig config)
+    {
+        private readonly Dictionary<ulong, double> _links = new();
+        private readonly double _hour = config.GameHour?.Invoke() ?? 0;
+
+        public SiteScore Score(RegionTile tile, int ordinal, WaterPlacement water = WaterPlacement.Forbidden)
+            => ScoreCore(tile, ordinal, world, config, water, _hour, _links);
+    }
 
     /// <summary>
     /// Scores a site footprint centered on <paramref name="centerOrdinal"/> within this region.
@@ -45,6 +60,10 @@ public static class RegionTileScoring
         BodyWorld world,
         SiteScorerConfig config,
         WaterPlacement waterPlacement = WaterPlacement.Forbidden)
+        => ScoreCore(tile, centerOrdinal, world, config, waterPlacement, config?.GameHour?.Invoke() ?? 0, null);
+
+    private static SiteScore ScoreCore(RegionTile tile, int centerOrdinal, BodyWorld world,
+        SiteScorerConfig config, WaterPlacement waterPlacement, double hour, Dictionary<ulong, double>? links)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(config);
@@ -68,7 +87,7 @@ public static class RegionTileScoring
 
         // Compute factors
         var sunlight = ComputeSunlight(tile, footprint, world.BodyKey, config);
-        var comms = ComputeComms(footprint, config);
+        var comms = ComputeComms(tile, footprint, world.BodyKey, config, hour, links);
         var terrain = ComputeTerrain(tile, footprint);
         var resources = ComputeResources(footprint, config);
         var craterClearance = ComputeCraterClearance(tile, footprint);
@@ -102,10 +121,11 @@ public static class RegionTileScoring
         WaterPlacement waterPlacement = WaterPlacement.Forbidden)
     {
         var scores = new List<SiteScore>(tile.HexCount);
+        var batch = new Batch(world, config);
 
         for (int i = 0; i < tile.HexCount; i++)
         {
-            var score = tile.ScoreSite(i, world, config, waterPlacement);
+            var score = batch.Score(tile, i, waterPlacement);
             if (score.IsViable(config))
                 scores.Add(score);
         }
@@ -164,44 +184,34 @@ public static class RegionTileScoring
         foreach (var hex in footprint)
         {
             var key = ((ulong)hex, lunar, config.BodyRadiusKm, config.AxialTiltDeg, config.MinSunElevationDeg);
-            total += cache.Fractions.GetOrAdd(key, _ => lunar
-                ? LunarHorizon.Calculate(tile, hex, cache.Ordinals, config)
-                : SolarExposure.AnnualDaylightFraction(HexGrid.ToLatLon(hex).Latitude,
-                    config.AxialTiltDeg, config.MinSunElevationDeg));
+            total += cache.Fractions.GetOrAdd(key, _ => SolarExposure.AnnualDaylightFraction(
+                HexGrid.ToLatLon(hex).Latitude, config.AxialTiltDeg, config.MinSunElevationDeg,
+                lunar ? cache.Horizon(hex, config.BodyRadiusKm) : []));
         }
 
         return total / footprint.Count;
     }
 
     /// <summary>
-    /// Comms quality: line-of-sight to Earth (assumed at 0° lat, 0° lon for Moon near side).
-    /// For Moon: near side = 1.0, far side = 0.0, limb = gradient.
+    /// Average the same forecast window across all footprint cells.
     /// </summary>
-    private static double ComputeComms(IReadOnlyList<H3Index> footprint, SiteScorerConfig config)
+    private static double ComputeComms(RegionTile tile, IReadOnlyList<H3Index> footprint,
+        string bodyKey, SiteScorerConfig config, double startHour, Dictionary<ulong, double>? links)
     {
         if (footprint.Count == 0) return 0.0;
 
-        const double EarthLat = 0.0;
-        const double EarthLon = 0.0;
-        var earthVec = LatLonToVector(EarthLat, EarthLon);
-
+        var cache = Cache(tile);
         double total = 0.0;
         foreach (var hex in footprint)
         {
-            var (lat, lon) = HexGrid.ToLatLon(hex);
-            var hexVec = LatLonToVector(lat, lon);
-
-            var dot = VectorDot(hexVec, earthVec);
-
-            double comms;
-            if (dot >= 0.1)
-                comms = 1.0;
-            else if (dot <= -0.1)
-                comms = 0.0;
-            else
-                comms = (dot + 0.1) / 0.2;
-
-            total += Math.Max(comms, config.NetworkCoverage?.Invoke(lat, lon) ?? 0);
+            if (links is null || !links.TryGetValue((ulong)hex, out var quality))
+            {
+                var (lat, lon) = HexGrid.ToLatLon(hex);
+                quality = CommunicationVisibility.MeanQuality(bodyKey, lat, lon, startHour, config,
+                    bodyKey == KnownBodies.Moon ? cache.Horizon(hex, config.BodyRadiusKm) : []);
+                links?.Add((ulong)hex, quality);
+            }
+            total += quality;
         }
 
         return total / footprint.Count;

@@ -92,6 +92,9 @@ orbit. Those gameplay approximations are described in the architecture guide.
   constellation, select orbital height, inclination and angular separation;
   support several launches and several satellites per launch. Persist each
   satellite, its finite service life and degradation.
+- **Site communications complete (#3).** [Site forecasts](architecture.md#site-communications)
+  combine direct visibility, loaded ground stations and active satellites over
+  one rotation. Mission network status remains instantaneous.
 - Use one visibility model for ground stations, tracking facilities and active
   satellites. Feed communication availability to mission operations and site
   scores. Tracking installations may support launches from other regions.

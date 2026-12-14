@@ -150,7 +150,6 @@ public partial class AreaView : Node2D
     private Color[] _buildingFills = Array.Empty<Color>();
     private Color[] _imageryFills = Array.Empty<Color>();
     private Color[] _fills = Array.Empty<Color>();
-    private double[]? _siteScores;
     private double _siteScoreMs;
     private double _siteScoreMin;
     private double _siteScoreMax = 1.0;
@@ -323,7 +322,6 @@ public partial class AreaView : Node2D
         _screenRegionBorders.Clear();
         _isoScreenRegionBorders.Clear();
         _biomesPresent.Clear();
-        _siteScores = null;
         _siteScoreMs = 0;
         _regionIndices = regionIndices.ToArray();
 
@@ -508,7 +506,7 @@ public partial class AreaView : Node2D
         if (_overlay == RegionViewMode.Imagery && !HasImagery)
             _overlay = RegionViewMode.Biome;
         if (_overlay == RegionViewMode.SiteScore)
-            EnsureSiteScores();
+            RefreshSiteScores();
         UpdateFills();
 
         _diorama = new AreaDiorama(_centers, _corners, _cornerKeys, _heights,
@@ -573,7 +571,7 @@ public partial class AreaView : Node2D
             return;
 
         if (mode == RegionViewMode.SiteScore)
-            EnsureSiteScores();
+            RefreshSiteScores();
 
         UpdateFills();
         BuildFillMesh();
@@ -665,19 +663,17 @@ public partial class AreaView : Node2D
         _diorama?.SetFills(_fills, CoastWindow.Show(_overlay) ? _coast : null);
     }
 
-    /// <summary>Scores every visible cell once and caches the area-wide ramp.</summary>
-    private void EnsureSiteScores()
+    /// <summary>Snapshot the current network when entering the score overlay.</summary>
+    private void RefreshSiteScores()
     {
-        if (_siteScores is not null)
-            return;
-
         var count = _centers.Length;
         var scores = new double[count];
         var buildable = new bool[count];
         var stopwatch = Stopwatch.StartNew();
+        var batch = new RegionTileScoring.Batch(_world, _siteConfig);
         for (var i = 0; i < count; i++)
         {
-            var score = _tiles[i].ScoreSite(_ordinals[i], _world, _siteConfig);
+            var score = batch.Score(_tiles[i], _ordinals[i]);
             scores[i] = score.CompositeWith(_siteConfig.Weights);
             buildable[i] = score.Factors.Buildable;
         }
@@ -718,7 +714,6 @@ public partial class AreaView : Node2D
             fills[i] = SiteScorePalette.For(t, buildable[i]);
         }
 
-        _siteScores = scores;
         _siteFills = fills;
         UpdateFills();
         GD.Print($"area site scores: {count} hexes in {_siteScoreMs:F1} ms " +

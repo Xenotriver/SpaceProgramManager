@@ -57,6 +57,8 @@ public static class OrbitGeometry
             [KnownBodies.Mars] = (42828.37, 3389.5, 24.622962),
         };
 
+    public static double SpinHours(string bodyKey) => Bodies[bodyKey].SpinHours;
+
     public static double PeriodHours(string bodyKey, double altitudeKm)
     {
         ValidateBodyAndOrbit(bodyKey, altitudeKm, 0);

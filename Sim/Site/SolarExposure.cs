@@ -48,7 +48,7 @@ public static class SolarExposure
         var skyline = new double[skylineDeg.Length];
         for (int i = 0; i < skyline.Length; i++)
         {
-            skyline[i] = Math.Sin(skylineDeg[i] * Math.PI / 180);
+            skyline[i] = Math.Sin(Math.Max(horizonDeg, skylineDeg[i]) * Math.PI / 180);
             maximum = Math.Max(maximum, skyline[i]);
         }
         const int seasons = 96;
