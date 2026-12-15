@@ -123,6 +123,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--view=globe\|region\|management\|site\|area` | Select the active view; `--iso` aliases `management`. |
 | `--hex=<ordinal>` | Fine-hex ordinal whose site opens with `--view=site` (default `0`). |
 | `--area-rings=1..3` | Initial area radius. Two rings by default. Change it with comma and period. |
+| `--smoke-district=2..6` | Build and verify a temporary district. Requires `--fresh --nosave --view=area`, a region and a frame budget. Add `--district-outage` with radius 5 for an irregular chain. See [measurements](planetary-navigation.md#administrative-area-checks-m7c10). |
 | `--smoke-navigation` | Exercise click, hover, explicit entry and resizing. Requires `--nosave`, `--region`, default two rings and a frame budget. See [benchmarks](planetary-navigation.md#navigation-checks). |
 | `--overlay=biome\|terrain\|score\|buildings\|color` | Area ramps are normalised across the current window. `color`/`colour`/`imagery`/`surface` also drive the globe surface/biome toggle. |
 | `--slope` | Toggle the area terrain overlay (terrain ↔ biome); `Tab` cycles all five area overlays. |

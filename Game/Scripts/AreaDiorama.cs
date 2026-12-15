@@ -248,6 +248,15 @@ public sealed class AreaDiorama
             _isoCorners[i] = iso;
         }
 
+        // The lowest visible point can lie on the skirt below the boundary.
+        for (var i = 0; i < _boundaryEdges.Length; i++)
+            for (var v = 0; v < _boundaryEdges[i].Length; v++)
+                if (_boundaryEdges[i][v])
+                {
+                    var next = (v + 1) % _boundaryEdges[i].Length;
+                    max.Y = Mathf.Max(max.Y, _isoCorners[i][v].Y + _cornerHeights[i][v] + _slab);
+                    max.Y = Mathf.Max(max.Y, _isoCorners[i][next].Y + _cornerHeights[i][next] + _slab);
+                }
         _bounds = new Rect2(min, max - min);
         _cellRadius = EstimateCellRadius();
         _order = Enumerable.Range(0, _corners.Length)

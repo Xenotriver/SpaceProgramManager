@@ -60,9 +60,7 @@ public sealed partial class CampaignState
     public AdministrationStatus OfficeStatus(ulong region, Guid id)
     {
         if (!Buildings(region).Any(b => b.Id == id && b.Office != null)) return AdministrationStatus.Dissolved;
-        var network = Network();
-        if (network.Direct.ContainsKey(id)) return AdministrationStatus.Operational;
-        return network.Working(id) ? AdministrationStatus.Degraded : AdministrationStatus.Suspended;
+        return Network().Status(id);
     }
 
     public (bool Success, string Message) SetTemporaryDelegate(Guid headquartersId, Guid officeId, bool enabled)

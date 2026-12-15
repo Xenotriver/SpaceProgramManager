@@ -33,6 +33,8 @@ public sealed partial class CampaignState
         public HashSet<Guid> Autonomous { get; } = new();
         public HashSet<Guid> Delegated { get; } = new();
         public bool Working(Guid id) => Direct.ContainsKey(id) || Autonomous.Contains(id) || Delegated.Contains(id);
+        public AdministrationStatus Status(Guid id) => Direct.ContainsKey(id) ? AdministrationStatus.Operational
+            : Working(id) ? AdministrationStatus.Degraded : AdministrationStatus.Suspended;
         public double Efficiency(BuildingInstance host) => !Working(host.Id) ? 0
             : host.Office!.Staff!.Competence * host.Capacity * (Autonomous.Contains(host.Id) ? 0.5 : 1);
         public double Capacity(BuildingInstance host) => Efficiency(host) *

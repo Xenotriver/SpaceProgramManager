@@ -41,6 +41,11 @@ now supports versioned custom engines, material bills, the First Kilometre
 contract and a separate history with a best-apogee record. Orbital and
 lunar missions retain their existing launcher and contract systems.
 
+**M7.C10 implemented (#17).** Both Area projections support whole SOMs,
+local offices and visible isolation. Geographic exploration stays available.
+[Measurements](planetary-navigation.md#administrative-area-checks-m7c10)
+cover 19, 37, 61 and 127 regions. Large initial loads remain synchronous.
+
 **M7.C9 complete (#16).** Isolated offices retain claims and local service
 at half capacity. A temporary delegate can restore policy contact and capacity
 for an existing office until permanent coverage returns. See

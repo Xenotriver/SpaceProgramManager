@@ -44,6 +44,7 @@ See the development guide for verification commands.
 | SOM spending | **Done (M7.C7)** — shared monthly limits, repair permissions and funding requests |
 | Specialists | **Done (M7.C4)** — transfer or dismiss administrators, pay salaries and grow capacity through experience |
 | M5 verification | **Done (M5 C5)** — synced docs, 25 CI smokes, clean build/tests/diff; D43. Earth adds 7 smokes (32 total). |
+| Administrative area | **M7.C10** — view a whole SOM or a single local office in either projection. [Benchmark results](docs/planetary-navigation.md#administrative-area-checks-m7c10). |
 | Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
 | Site view (per-hex grid) | **Done (M3)** — 37-cell radius-3 local grid; multiple installations per fine hex |
@@ -279,6 +280,9 @@ on water and ignore seabed elevation. See [route costs](docs/architecture.md#rov
 
 | Input | Action |
 |---|---|
+| `D` | Show the SOM at the hovered region or map centre. From local focus return to its district. Press again to cycle overlapping SOMs at that region. |
+| `L` | Focus the hovered local office or the first in the district. Press again to cycle local offices. |
+| `A` | Return to geographic exploration at the current centre. Resizing or recentring also returns to geography. |
 | Wheel / right drag | Zoom / pan |
 | Hover | Shade a region outline and describe the rover or region under the cursor |
 | Left click a rover | Select it as the source of the next dispatch |
@@ -293,6 +297,12 @@ on water and ignore seabed elevation. See [route costs](docs/architecture.md#rov
 | `R` | Open the fleet screen to buy rovers or choose a rover |
 | `V` | Open the Move screen to choose a rover/barge before clicking a region |
 | `Backspace` | Clear the selected rover and return to the globe |
+
+On the administrative map, filled labels mark office locations. Dark labels
+identify the office responsible for a region. Green means active, amber
+isolated, blue temporarily linked and red suspended. Hover for details.
+Temporary outages preserve the footprint. A local view includes its host
+even when another office administers that region.
 
 The navigation order is **globe → area → region → site**. Enable Visual LOD
 preview in Settings to explore baked biomes at high zoom. With real imagery,
