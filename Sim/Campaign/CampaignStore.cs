@@ -138,6 +138,7 @@ public sealed class CampaignStore
                 }),
             EngineInventory = meta.EngineInventory.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            Designs = meta.Designs.Select(p => p.Design).ToList(),
             Rockets = meta.Rockets.OrderBy(rocket => rocket.Id).ToList(),
         };
 
@@ -229,6 +230,13 @@ public sealed class CampaignStore
         }
 
         ApplyM5Blocks(dto, meta);
+        if (dto.Version >= 6 && dto.Designs != null)
+            foreach (var design in dto.Designs)
+            {
+                if (design == null || CampaignState.CustomPreset(design, meta.Designs.Count + 1) is not { } preset)
+                    throw new InvalidDataException($"{path}: invalid custom engine revision.");
+                meta.Designs.Add(preset);
+            }
         if (dto.Version >= 5)
             ApplyEngineProduction(dto, meta, path);
         if (dto.Version >= 6)
@@ -240,18 +248,18 @@ public sealed class CampaignStore
     {
         if (dto.Rockets is null)
             throw new InvalidDataException($"{path}: v6 rocket hangar is missing.");
-        if (dto.Rockets is { Count: > CampaignState.MaxRockets })
+        if (dto.Rockets.Count(r => r?.Flight == null) > CampaignState.MaxRockets)
             throw new InvalidDataException($"{path}: rocket hangar exceeds capacity.");
         var seen = new HashSet<Guid>();
         foreach (var rocket in dto.Rockets ?? new())
         {
             if (rocket is null || rocket.Id == Guid.Empty || !seen.Add(rocket.Id)
-                || EnginePresetCatalogue.Find(rocket.PresetId)?.Id != rocket.PresetId
+                || meta.ResolveEngine(rocket.PresetId)?.Id != rocket.PresetId
                 || !double.IsFinite(rocket.StructureMassKg) || rocket.StructureMassKg < 1
                 || !double.IsFinite(rocket.PropellantMassKg) || rocket.PropellantMassKg < 1
                 || rocket.PropellantMassKg > 100_000
                 || !double.IsFinite(rocket.DiameterM) || rocket.DiameterM is < 0.1 or > 10
-                || EnginePresetCatalogue.Find(rocket.PresetId) is { } preset
+                || meta.ResolveEngine(rocket.PresetId) is { } preset
                     && preset.Design.Architecture == EngineArchitecture.SolidMotor
                     && Math.Abs(rocket.PropellantMassKg - EngineEvaluator.Evaluate(preset.Design).PropellantMassKg) > 0.01
                 || rocket.Flight is { } flight
@@ -278,6 +286,7 @@ public sealed class CampaignStore
             foreach (var order in orders)
             {
                 if (order is null || string.IsNullOrEmpty(order.PresetId)
+                    || meta.ResolveEngine(order.PresetId)?.Id != order.PresetId
                     || EnginePresetCatalogue.Find(order.PresetId) is not { } preset || preset.Id != order.PresetId
                     || order.Reservation is { } paid && (paid.Credits != preset.Credits
                         || paid.Metals != preset.Metals || order.RemainingHours > preset.Hours
@@ -294,7 +303,7 @@ public sealed class CampaignStore
         foreach (var (installationId, tooling) in dto.FactoryTooling ?? new())
         {
             if (installationId == Guid.Empty || tooling is null || string.IsNullOrEmpty(tooling.PresetId)
-                || EnginePresetCatalogue.Find(tooling.PresetId)?.Id != tooling.PresetId
+                || meta.ResolveEngine(tooling.PresetId)?.Id != tooling.PresetId
                 || tooling.Completed is < 0 or > EngineFactoryState.LearningUnits)
                 throw new InvalidDataException($"{path}: invalid or unsupported factory tooling.");
 
@@ -323,7 +332,7 @@ public sealed class CampaignStore
 
         foreach (var (presetId, count) in dto.EngineInventory ?? new())
         {
-            if (count <= 0 || EnginePresetCatalogue.Find(presetId)?.Id != presetId)
+            if (count <= 0 || meta.ResolveEngine(presetId)?.Id != presetId)
                 throw new InvalidDataException($"{path}: invalid or unsupported engine inventory entry.");
 
             meta.EngineInventory.Add(presetId, count);
@@ -662,6 +671,7 @@ public sealed class CampaignStore
             LocalFootprint = Array.Empty<LocalCell>(),
             Progress = stored.Progress,
             Health = stored.Health,
+            Service = stored.Service?.Validated() ?? new(),
             Status = Enum.TryParse<BuildingStatus>(stored.Status, ignoreCase: true, out var status)
                 ? status
                 : BuildingStatus.Planned,
@@ -775,6 +785,7 @@ public sealed class CampaignStore
             LocalCenter = new LocalCellDto { Q = building.LocalCenter.Q, R = building.LocalCenter.R },
             Progress = building.Progress,
             Health = building.Health,
+            Service = building.Service == new InstallationService() ? null : building.Service,
             Status = building.Status.ToString(),
             Paused = building.Paused,
             StatusReason = building.StatusReason.Length == 0 ? null : building.StatusReason,
@@ -1149,6 +1160,7 @@ public sealed class CampaignStore
         public Dictionary<Guid, List<EngineProductionOrder>>? EngineFactories { get; set; }
         public Dictionary<Guid, FactoryToolingDto>? FactoryTooling { get; set; }
         public Dictionary<string, long>? EngineInventory { get; set; }
+        public List<EngineDesign>? Designs { get; set; }
         public List<RocketState>? Rockets { get; set; }
     }
 
@@ -1255,6 +1267,7 @@ public sealed class CampaignStore
         public double ConstructionStartTime { get; set; }
         public double? ConstructionCompleteTime { get; set; }
         public Dictionary<string, object>? State { get; set; }
+        public InstallationService? Service { get; set; }
         public FailureDto? Failure { get; set; }
         public OfficeDto? Office { get; set; }
     }

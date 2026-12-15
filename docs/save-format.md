@@ -63,6 +63,15 @@ M7.C6 adds optional `failure.responseProgress` in [0,1], default zero.
 Workload and response hours are derived. Old region claims remain valid
 after removal of the capacity gate.
 
+M7.C8 adds optional preventive, upgrades, rebuilds and restock flags to the
+HQ budget. Missing flags are false. Optional installation `service` stores
+the permanent upgrade, protection expiry in game hours, pending job kind,
+fractional response and last blocking reason. Missing means no service.
+Repair response and completion still use the failure record. The existing
+expense list includes service charges. Optional `completedGameHour` records
+completion for new jobs. Older entries have no recorded completion time.
+Funding requests count all jobs.
+
 M7.C7 adds an optional `office.budget` on SOM Headquarters only. Absent
 means zero authorized spending and both repair permissions off. Local
 offices resolve the parent by ID. The budget records the UTC campaign
@@ -305,7 +314,7 @@ integer range).
 | `rovers` | Campaign-wide rover fleet: identity, location, destination, travel times, health, speed and cargo. Stored here because rovers cross region shards |
 | `engineFactories` | Non-empty factory queues by installation GUID; each entry is a FIFO array of `presetId` and positive `remainingHours` |
 | `factoryTooling` | Optional installed preset and completed-unit experience by factory GUID; absent on older v5 saves |
-| `engineInventory` | Campaign-wide count of finished units by catalogue `presetId` |
+| `engineInventory` | Campaign-wide count of finished units by catalogue or released `presetId` |
 | `rockets` | v6 assembled single-stage rockets with committed engine, masses, diameter and optional one-time flight result |
 
 Null fields are omitted (`JsonIgnoreCondition.WhenWritingNull`). Property names
@@ -378,6 +387,14 @@ unpaused factories advance their queue. The queue is capped
 at eight units per factory. Queueing prepays credits and metals; completion removes
 the order and adds one unit to inventory. Costs, queues and finished inventory
 are written in the same atomic metadata file. Queues must be explicitly cancelled
+without refund before demolition; completed units stay in inventory. An invalid
+queue or unsupported preset id refuses metadata loading. Unreleased edits and test
+runs remain transient. M7.C13 adds an optional append-only body metadata
+array `designs` of normalized snapshots including custom curves. The
+one-based position defines the permanent body-local ID `custom-vN`.
+Older saves start empty. Load validates revisions before resolving tooling,
+queues, inventory and vehicles. First Kilometre uses the existing contract
+progress and reward flag with counter `mission:vertical-test`.
 before demolition; completed units stay in inventory. An invalid
 queue or unsupported preset id refuses metadata loading. Designer edits, TEST
 runs and thrust curves remain outside the save.
@@ -408,7 +425,7 @@ v5 field; v1–v4 migrate to empty tooling without a version bump. The fingerpri
 
 ### M6 rocket assembly and migration to v6
 
-The `rockets` array stores up to 64 unique rocket GUIDs. Each rocket commits
+The `rockets` array stores unique rocket GUIDs. Only the 64 active slots are capped. Entries with a flight form the history. Each rocket commits
 one finished engine from `engineInventory` and records its preset id, positive
 structure and propellant masses, and diameter from 0.1–10 m. Unflown rockets
 may be disassembled to return their engine exactly once. Launch requires a

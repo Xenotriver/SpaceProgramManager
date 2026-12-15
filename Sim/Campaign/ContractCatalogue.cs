@@ -64,6 +64,8 @@ public sealed record ContractActionResult(
 public static class ContractCatalogue
 {
     public const string EngineCounterPrefix = "engine:";
+    public const string TestFlightId = "vertical_test_program";
+    public const string TestFlightCounter = "mission:vertical-test";
     public const string EarthOrbitCounter = "orbit:earth:200";
     public const string EarthOrbitContractId = "earth_orbital_pathfinder";
     public const string LunarReconnaissanceId = "lunar_reconnaissance";
@@ -146,6 +148,12 @@ public static class ContractCatalogue
     {
         Xlr11Order,
         EarthOrbitalPathfinder,
+        new ContractDefinition
+        {
+            Id = TestFlightId, DisplayName = "First Kilometre", Client = "Flight Research Office",
+            Description = "Launch a vertical test rocket to an apogee of at least 1 km.",
+            Targets = Targets((TestFlightCounter, 1)), CreditsReward = 150000, ScienceReward = 5
+        },
         new ContractDefinition
         {
             Id = LunarReconnaissanceId, DisplayName = "Lunar Reconnaissance",

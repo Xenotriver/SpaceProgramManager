@@ -175,7 +175,7 @@ public sealed partial class CampaignState
     {
         if (_officeCount == 0) return;
         var network = Network(assignUnclaimed: true);
-        ProcessDistrictRepairs(network, hours);
+        ProcessDistrictService(network, hours);
         foreach (var (_, host) in Offices())
         {
             if (!network.Direct.ContainsKey(host.Id)) continue;

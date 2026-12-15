@@ -13,6 +13,12 @@ public sealed partial class CampaignState
 
     public IReadOnlyList<RocketState> Rockets => Meta.Rockets.AsReadOnly();
 
+    public IReadOnlyList<RocketState> Hangar => Meta.Rockets.Where(r => r.Flight == null).ToArray();
+    public IReadOnlyList<RocketState> FlightHistory => Meta.Rockets.Where(r => r.Flight != null).ToArray();
+
+    public static (double Metals, double Chemicals) AssemblyCost(double structureKg, double propellantKg)
+        => (Math.Ceiling(structureKg / 100), Math.Ceiling(propellantKg / 100));
+
     public static double DefaultRocketPropellantKg(EnginePreset preset) =>
         preset.Design.Architecture == EngineArchitecture.SolidMotor
             ? EngineEvaluator.Evaluate(preset.Design).PropellantMassKg
@@ -39,13 +45,13 @@ public sealed partial class CampaignState
         double diameterM, out RocketState? rocket, out string message)
     {
         rocket = null;
-        var preset = EnginePresetCatalogue.Find(presetId);
+        var preset = Meta.ResolveEngine(presetId);
         if (preset is null)
         {
             message = $"Unknown engine preset: {presetId}";
             return false;
         }
-        if (Meta.Rockets.Count >= MaxRockets)
+        if (Meta.Rockets.Count(r => r.Flight == null) >= MaxRockets)
         {
             message = "Rocket hangar is full.";
             return false;
@@ -53,6 +59,11 @@ public sealed partial class CampaignState
         if (Meta.EngineInventory.GetValueOrDefault(preset.Id) < 1)
         {
             message = $"No finished {preset.Name} engine in inventory.";
+            return false;
+        }
+        if (structureMassKg > 100000)
+        {
+            message = "Test rocket structure exceeds the 100,000 kg assembly limit.";
             return false;
         }
         try
@@ -64,6 +75,10 @@ public sealed partial class CampaignState
             message = ex.Message;
             return false;
         }
+
+        var bill = AssemblyCost(structureMassKg, propellantMassKg);
+        if (!TryPay(new Dictionary<string, double>
+            { ["metals"] = bill.Metals, ["chemicals"] = bill.Chemicals }, out message)) return false;
 
         var count = Meta.EngineInventory[preset.Id];
         if (count == 1)
@@ -115,10 +130,19 @@ public sealed partial class CampaignState
             return false;
         }
 
-        var preset = EnginePresetCatalogue.Find(rocket.PresetId)!;
+        var preset = Meta.ResolveEngine(rocket.PresetId)!;
         flight = VerticalFlight.Simulate(preset, _world.BodyKey, rocket.StructureMassKg, rocket.PropellantMassKg, rocket.DiameterM);
         Meta.Rockets[Meta.Rockets.IndexOf(rocket)] = rocket with { Flight = flight };
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
+        var objective = Meta.Contracts.FirstOrDefault(c => c.DefId == ContractCatalogue.TestFlightId
+            && c.Status == ContractStatus.Active);
+        if (objective != null && flight.LiftedOff && flight.ApogeeKm >= 1)
+        {
+            objective.Progress[ContractCatalogue.TestFlightCounter] = 1;
+            objective.Status = ContractStatus.Completed;
+            message = "First Kilometre complete · claim the reward in Missions.";
+            return true;
+        }
         message = flight.LiftedOff
             ? $"Flight complete: apogee {flight.ApogeeKm:0.##} km."
             : "Test fired, but thrust was insufficient for lift-off.";

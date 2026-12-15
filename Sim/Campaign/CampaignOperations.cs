@@ -28,7 +28,8 @@ public sealed record OfficeWorkload(double Infrastructure, double Coordination, 
     public double Load => Infrastructure + Coordination;
 }
 
-public sealed record RepairExpense(double GameHour, Guid OfficeId, Guid InstallationId, string Cause, double Credits);
+public sealed record RepairExpense(double GameHour, Guid OfficeId, Guid InstallationId, string Cause, double Credits,
+    double? CompletedGameHour = null);
 public sealed record FundingRequest(int Repairs, double EstimatedCost, double Shortfall);
 
 public sealed record DistrictBudget
@@ -39,6 +40,10 @@ public sealed record DistrictBudget
     public double Spent { get; init; }
     public bool TechnicalRepairs { get; init; }
     public bool EnvironmentalRepairs { get; init; }
+    public bool Preventive { get; init; }
+    public bool Upgrades { get; init; }
+    public bool Rebuilds { get; init; }
+    public bool Restock { get; init; }
     public FundingRequest? Request { get; init; }
     public bool Declined { get; init; }
     public IReadOnlyList<RepairExpense> Expenses { get; init; } = Array.Empty<RepairExpense>();
@@ -50,7 +55,8 @@ public sealed record DistrictBudget
         if (parent != null || Month is < 101 or > 999912 || Month % 100 is < 1 or > 12
             || Invalid(MonthlyLimit) || Invalid(Supplement) || Invalid(MonthlyLimit + Supplement)
             || Invalid(Spent) || Expenses == null || Expenses.Any(e => e == null || Invalid(e.Credits)
-                || Invalid(e.GameHour) || e.OfficeId == Guid.Empty || e.InstallationId == Guid.Empty
+                || Invalid(e.GameHour) || e.CompletedGameHour is double end && (Invalid(end) || end < e.GameHour)
+                || e.OfficeId == Guid.Empty || e.InstallationId == Guid.Empty
                 || string.IsNullOrWhiteSpace(e.Cause))
             || Request is { } r && (r.Repairs <= 0 || Invalid(r.EstimatedCost)
                 || Invalid(r.Shortfall) || r.Shortfall > r.EstimatedCost || Declined))
@@ -138,6 +144,18 @@ public sealed partial class CampaignState
         }, $"SOM monthly limit {monthlyLimit:N0} cr");
     }
 
+    public (bool Success, string Message) SetServicePolicy(Guid officeId, bool preventive,
+        bool upgrades, bool rebuilds, bool restock)
+    {
+        var budget = BudgetFor(officeId);
+        if (budget == null) return (false, "Choose an administrative office.");
+        return UpdateBudget(officeId, budget with
+        {
+            Preventive = preventive, Upgrades = upgrades, Rebuilds = rebuilds,
+            Restock = restock, Declined = false, Request = null
+        }, "District service permissions updated.");
+    }
+
     public (bool Success, string Message) GrantSupplement(Guid officeId, double amount)
     {
         var budget = BudgetFor(officeId);
@@ -165,7 +183,7 @@ public sealed partial class CampaignState
         return (true, message);
     }
 
-    private void ProcessDistrictRepairs(AdministrationNetwork network, double hours)
+    private void ProcessDistrictService(AdministrationNetwork network, double hours)
     {
         var headquarters = Offices().Where(o => o.Host.Office!.HeadquartersId == null && o.Host.Budget != null)
             .ToDictionary(o => o.Host.Id, o => o.Host);
@@ -181,37 +199,56 @@ public sealed partial class CampaignState
         {
             if (!network.Owners.TryGetValue(region, out var owner) || !network.Direct.ContainsKey(owner.Id)
                 || !headquarters.TryGetValue(owner.Office!.HeadquartersId ?? owner.Id, out var hq)) continue;
-            foreach (var building in Buildings(region).Where(b => b.Failure is
-                         { RepairStartGameHour: null, RepairCompleteGameHour: null }).OrderBy(b => b.Id))
+            foreach (var building in Buildings(region).OrderBy(b => b.Id))
             {
-                var failure = building.Failure!;
-                var budget = hq.Budget!;
-                if (!FailureCatalogue.TryGet(failure.Cause, out var cause) || cause == null
-                    || !(cause.Kind == DamageKind.Technical ? budget.TechnicalRepairs : budget.EnvironmentalRepairs))
-                    continue;
-                if (!workloads.TryGetValue(owner.Id, out var work))
-                    workloads[owner.Id] = work = Workload(owner, network);
-                var elapsed = Math.Clamp(Meta.GameTimeHours - failure.StartedGameHour, 0, hours);
-                failure.ResponseProgress = Math.Min(1, failure.ResponseProgress + elapsed / work.ResponseHours!.Value);
-                if (failure.ResponseProgress < 1 - 1e-9) continue;
-
-                var cost = FailureCatalogue.RepairCost(cause, failure).GetValueOrDefault("credits");
-                if (cost > budget.Remaining)
+                var job = NextService(building, hq.Budget!);
+                if (job == null)
                 {
-                    var waiting = blocked.GetValueOrDefault(hq.Id);
-                    blocked[hq.Id] = (waiting.Count + 1, waiting.Cost + cost);
+                    if (building.Service.Pending != null)
+                        building.Service = building.Service with { Pending = null };
                     continue;
                 }
-                if (cost > Meta.Credits) continue;
-                StartRepair(region, building.Id, paid =>
+                if (!workloads.TryGetValue(owner.Id, out var work))
+                    workloads[owner.Id] = work = Workload(owner, network);
+                var previous = building.Service.Pending;
+                var repair = job is ServiceKind.Repair or ServiceKind.Rebuild;
+                var elapsed = repair ? Math.Clamp(Meta.GameTimeHours - building.Failure!.StartedGameHour, 0, hours) : hours;
+                var progress = repair ? building.Failure!.ResponseProgress
+                    : previous?.Kind == job ? previous.Progress : 0;
+                progress = Math.Min(1, progress + elapsed / work.ResponseHours!.Value);
+                if (repair) building.Failure!.ResponseProgress = progress;
+                string? reason = null;
+                if (progress >= 1 - 1e-9)
                 {
-                    var expense = new RepairExpense(Meta.GameTimeHours, owner.Id, building.Id, cause.Id, paid);
-                    hq.Budget = budget with
+                    var budget = hq.Budget!;
+                    var cost = ServiceCost(building, job.Value)["credits"];
+                    if (cost > budget.Remaining)
                     {
-                        Spent = budget.Spent + paid,
-                        Expenses = Array.AsReadOnly(budget.Expenses.Append(expense).ToArray())
-                    };
-                });
+                        var waiting = blocked.GetValueOrDefault(hq.Id);
+                        blocked[hq.Id] = (waiting.Count + 1, waiting.Cost + cost);
+                        reason = "district budget";
+                    }
+                    else
+                    {
+                        void Charge(double paid)
+                        {
+                            var cause = job == ServiceKind.Repair ? building.Failure!.Cause : job.ToString()!;
+                            var expense = new RepairExpense(Meta.GameTimeHours, owner.Id, building.Id, cause, paid,
+                                repair ? null : Meta.GameTimeHours);
+                            hq.Budget = budget with
+                            {
+                                Spent = budget.Spent + paid,
+                                Expenses = Array.AsReadOnly(budget.Expenses.Append(expense).ToArray())
+                            };
+                        }
+                        var result = PerformService(region, building, job.Value, Charge);
+                        if (result.Success) continue;
+                        reason = result.Message;
+                        if (previous?.Blocked != reason)
+                            MaintenanceNotice?.Invoke($"{job} blocked · {DisplayName(building)} · {reason}");
+                    }
+                }
+                building.Service = building.Service with { Pending = new(job.Value, progress, reason) };
             }
         }
         foreach (var hq in headquarters.Values)
@@ -223,7 +260,7 @@ public sealed partial class CampaignState
             if (request == budget.Request) continue;
             hq.Budget = budget with { Request = request };
             if (request != null && budget.Request == null)
-                MaintenanceNotice?.Invoke($"SOM {hq.Id.ToString("N")[..8]} · {count} repairs need {cost:N0} cr"
+                MaintenanceNotice?.Invoke($"SOM {hq.Id.ToString("N")[..8]} · {count} operations need {cost:N0} cr"
                     + $" · {request.Shortfall:N0} cr above monthly limit");
         }
     }

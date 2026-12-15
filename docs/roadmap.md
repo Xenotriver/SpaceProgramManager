@@ -36,6 +36,15 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+**M7.C13 complete (#20, vertical tests).** The M6 factory and flight path
+now supports versioned custom engines, material bills, the First Kilometre
+contract and a separate history with a best-apogee record. Orbital and
+lunar missions retain their existing launcher and contract systems.
+
+**M7.C8 complete (#15).** Districts can service, improve and rebuild existing
+installations and replenish supplies. Manual and automatic actions share
+costs. The inspector reports pending and blocked jobs and the last charge.
+
 **M7.C12 complete (#19).** The editor and evaluator share [input bounds](architecture.md#hardware-designer-input-audit-m7c12).
 Manual chamber counts, a logarithmic mass control and fitted previews
 support designs across the existing catalogue and simulation range.
@@ -623,7 +632,7 @@ curves. The evaluator converts UI units to SI, derives ambient pressure from
 0–100 km ASL through `StandardAtmosphere`, solves nozzle flow, integrates the
 SRM burn curve, and returns thrust, Isp, burn time, mass flow, mass, cost,
 complexity, stability flags and reliability. Designs and test runs are
-transient and are not written to `campaign.json` or `slot.json`.
+transient until a design is released through M7.C13. Test runs remain transient.
 
 C1 is a test-stand-only `ShellOverlay` screen (`H`/`--hardware`) with custom
 dropdowns, sliders and a `#` exact-entry button; typed values stick until a

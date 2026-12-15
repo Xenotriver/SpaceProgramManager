@@ -275,6 +275,14 @@ public partial class Main : Node2D
         _shell.MissionViewProvider = CurrentMissionsView;
         _shell.MaintenanceViewProvider = CurrentMaintenanceView;
         _shell.FactoryViewProvider = CurrentFactoryView;
+        _shell.ReleaseDesign = design =>
+        {
+            var released = _campaign.ReleaseDesign(design.Normalized());
+            if (released == null) _shell.PushToast("Resolve engine test errors before production.", error: true);
+            else if (_campaignService.SaveSimulation()) _shell.PushToast($"{released.Name} selected for production.");
+            else _shell.PushToast("Design selected in memory only. Check save status.", error: true);
+            return released;
+        };
         _shell.MissionControlProvider = CurrentMissionControlView;
         _shell.OrbitalMapProvider = CurrentOrbitalMapView;
         _shell.OrbitalMapTextureProvider = OrbitalMapTexture;
@@ -924,8 +932,9 @@ public partial class Main : Node2D
         var hasPad = _campaign.Meta.ActiveRegionIndex is { } active
             && _campaign.Buildings(active).Any(building => building.DefId is "landing_pad" or "offshore_pad"
                 && building.Status == BuildingStatus.Operational);
-        return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory, _campaign.Rockets, hasPad,
-            _agency?.Body(_world.BodyKey).Manager, preset => _agency?.DevelopmentUnits(preset) ?? 0);
+        return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory, _campaign.Hangar, hasPad,
+            _agency?.Body(_world.BodyKey).Manager, preset => _agency?.DevelopmentUnits(preset) ?? 0,
+            _campaign.ProductionDesigns, _campaign.FlightHistory);
     }
 
     private ShellOverlay.OrbitalMapView CurrentOrbitalMapView()
@@ -1046,7 +1055,7 @@ public partial class Main : Node2D
     {
         foreach (var presetId in ArgumentValues("--rocket-assemble"))
         {
-            var preset = EnginePresetCatalogue.Find(presetId);
+            var preset = _campaign.ResolveEngine(presetId);
             if (preset is null)
             {
                 GD.PushWarning($"Unknown engine preset: {presetId}");
@@ -1292,6 +1301,7 @@ public partial class Main : Node2D
             ? $"{EnginePresetCatalogue.Find(presetId)?.Name ?? presetId} engine(s)"
             : counter switch
             {
+                ContractCatalogue.TestFlightCounter => "vertical test above 1 km",
                 ContractCatalogue.EarthOrbitCounter => "Earth orbital flight",
                 "mission:lunar-orbit" => "lunar orbit",
                 "mission:lunar-landing" => "lunar landing",
@@ -1435,7 +1445,7 @@ public partial class Main : Node2D
             }
             case ShellCommand.AssembleRocket:
             {
-                var preset = EnginePresetCatalogue.Find(payload);
+                var preset = _campaign.ResolveEngine(payload);
                 if (preset is null)
                     return;
                 var assembled = _campaign.TryAssembleRocket(preset.Id,
@@ -2759,7 +2769,7 @@ public partial class Main : Node2D
                 _siteView.CycleActiveBuilding(1);
                 break;
 
-            case Key.U or Key.J or Key.K or Key.B or Key.N or Key.P or Key.L when _mode == Mode.Site && !_shell.IsOpen:
+            case Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.U or Key.J or Key.K or Key.B or Key.N or Key.P or Key.L when _mode == Mode.Site && !_shell.IsOpen:
                 _siteView.ManageHabitat(key.Keycode, key.ShiftPressed);
                 break;
 
