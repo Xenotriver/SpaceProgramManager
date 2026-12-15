@@ -5,6 +5,8 @@ namespace Sim.Campaign;
 /// <summary>The host installation supplies identity, role and physical location.</summary>
 public sealed record AdministrationOffice(Guid? HeadquartersId, Specialist? Staff, ulong? HeadquartersRegion = null)
 {
+    public LocalPolicy? Isolation { get; init; }
+    public Guid? DelegateId { get; init; }
     public Guid? SpecialistId => Staff?.Id;
     public SpecialistRole Role => HeadquartersId.HasValue
         ? SpecialistRole.LocalAdministrator : SpecialistRole.SiteOperationsManager;
@@ -30,14 +32,7 @@ public sealed partial class CampaignState
             && (o.Host.Office.HeadquartersRegion ?? o.Region) == region);
 
     public bool IsOfficeActive(ulong region, Guid id) =>
-        IsOfficeActive(region, Buildings(region).FirstOrDefault(b => b.Id == id));
-
-    private bool IsOfficeActive(ulong region, BuildingInstance? host)
-    {
-        if (host?.Office is not { Staff.Unpaid: false } office || !CanOperate(host))
-            return false;
-        return office.HeadquartersId is not Guid parent || Network().Covers(parent, region);
-    }
+        OfficeStatus(region, id) is AdministrationStatus.Operational or AdministrationStatus.Degraded;
 
     public (bool Success, string Message) TryUpgradeHabitat(ulong region, Guid id, Guid? headquartersId = null)
     {
@@ -102,7 +97,7 @@ public sealed partial class CampaignState
     {
         var host = Buildings(region).FirstOrDefault(b => b.Id == id);
         if (host?.Office?.Staff == null) return (false, "No specialist assigned.");
-        host.Office = host.Office with { Staff = null };
+        host.Office = host.Office with { Staff = null, DelegateId = null };
         Touch(region);
         return (true, "Specialist dismissed.");
     }
@@ -119,7 +114,7 @@ public sealed partial class CampaignState
                 return (false, "Choose a vacancy with the same role.");
 
             // Commit both ends before RegionChanged triggers a save of all loaded regions.
-            source.Office = source.Office with { Staff = null };
+            source.Office = source.Office with { Staff = null, DelegateId = null };
             target.Office = target.Office with { Staff = person with { AssignmentId = id } };
             Touch(region);
             if (sourceRegion != region) Touch(sourceRegion);
@@ -128,21 +123,17 @@ public sealed partial class CampaignState
         return (false, "Specialist no longer assigned on this body.");
     }
 
-    public double ManagementEfficiency(ulong region, Guid id) =>
-        ManagementEfficiency(region, Buildings(region).FirstOrDefault(b => b.Id == id));
-
-    private double ManagementEfficiency(ulong region, BuildingInstance? host) =>
-        IsOfficeActive(region, host) ? host!.Office!.Staff!.Competence * host.Capacity : 0;
+    public double ManagementEfficiency(ulong region, Guid id)
+    {
+        var host = Buildings(region).FirstOrDefault(b => b.Id == id);
+        return host?.Office == null ? 0 : Network().Efficiency(host);
+    }
 
     public double AdministrativeCapacity(ulong region, Guid id)
     {
         var host = Buildings(region).FirstOrDefault(b => b.Id == id);
-        return IsOfficeActive(region, host) ? StaffCapacity(host!) : 0;
+        return host?.Office == null ? 0 : Network().Capacity(host);
     }
-
-    private static double StaffCapacity(BuildingInstance host) =>
-        host.Office!.Staff!.Competence * host.Capacity *
-        (host.Office.Role == SpecialistRole.SiteOperationsManager ? 20 : 8);
 
     private void AdvanceSpecialists(RegionState region, double hours)
     {
@@ -178,7 +169,7 @@ public sealed partial class CampaignState
         ProcessDistrictService(network, hours);
         foreach (var (_, host) in Offices())
         {
-            if (!network.Direct.ContainsKey(host.Id)) continue;
+            if (!network.Working(host.Id)) continue;
             var person = host.Office!.Staff!;
             host.Office = host.Office with
             {
@@ -197,6 +188,10 @@ public sealed partial class CampaignState
                 || office.Staff is { } specialist && (!specialist.IsValid || specialist.Role != office.Role
                     || specialist.AssignmentId != host.Id || !staff.Add(specialist.Id)))
                 throw new InvalidDataException("Invalid office or specialist identity.");
+            if (office.Isolation is { IsValid: false }
+                || office.HeadquartersId == null && (office.Isolation != null || office.DelegateId != null)
+                || office.DelegateId is Guid person && (person != office.SpecialistId || office.Isolation != null))
+                throw new InvalidDataException("Invalid local autonomy or delegation.");
             var valid = host.DefId switch
             {
                 LargeHabitat => office.HeadquartersId == null && office.HeadquartersRegion == null,

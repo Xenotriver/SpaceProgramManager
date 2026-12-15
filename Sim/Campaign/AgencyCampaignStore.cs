@@ -9,10 +9,11 @@ using Sim.World;
 
 namespace Sim.Campaign;
 
-/// <summary>Version 8 agency metadata; v7 loads in memory and legacy body-keyed slots remain read-only.</summary>
+/// <summary>Version 8 and 9 agency metadata; v7 loads in memory and legacy body-keyed slots remain read-only.</summary>
 public sealed class AgencyCampaignStore
 {
     public const int Version = 8;
+    public const int RiverVersion = 9;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -43,7 +44,8 @@ public sealed class AgencyCampaignStore
             throw new InvalidDataException($"{MetaPath}: invalid JSON.", ex);
         }
         if (file is null || file.Format != CampaignStore.FormatId
-            || file.Version is not (7 or Version) || file.State is null)
+            || file.Version is not (7 or Version or RiverVersion) || file.State is null
+            || (file.Version == RiverVersion) != (file.State.RiverDataset != null))
             throw new InvalidDataException($"{MetaPath}: unsupported or archived campaign; it was not changed.");
         Validate(file.State, expected);
         return file.State;
@@ -52,17 +54,20 @@ public sealed class AgencyCampaignStore
     public void Save(AgencyCampaign state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        if (state.RiverDataset is {} id && (!state.Fingerprints.ContainsKey("earth") || id.Length != 66
+            || !id.StartsWith("1:", StringComparison.Ordinal) || !id.Skip(2).All(Uri.IsHexDigit)))
+            throw new InvalidDataException("Invalid Earth river identity");
         Validate(state, state.Fingerprints);
         if (File.Exists(MetaPath))
         {
             // Loading first also rejects an older schema and a changed bake.
             var existing = Load(state.Fingerprints);
-            if (existing.GenerationId != state.GenerationId)
+            if (existing.GenerationId != state.GenerationId || existing.RiverDataset != state.RiverDataset)
                 throw new InvalidDataException("A different agency owns this slot; it was not changed.");
         }
 
         Directory.CreateDirectory(SlotDirectory);
-        var json = JsonSerializer.Serialize(new CampaignFile(CampaignStore.FormatId, Version, state), JsonOptions);
+        var json = JsonSerializer.Serialize(new CampaignFile(CampaignStore.FormatId, state.RiverDataset == null ? Version : RiverVersion, state), JsonOptions);
         var temp = MetaPath + ".tmp";
         File.WriteAllText(temp, json, new UTF8Encoding(false));
         try

@@ -36,10 +36,26 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+**M7.C15 implemented, awaiting local review (#40).** [Earth hydrology](hydrology.md)
+adds optional classified channels, bank-aware sites and travel, amphibians,
+bridges, ports and intakes for new agencies. v7/v8 campaigns retain legacy
+terrain. The real and synthetic headless district checks passed at 19–127
+regions. Desktop comparison and merge remain with the player.
+
 **M7.C13 complete (#20, vertical tests).** The M6 factory and flight path
 now supports versioned custom engines, material bills, the First Kilometre
 contract and a separate history with a best-apogee record. Orbital and
 lunar missions retain their existing launcher and contract systems.
+
+**M7.C10 implemented (#17).** Both Area projections support whole SOMs,
+local offices and visible isolation. Geographic exploration stays available.
+[Measurements](planetary-navigation.md#administrative-area-checks-m7c10)
+cover 19, 37, 61 and 127 regions. Large initial loads remain synchronous.
+
+**M7.C9 complete (#16).** Isolated offices retain claims and local service
+at half capacity. A temporary delegate can restore policy contact and capacity
+for an existing office until permanent coverage returns. See
+[local autonomy](architecture.md#local-autonomy-and-delegates).
 
 **M7.C8 complete (#15).** Districts can service, improve and rebuild existing
 installations and replenish supplies. Manual and automatic actions share

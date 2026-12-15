@@ -205,7 +205,7 @@ public sealed partial class CampaignState
 
             if (order.Reservation != null)
             {
-                var preset = EnginePresetCatalogue.Find(order.PresetId)!;
+                var preset = Meta.ResolveEngine(order.PresetId)!;
                 order = new EngineProductionOrder(preset.Id, ProductionHours(preset, factory.CompletedWithTooling));
             }
             if (order.RemainingHours - hours > 1e-9)

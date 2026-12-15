@@ -75,6 +75,47 @@ efficiency and capacity. Otherwise management efficiency equals competence
 times the host's physical capacity fraction. Administrative capacity is
 20 times efficiency at headquarters or 8 times efficiency locally.
 
+## Local autonomy and delegates
+
+Permanent coverage is computed first. A staffed, paid and functional office
+with a permanent connection is Operational. Loss of the host or staff
+suspends operations and preserves claims. Removing the office dissolves its
+jurisdiction. An outage alone never removes infrastructure.
+
+An otherwise working local office outside its SOM coverage is Degraded.
+It continues accruing experience and servicing existing claims with half its
+normal AC. The last received permissions and monthly ceiling still apply.
+Spending also respects current shared district funds, resources and treasury.
+The original supplement expires at month end. Isolated offices cannot change
+policy or request new funds.
+
+With an active parent SOM, F10 gives the assigned local administrator a
+temporary mandate for that office. This restores current policy and full AC.
+The office remains Degraded because permanent coverage is broken. Neither
+isolated nor delegated offices can claim regions or relay coverage. F10
+revokes the mandate. Loss of either endpoint or restoration of permanent
+coverage ends it automatically. No employee is hired or moved.
+
+## Administrative maps
+
+`CampaignState.AreaForOffice` snapshots direct claims and office homes.
+An HQ includes every linked local office, including suspended and isolated
+members. A local focus includes only that office. The home comes first,
+followed by unique H3 IDs in numeric order. Homes locate offices without
+granting ownership. Claims come from the same geography disks used for
+jurisdiction. A snapshot therefore preserves disconnected components,
+overlap decisions and gaps without flooding from a centre.
+
+Main compares the ordered IDs after simulation steps and when returning
+from a region. A changed set reloads and fits the mosaic. The same set
+retains geometry, pan and zoom while ownership and status labels refresh.
+AreaView uses the same corner keys as AreaDiorama to trace each region rim.
+Hit testing uses the projected rims to exclude gaps. Only the outer edges
+of the union and edges bordering holes get skirt walls. Grid lines and
+river strokes are cached until the screen transform changes. The existing
+relief, water and coast paths still consume the original fine tiles.
+Administrative focus is session UI state and requires no save changes.
+
 ## Administrative coverage and jurisdiction
 
 `CampaignState.AdministrativeCoverage(officeId)` returns a snapshot of H3
@@ -542,7 +583,7 @@ in the biome byte, bathymetry uses the elevation field, and craters stay `None`.
 | `SurfaceImagery` | Optional presentation-only sidecar loader: validates `imagery.json`/`color.bin`, exposes per-hex region colours and per-region means, never touches `Sim` or save state |
 | `FluidOverlay` | Optional presentation-only Earth fluid loader: validates `fluid.json`/`fluid.bin`, builds screen-space river strokes from the low direction/width bits; never touches `Sim`, placement or saves |
 | `RegionView` | One region's 343 hexes in a gnomonic tangent plane; five overlays (including surface imagery), flat water fills, hover/select, LMB entry into a buildable fine hex, `--route` dev hook, aggregate site markers (read-only) |
-| `AreaView` | Centre region plus two rings of present H3 neighbours (normally 19 tiles / 6,517 fine hexes) on one tangent plane or as one isometric diorama; region hover/outlines, rover/barge markers and cross-region tracks, flat/isometric water surfaces and river strokes, optional faceted terrain-slope shading. LMB opens a region (or dispatches an armed mover), RMB recentres, RMB drag pans; shared 60° yaw (read-only) |
+| `AreaView` | Geographic windows (19 tiles by default) or administrative snapshots on one tangent plane or as one isometric diorama; region hover/outlines, rover/barge markers and cross-region tracks, flat/isometric water surfaces and river strokes, optional faceted terrain-slope shading. LMB opens a region (or dispatches an armed mover), RMB recentres, RMB drag pans; shared 60° yaw (read-only) |
 | `ManagementView` | Isometric diorama of the same region: one painter-sorted `ArrayMesh`, relief (flattened over water), overlays, river strokes, pan/zoom/pick, shared 60° orbit, aggregate site markers (read-only) |
 | `SiteView` | One fine hex as a 37-cell isometric local grid; nearest-centre picking, footprint ghost, placement/removal via `CampaignState`; reuses `IsoProjection` |
 | `CampaignService` | Binds the campaign to one save slot: gates on the bake fingerprint, loads shards before a view, saves immediately on change, keeps `slot.json` current, quarantines corrupt shards, reports status |
@@ -613,9 +654,9 @@ CampaignService.EnsureRegionLoaded(regionIndex)
    → CampaignStore.LoadRegion(regionIndex)
    → CampaignState.InstallRegion(stored, tile)   # rebuild local footprints, drop invalid records
 RegionView.Load(world, regionIndex)              # must run after EnsureRegionLoaded
-AreaView.RegionIndicesFor(world, regionIndex)      # centre + two rings
+world.Geography.Window(regionIndex, rings) or campaign.AreaForOffice(id).Regions
   → EnsureRegionLoaded(index) for every tile      # building markers stay complete
-AreaView.Load(world, campaign, regionIndex)      # diorama/flat window + rover markers
+AreaView.Load(world, campaign, regionIndices)    # diorama/flat window + rover markers
 ManagementView.Load(world, regionIndex)
 SiteView.Load(world, tile, hexOrdinal, campaign, registry)  # site mode only
 ```

@@ -13,6 +13,9 @@ public static class EarthBuildings
 {
     public static IReadOnlyList<BuildingDef> All { get; } = Build();
 
+    public static bool IsBridge(string id) => id is "bridge_low" or "bridge_high";
+    public static bool RequiresRivers(string id) => IsBridge(id) || id == "river_water_intake";
+
     private static IReadOnlyList<BuildingDef> Build()
     {
         var translated = MoonBuildings.All
@@ -71,6 +74,25 @@ public static class EarthBuildings
             FootprintColor = "#88DDFF88",
         });
 
+        foreach (bool high in new[] { false, true })
+            translated.Add(new BuildingDef
+            {
+                Id = high ? "bridge_high" : "bridge_low",
+                DisplayName = high ? "High Bridge" : "Low Bridge",
+                Category = BuildingCategory.Logistics,
+                Description = high ? "12 m clearance for barges" : "1 m clearance, blocks barges",
+                Cost = new Dictionary<string, double> { ["credits"] = high ? 1500000 : 500000, ["metals"] = high ? 100 : 40 },
+                BuildTimeHours = high ? 240 : 96, ThroughputPerHour = new Dictionary<string, double>(),
+                FootprintColor = "#FFC872DD",
+            });
+        translated.Add(new BuildingDef
+        {
+            Id = "river_water_intake", DisplayName = "Water Intake", Category = BuildingCategory.Logistics,
+            Description = "River bank or lake shore · 10 water/h",
+            Cost = new Dictionary<string, double> { ["credits"] = 250000, ["metals"] = 15, ["electronics"] = 5 },
+            BuildTimeHours = 48, PowerKw = 10, ThroughputPerHour = new Dictionary<string, double> { ["water"] = 10 },
+            FootprintColor = "#55DAEEDD",
+        });
         return translated;
     }
 

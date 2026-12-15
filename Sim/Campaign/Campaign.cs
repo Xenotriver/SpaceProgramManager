@@ -19,6 +19,14 @@ namespace Sim.Campaign;
 /// </summary>
 public sealed partial class CampaignState
 {
+    public RiverNetwork? Rivers { get; private set; }
+    public void EnableHydrology(string id)
+    {
+        if (_world.RiverData is not {} network || network.Id != id)
+            throw new InvalidDataException("Required Earth river data is missing or changed");
+        Rivers = network;
+    }
+
     private readonly BodyWorld _world;
     private readonly BuildingRegistry _registry;
     private readonly SiteScorerConfig _siteConfig;
@@ -167,6 +175,8 @@ public sealed partial class CampaignState
             ? resolved
             : RoverCatalogue.Mk1;
         var waterborne = model.TerrainMode == TerrainMode.Waterborne;
+        if (model == RoverCatalogue.Amphibian && Rivers == null)
+            return new(RoverActionStatus.WrongTerrain, "Amphibian requires Earth hydrology");
         var facilityDefId = waterborne ? RoverCatalogue.PortDefId : RoverCatalogue.GarageDefId;
         var facilityName = waterborne ? "port" : "garage";
 
@@ -203,7 +213,7 @@ public sealed partial class CampaignState
         }
 
         var stationed = Meta.Rovers.Count(item =>
-            item.LocationRegion == regionIndex && TerrainModeFor(item) == model.TerrainMode);
+            item.LocationRegion == regionIndex && (TerrainModeFor(item) == TerrainMode.Waterborne) == waterborne);
         if (stationed >= capacity)
             return new RoverActionResult(RoverActionStatus.NoCapacity, $"{facilityName} is full");
 
@@ -214,7 +224,16 @@ public sealed partial class CampaignState
         if (speed <= 0.0)
             speed = model.SpeedKmh;
 
-        var namePrefix = waterborne ? "Barge" : "Rover";
+        var namePrefix = waterborne ? "Barge" : model == RoverCatalogue.Amphibian ? "Amphibian" : "Rover";
+        var part = 0;
+        if (Rivers != null)
+        {
+            var facility = facilities[0];
+            var tile = _world.GetRegion(regionIndex);
+            int i = tile.Cells.ToList().FindIndex(h => (ulong)h == (ulong)facility.ParentHex);
+            var ground = Rivers.At(facility.ParentHex, tile.Biome(i, _world.Biomes), facility.LocalCenter);
+            part = waterborne ? ground.Water : ground.Land;
+        }
         rover = new RoverState
         {
             Id = Guid.NewGuid().ToString("D"),
@@ -224,6 +243,7 @@ public sealed partial class CampaignState
             Health = model.Health,
             SpeedKmh = speed,
             LocationRegion = regionIndex,
+            LocationPart = part,
             LocationHex = (ulong)facilities[0].ParentHex,
         };
 
@@ -236,7 +256,7 @@ public sealed partial class CampaignState
     /// Sends an available rover from its current hex to a fine hex in
     /// <paramref name="toRegion"/>. Travel finishes during <see cref="Tick"/>.
     /// </summary>
-    public RoverActionResult DispatchRover(string roverId, ulong toRegion, ulong toHex)
+    public RoverActionResult DispatchRover(string roverId, ulong toRegion, ulong toHex, int? targetPart = null)
     {
         var rover = Meta.Rovers.FirstOrDefault(item => item.Id == roverId);
         if (rover is null)
@@ -252,11 +272,12 @@ public sealed partial class CampaignState
             return new RoverActionResult(RoverActionStatus.NotAvailable,
                 "Surface link offline · check solar storms and relay power");
 
-        var plan = RegionalRoutePlanner.Plan(
-            _world, fromRegion, fromHex, toRegion, toHex, rover.SpeedKmh, TerrainModeFor(rover));
+        var plan = SurfacePlan(rover, toRegion, toHex, targetPart);
         if (plan is null)
             return new RoverActionResult(RoverActionStatus.Unreachable, "destination is unreachable");
 
+        rover.Route = Rivers == null ? null : plan.Legs.ToArray();
+        rover.DestinationPart = plan.LegCount == 0 ? rover.LocationPart : plan.Legs[^1].ToPart;
         rover.Status = RoverStatus.Enroute;
         rover.DepartureGameHour = Meta.GameTimeHours;
         rover.ArrivalGameHour = Meta.GameTimeHours + plan.TotalHours;
@@ -291,8 +312,9 @@ public sealed partial class CampaignState
             && cached.GoalHex == toHex)
             return cached;
 
-        var rebuilt = RegionalRoutePlanner.Plan(
-            _world, fromRegion, fromHex, toRegion, toHex, rover.SpeedKmh, TerrainModeFor(rover));
+        var rebuilt = rover.Route is {} legs
+            ? new RegionalRoutePlan(legs, legs.Sum(l => l.DistanceKm), legs.Sum(l => l.Hours))
+            : SurfacePlan(rover, toRegion, toHex, rover.DestinationPart);
         if (rebuilt is not null)
             _roverRoutes[roverId] = rebuilt;
 
@@ -364,7 +386,33 @@ public sealed partial class CampaignState
         if (!biome.Buildable)
             return PlacementResult.FailLocal($"Biome {biome.Id} is not buildable", footprint);
 
-        if (!WaterPlacementRules.Allows(def.BuildOnWater, biome))
+        if (Rivers == null && EarthBuildings.RequiresRivers(def.Id))
+            return PlacementResult.FailLocal("Requires Earth hydrology", footprint);
+        if (Rivers is {} rivers)
+        {
+            foreach (var cell in footprint)
+            {
+                if (Bridges.Any(b => b.Span!.End == new Bank((ulong)parentHex, cell)))
+                    return PlacementResult.FailLocal("Occupied by bridge endpoint", footprint);
+                var ground = rivers.At(parentHex, biome, cell);
+                bool allowed = def.Id switch
+                {
+                    "barge_port" => rivers.Navigable(ground.Level) && (ground.Bank || ground.Level == 6),
+                    "bridge_high" or "bridge_low" => ground.Land >= 0,
+                    "river_water_intake" => ground.Bank || (ground.Dry && LakeShore(parentHex, cell)),
+                    _ => def.BuildOnWater switch
+                    {
+                        WaterPlacement.Required => ground.Water >= 0 && !ground.Bank,
+                        WaterPlacement.Forbidden => ground.Dry,
+                        _ => true,
+                    },
+                };
+                if (!allowed) return PlacementResult.FailLocal("Footprint requires compatible land or water", footprint);
+            }
+            if (biome.WaterKind == WaterKind.River && _world.Biomes.TryGetById("earth.plains", out var plains))
+                biome = plains;
+        }
+        else if (!WaterPlacementRules.Allows(def.BuildOnWater, biome))
             return PlacementResult.FailLocal(
                 $"{WaterPlacementRules.Describe(biome)} violates water placement {def.BuildOnWater}", footprint);
 
@@ -374,7 +422,7 @@ public sealed partial class CampaignState
         if (def.ForbiddenBiomeIds.Contains(biome.Id))
             return PlacementResult.FailLocal($"Biome {biome.Id} is forbidden", footprint);
 
-        var score = tile.ScoreSite(hexOrdinal, _world, _siteConfig, def.BuildOnWater);
+        var score = tile.ScoreSite(hexOrdinal, _world, _siteConfig, Rivers == null ? def.BuildOnWater : WaterPlacement.Allowed);
         if (!score.Factors.Buildable)
             return PlacementResult.FailLocal("Site is not buildable", footprint);
 
@@ -418,6 +466,12 @@ public sealed partial class CampaignState
     /// <summary>Validates and, on success, pays for and places an installation in a site.</summary>
     public PlacementResult TryPlace(BuildingDef def, RegionTile tile, int hexOrdinal, LocalCell localCenter)
     {
+        if (EarthBuildings.IsBridge(def.Id)) return PlacementResult.Fail("Choose two banks");
+        return Place(def, tile, hexOrdinal, localCenter, null);
+    }
+
+    private PlacementResult Place(BuildingDef def, RegionTile tile, int hexOrdinal, LocalCell localCenter, BridgeSpan? span)
+    {
         var result = Preview(def, tile, hexOrdinal, localCenter);
         if (!result.Success)
             return result;
@@ -434,6 +488,7 @@ public sealed partial class CampaignState
             ParentHex = tile.Cells[hexOrdinal],
             LocalCenter = localCenter,
             LocalFootprint = result.LocalFootprint,
+            Span = span,
             Status = operational ? BuildingStatus.Operational : BuildingStatus.Planned,
             Progress = operational ? 1.0 : 0.0,
             ConstructionStartTime = Meta.GameTimeHours,
@@ -520,6 +575,7 @@ public sealed partial class CampaignState
             Meta.EngineFactories.Remove(removed.Id);
         if (_registry.TryGet(removed.DefId, out var definition) && definition is not null)
         {
+            definition = removed.Span?.Scale(definition) ?? definition;
             foreach (var (resource, amount) in definition.Cost)
             {
                 if (amount <= 0) continue;
@@ -800,6 +856,7 @@ public sealed partial class CampaignState
 
         AdvanceAdministration(hours);
         DelaySurfaceTraffic(hours);
+        CheckRoutes();
         arrived += CompleteRoverArrivals();
         if (settleAgency)
         {
@@ -824,6 +881,8 @@ public sealed partial class CampaignState
         {
             rover.LocationRegion = rover.DestinationRegion;
             rover.LocationHex = rover.DestinationHex;
+            rover.LocationPart = rover.DestinationPart;
+            rover.Route = null;
             rover.DestinationRegion = null;
             rover.DestinationHex = null;
             rover.DepartureGameHour = null;
@@ -846,6 +905,7 @@ public sealed partial class CampaignState
             if (!_registry.TryGet(building.DefId, out var def) || def is null)
                 continue;
 
+            def = building.Span?.Scale(def) ?? def;
             if (building.Capacity == 0)
                 continue;
 

@@ -248,6 +248,15 @@ public sealed class AreaDiorama
             _isoCorners[i] = iso;
         }
 
+        // The lowest visible point can lie on the skirt below the boundary.
+        for (var i = 0; i < _boundaryEdges.Length; i++)
+            for (var v = 0; v < _boundaryEdges[i].Length; v++)
+                if (_boundaryEdges[i][v])
+                {
+                    var next = (v + 1) % _boundaryEdges[i].Length;
+                    max.Y = Mathf.Max(max.Y, _isoCorners[i][v].Y + _cornerHeights[i][v] + _slab);
+                    max.Y = Mathf.Max(max.Y, _isoCorners[i][next].Y + _cornerHeights[i][next] + _slab);
+                }
         _bounds = new Rect2(min, max - min);
         _cellRadius = EstimateCellRadius();
         _order = Enumerable.Range(0, _corners.Length)
@@ -296,7 +305,12 @@ public sealed class AreaDiorama
                 vertices[index] = isoCorners[next];
                 colors[index++] = facet;
             }
-            _coast?.Append(i, vertices, colors, ref index, project);
+            if (_coast?.HasChannel(i) == true)
+                _coast.Append(i, vertices, colors, ref index, point => CoastWindow.Drape(
+                    IsoProjection.Rotate(point, _homePivot, cos, sin), center, plane, height, _cornerHeights[i],
+                    .012f * center.DistanceTo(plane[0])));
+            else
+                _coast?.Append(i, vertices, colors, ref index, project);
 
             for (var v = 0; v < n; v++)
             {

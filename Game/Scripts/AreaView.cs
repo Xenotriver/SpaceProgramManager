@@ -24,7 +24,7 @@ public enum AreaProjectionMode
 }
 
 /// <summary>
-/// Multi-region operations view. It shows the active region and one to three rings of H3
+/// Multi-region operations view. It shows administrative regions or one to three rings of H3
 /// neighbours, with rover tracks and location markers. The same tiles can be
 /// presented as a flat tangent-plane map or as one isometric faceted diorama,
 /// and both projections share the five region overlays.
@@ -159,6 +159,9 @@ public partial class AreaView : Node2D
     private Vector2[] _isoScreenBorders = Array.Empty<Vector2>();
 
     private ArrayMesh? _fillMesh;
+    private ArrayMesh? _gridMesh;
+    private readonly List<FluidOverlay.FluidStroke> _riverStrokes = new();
+    private readonly Dictionary<ulong, int[]> _rimIndices = new();
     private AreaDiorama? _diorama;
     private ImageTexture _whiteTexture = null!;
     private Font _font = null!;
@@ -181,6 +184,35 @@ public partial class AreaView : Node2D
     private bool _screenDirty = true;
 
     private ulong _centerRegion;
+    private AdministrativeArea? _administration;
+    private readonly Dictionary<ulong, Vector2[]> _outlines = new();
+    public ulong? HoveredRegion => _hoverRegionIndex < 0 ? null : _areas[_hoverRegionIndex].Index;
+    public int GeometryLoads { get; private set; }
+
+    private float _panelWidth;
+
+    public void SetAdministration(AdministrativeArea? area, float panelWidth = 0)
+    {
+        var changed = _administration?.Focus.Id != area?.Focus.Id;
+        var previous = _administration;
+        _administration = area;
+        _panelWidth = area == null ? 0 : panelWidth;
+        if (changed && IsLoaded)
+        {
+            FitFlat();
+            FitIso();
+            _screenDirty = true;
+            _hoverRegionIndex = -1;
+        }
+        else if (area != null && previous != null && HoveredRegion is ulong region && _hoverRoverId == null)
+        {
+            var hovered = _areaByIndex[region];
+            if (OfficeDetail(area, region) != OfficeDetail(previous, region))
+                EmitSignal(SignalName.AreaHovered, HoverDetail(hovered, null));
+        }
+        QueueRedraw();
+    }
+
     private int _hoverRegionIndex = -1;
     private string? _hoverRoverId;
     private int _yawSteps;
@@ -307,6 +339,8 @@ public partial class AreaView : Node2D
             return;
         }
 
+        GeometryLoads++;
+        var timer = Stopwatch.StartNew();
         var centerRegion = regionIndices[0];
         _world = world;
         _campaign = campaign;
@@ -315,6 +349,7 @@ public partial class AreaView : Node2D
         _siteConfig = campaign.SiteConfig with { BodyRadiusKm = _radiusKm };
 
         _areas.Clear();
+        _rimIndices.Clear();
         _areaByIndex.Clear();
         _cellByKey.Clear();
         _centerIndexByCellByRegion.Clear();
@@ -398,6 +433,8 @@ public partial class AreaView : Node2D
                 imageryFills[globalIndex] = regionImagery[ordinal];
 
                 var biome = world.Biomes[tile.BiomeCode(ordinal)];
+                if (_campaign?.Rivers != null && biome.WaterKind == WaterKind.River
+                    && world.Biomes.TryGetById("earth.plains", out var plains)) biome = plains;
                 var color = BiomePalette.For(biome.Id);
                 if (regionIndex != centerRegion)
                     color = new Color(color.R * 0.72f, color.G * 0.72f, color.B * 0.72f, 1f);
@@ -407,7 +444,9 @@ public partial class AreaView : Node2D
 
                 var elevation = tile.ElevationM(ordinal);
                 elevations.Add(elevation);
-                var mixed = _coast.Add(globalIndex, Coast?.Project((ulong)cell, biome.WaterKind, project));
+                var river = _coast.AddChannel(globalIndex, _campaign?.Rivers, (ulong)cell, biome.WaterKind,
+                    project);
+                var mixed = !river && _coast.Add(globalIndex, Coast?.Project((ulong)cell, biome.WaterKind, project));
                 water.Add(biome.IsWater || mixed);
                 surface.Include(elevation, mixed ? WaterKind.Ocean : biome.WaterKind);
 
@@ -522,17 +561,19 @@ public partial class AreaView : Node2D
         _screenDirty = true;
         Visible = true;
         GD.Print($"area projection: {_projection} · overlay {_overlay}");
+        GD.Print($"area geometry: {_areas.Count} regions · {timer.Elapsed.TotalMilliseconds:F2} ms");
         QueueRedraw();
     }
 
     private void FitFlat()
     {
         var size = GetViewportRect().Size;
+        var inset = Mathf.Min(_panelWidth, size.X * 0.4f);
         _unitsPerRadian = Mathf.Max(
             1f,
-            Mathf.Min(size.X / Mathf.Max(0.0001f, _span.X), size.Y / Mathf.Max(0.0001f, _span.Y)) * 0.86f);
+            Mathf.Min((size.X - inset) / Mathf.Max(0.0001f, _span.X), size.Y / Mathf.Max(0.0001f, _span.Y)) * 0.86f);
         _flatZoom = 1f;
-        _flatPan = Vector2.Zero;
+        _flatPan = new Vector2(inset * 0.5f, 0);
     }
 
     private void FitIso()
@@ -542,13 +583,14 @@ public partial class AreaView : Node2D
 
         var bounds = _diorama.Bounds;
         var size = GetViewportRect().Size;
+        var inset = Mathf.Min(_panelWidth, size.X * 0.4f);
         var fit = Mathf.Min(
-            size.X * 0.88f / Mathf.Max(1e-6f, bounds.Size.X),
+            (size.X - inset) * 0.88f / Mathf.Max(1e-6f, bounds.Size.X),
             size.Y * 0.78f / Mathf.Max(1e-6f, bounds.Size.Y));
         _isoPixelsPerRadian = Mathf.Max(1f, fit);
         _isoCenter = size * 0.5f;
         _isoZoom = 1f;
-        _isoPan = -(bounds.Position + bounds.Size * 0.5f) * _isoPixelsPerRadian;
+        _isoPan = new Vector2(inset * 0.5f, 0) - (bounds.Position + bounds.Size * 0.5f) * _isoPixelsPerRadian;
     }
 
     /// <summary>Refreshes rover markers after a tick or an action.</summary>
@@ -583,9 +625,10 @@ public partial class AreaView : Node2D
     public void CycleOverlay()
     {
         var next = (int)_overlay + 1;
-        for (var attempt = 0; attempt < 5; attempt++, next++)
+        for (var attempt = 0; attempt < 6; attempt++, next++)
         {
-            var mode = (RegionViewMode)(next % 5);
+            var mode = (RegionViewMode)(next % 6);
+            if (mode == RegionViewMode.Hydrology && _campaign?.Rivers == null) continue;
             if (mode == RegionViewMode.Imagery && !HasImagery)
                 continue;
 
@@ -627,6 +670,7 @@ public partial class AreaView : Node2D
             return;
 
         _diorama.Rotate(_yawSteps);
+        if (_administration != null) FitIso();
         _screenDirty = true;
         GD.Print($"area camera: {CameraDegrees}°");
         QueueRedraw();
@@ -646,12 +690,14 @@ public partial class AreaView : Node2D
         if (Mathf.IsEqualApprox(before, _diorama.ReliefScale))
             return;
 
+        if (_administration != null) FitIso();
         _screenDirty = true;
         QueueRedraw();
     }
 
     private void UpdateFills()
     {
+        _coast.Hydrology = _overlay == RegionViewMode.Hydrology;
         _fills = _overlay switch
         {
             RegionViewMode.Terrain => _terrainFills,
@@ -746,7 +792,6 @@ public partial class AreaView : Node2D
             RebuildScreenCache();
 
         var borders = UsesIsometric ? _isoScreenRegionBorders : _screenRegionBorders;
-        var grid = UsesIsometric ? _isoScreenBorders : _screenBorders;
 
         if (UsesIsometric && _diorama is not null)
         {
@@ -763,8 +808,10 @@ public partial class AreaView : Node2D
                 new Transform2D(new Vector2(scale, 0f), new Vector2(0f, -scale), origin));
         }
 
-        DrawMultiline(grid, BorderColor, 1f, false);
-        DrawFluid();
+        if (_gridMesh != null) DrawMesh(_gridMesh, _whiteTexture, Transform2D.Identity, BorderColor);
+        foreach (var stroke in _riverStrokes)
+            DrawLine(stroke.From, stroke.To, stroke.Color, stroke.Width, true);
+        if (_administration is { } map) DrawAdministration(map);
 
         if (_hoverRegionIndex >= 0 && _hoverRegionIndex < _areas.Count)
         {
@@ -775,8 +822,55 @@ public partial class AreaView : Node2D
 
         DrawRoverTracks();
         DrawRoverMarkers();
-        if (_overlay == RegionViewMode.Buildings)
+        if (_overlay is RegionViewMode.Buildings or RegionViewMode.Hydrology || _campaign.Rivers != null)
             DrawBuildingMarkers();
+    }
+
+    internal static readonly Color Online = new("58f3ae");
+    internal static readonly Color Temporary = new("69caff");
+    internal static readonly Color Isolated = new("ffc24b");
+    internal static readonly Color Suspended = new("ff737b");
+
+    private static Color StatusColor(AreaOffice office) => office.Status switch
+    {
+        AdministrationStatus.Operational => Online,
+        AdministrationStatus.Degraded when office.Delegated => Temporary,
+        AdministrationStatus.Degraded => Isolated,
+        _ => Suspended
+    };
+
+    private static string OfficeLabel(AreaOffice office) =>
+        $"{(office.IsHeadquarters ? "SOM" : "Local")} {office.Id.ToString("N")[..6]} · " +
+        (office.Delegated ? "temporary link" : office.Status == AdministrationStatus.Degraded
+            ? "isolated" : office.Status.ToString());
+
+    private void DrawAdministration(AdministrativeArea map)
+    {
+        foreach (var (region, owner) in map.Owners)
+            DrawMultiline(_outlines[region], StatusColor(owner), 1.6f);
+
+        // Numbers tie every claim to its host, even if several offices share a habitat region.
+        var number = map.Focus.IsHeadquarters ? 0 : map.LocalNumber - 1;
+        var offsets = new Dictionary<ulong, int>();
+        foreach (var office in map.Offices)
+        {
+            var label = office.IsHeadquarters ? "HQ" : $"L{++number}";
+            var color = StatusColor(office);
+            foreach (var region in office.Claims)
+            {
+                if (region == office.Home) continue;
+                var area = _areaByIndex[region];
+                var pos = ScreenForCell(area.CenterCell, CurrentScale, area.Center);
+                DrawRect(new Rect2(pos - new Vector2(15, 8), 30, 16), new Color("101a26e6"));
+                DrawString(_font, pos + new Vector2(-15, 4), label, HorizontalAlignment.Center, 30, 11, color);
+            }
+            var home = _areaByIndex[office.Home];
+            var slot = offsets.GetValueOrDefault(office.Home);
+            offsets[office.Home] = slot + 1;
+            var center = ScreenForCell(home.CenterCell, CurrentScale, home.Center) + new Vector2(0, -20 * (slot + 1));
+            DrawRect(new Rect2(center - new Vector2(18, 9), 36, 18), color);
+            DrawString(_font, center + new Vector2(-18, 4), label, HorizontalAlignment.Center, 36, 12, Colors.Black);
+        }
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -855,6 +949,8 @@ public partial class AreaView : Node2D
         QueueRedraw();
     }
 
+    public int? TargetPart { get; private set; }
+
     private void HandleClick(Vector2 position)
     {
         var rover = PickRover(position);
@@ -874,7 +970,33 @@ public partial class AreaView : Node2D
         {
             var roverId = SelectedRoverId;
             SelectedRoverId = null;
-            EmitSignal(SignalName.DispatchRequested, roverId, area.Index, CenterHexValue(area));
+            var hex = CenterHexValue(area);
+            TargetPart = null;
+            if (_campaign.Rivers is {} rivers)
+            {
+                var i = area.Cells.MinBy(k => ScreenForCell(k, CurrentScale, _centers[k]).DistanceSquaredTo(position));
+                hex = (ulong)_tiles[i].Cells[_ordinals[i]];
+                if (rivers.Get(hex) is {} parts && _tiles[i].Biome(_ordinals[i], _world.Biomes).WaterKind != WaterKind.Lake
+                    && _tiles[i].Biome(_ordinals[i], _world.Biomes).WaterKind != WaterKind.Ocean)
+                {
+                    var model = _campaign.Rovers.First(r => r.Id == roverId).DefId;
+                    bool barge = model == RoverCatalogue.BargeId;
+                    var delta = position - ScreenForCell(i, CurrentScale, _centers[i]);
+                    if (UsesIsometric && _diorama != null)
+                    {
+                        var plane = IsoProjection.Rotate(IsoProjection.Unproject(delta, 0), Vector2.Zero,
+                            -Mathf.DegToRad(_diorama.CameraDegrees));
+                        delta = new(plane.X, -plane.Y);
+                    }
+                    var (lat, lon) = HexGrid.ToLatLon(new H3Index(hex));
+                    var point = new NetTopologySuite.Geometries.Point(lon + delta.X / CurrentScale * 180 / Math.PI
+                        / Math.Cos(lat * Math.PI / 180), lat - delta.Y / CurrentScale * 180 / Math.PI);
+                    TargetPart = Enumerable.Range(0, parts.Length).Where(p => model == RoverCatalogue.Amphibian.Id || parts[p].Wet == barge)
+                        .OrderBy(p => parts[p].Shape.Distance(point)).Cast<int?>().FirstOrDefault();
+                }
+            }
+            EmitSignal(SignalName.DispatchRequested, roverId, area.Index, hex);
+            TargetPart = null;
         }
         else
         {
@@ -886,6 +1008,26 @@ public partial class AreaView : Node2D
 
     private RegionArea? PickRegion(Vector2 position)
     {
+        if (_administration != null)
+        {
+            if (_screenDirty) RebuildScreenCache();
+            // The nearest centre can lie across a gap in an irregular district.
+            foreach (var area in _areas)
+            {
+                var outline = _outlines[area.Index];
+                var inside = false;
+                for (int i = 0; i < outline.Length; i += 2)
+                {
+                    var a = outline[i];
+                    var b = outline[i + 1];
+                    if ((a.Y > position.Y) != (b.Y > position.Y)
+                        && position.X < a.X + (position.Y - a.Y) * (b.X - a.X) / (b.Y - a.Y))
+                        inside = !inside;
+                }
+                if (inside) return area;
+            }
+            return null;
+        }
         RegionArea? best = null;
         var bestDistance = float.MaxValue;
         var scale = CurrentScale;
@@ -945,7 +1087,12 @@ public partial class AreaView : Node2D
         if (!IsLoaded)
             return;
 
-        if (UsesIsometric)
+        if (_administration != null)
+        {
+            FitFlat();
+            FitIso();
+        }
+        else if (UsesIsometric)
         {
             FitIso();
         }
@@ -996,14 +1143,63 @@ public partial class AreaView : Node2D
                 _screenRegionBorders[region] = ToScreen(points, scale);
         }
 
+        // A single retained line mesh avoids resubmitting every hex edge on
+        // each simulation redraw. Only a change of screen transform invalidates it.
+        using var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = UsesIsometric ? _isoScreenBorders : _screenBorders;
+        _gridMesh?.Dispose();
+        _gridMesh = new ArrayMesh();
+        _gridMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Lines, arrays);
+        CacheFluid();
+        _outlines.Clear();
+        if (_administration != null)
+        {
+            var borders = UsesIsometric ? _isoScreenRegionBorders : _screenRegionBorders;
+            foreach (var area in _areas)
+            {
+                if (!_rimIndices.TryGetValue(area.Index, out var indices))
+                    _rimIndices[area.Index] = indices = RimIndices(area);
+                var points = borders[area.Index];
+                _outlines[area.Index] = indices.Select(i => points[i]).ToArray();
+            }
+        }
         _screenDirty = false;
+    }
+
+    // Match the diorama's shared corner identities before projecting.
+    // The flat and isometric edge arrays have identical cell/vertex order.
+    private int[] RimIndices(RegionArea area)
+    {
+        var rim = new Dictionary<(string, string), int>();
+        var index = 0;
+        foreach (var cell in area.Cells)
+        {
+            var keys = _cornerKeys[cell];
+            for (var v = 0; v < keys.Length; v++, index += 2)
+            {
+                var a = keys[v];
+                var b = keys[(v + 1) % keys.Length];
+                var edge = string.CompareOrdinal(a, b) < 0 ? (a, b) : (b, a);
+                if (!rim.Remove(edge)) rim.Add(edge, index);
+            }
+        }
+        var indices = new int[rim.Count * 2];
+        var n = 0;
+        foreach (var start in rim.Values)
+        {
+            indices[n++] = start;
+            indices[n++] = start + 1;
+        }
+        return indices;
     }
 
     private Vector2[] ToScreen(Vector2[] points, float scale)
     {
         var screen = new Vector2[points.Length];
+        var origin = GetViewportRect().Size * 0.5f + _flatPan;
         for (var i = 0; i < points.Length; i++)
-            screen[i] = ToScreen(points[i], scale);
+            screen[i] = origin + (points[i] + _origin) * new Vector2(scale, -scale);
 
         return screen;
     }
@@ -1078,8 +1274,10 @@ public partial class AreaView : Node2D
         _fillMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
     }
 
-    private void DrawFluid()
+    private void CacheFluid()
     {
+        _riverStrokes.Clear();
+        if (_campaign?.Rivers != null) return;
         if (_fluid is null || _areas.Count == 0)
             return;
 
@@ -1103,8 +1301,7 @@ public partial class AreaView : Node2D
             var tile = _tiles[area.Cells[0]];
             var strokes = _fluid.StrokesForRegion(
                 area.Index, tile, centerIndexByCell, centers, toScreen, radius, scale);
-            foreach (var stroke in strokes)
-                DrawLine(stroke.From, stroke.To, stroke.Color, stroke.Width, true);
+            _riverStrokes.AddRange(strokes);
         }
     }
 
@@ -1173,6 +1370,8 @@ public partial class AreaView : Node2D
         {
             foreach (var building in _campaign.Buildings(area.Index))
             {
+                if (_overlay != RegionViewMode.Buildings && building.Span == null
+                    && building.DefId is not ("barge_port" or "river_water_intake")) continue;
                 if (!_cellByKey.TryGetValue((area.Index, (ulong)building.ParentHex), out var cell))
                     continue;
 
@@ -1194,6 +1393,26 @@ public partial class AreaView : Node2D
         foreach (var (cell, installations) in groups)
         {
             var center = ScreenForCell(cell, scale, _centers[cell]);
+            if (_campaign.Rivers != null)
+            foreach (var building in installations)
+            {
+                if (building.Span is not {} span) continue;
+                Vector2 Anchor(int index, LocalCell local)
+                {
+                    var offset = new Vector2(Mathf.Sqrt(3) * (local.Q + .5f * local.R), -1.5f * local.R)
+                        * (_flatCellRadius * .13f * scale);
+                    offset = UsesIsometric && _diorama != null
+                        ? IsoProjection.Project(IsoProjection.Rotate(offset, Vector2.Zero, Mathf.DegToRad(_diorama.CameraDegrees)), 0)
+                        : new Vector2(offset.X, -offset.Y);
+                    return ScreenForCell(index, scale, _centers[index]) + offset;
+                }
+                var endRegion = (ulong)HexGrid.Region(new H3Index(span.End.Hex), _world.RegionResolution);
+                if (CellFor(endRegion, span.End.Hex) is not {} last) continue;
+                var firstPoint = Anchor(cell, building.LocalCenter);
+                var lastPoint = Anchor(last, span.End.Cell);
+                DrawLine(firstPoint, lastPoint, Colors.Black, 5, true);
+                DrawLine(firstPoint, lastPoint, building.HasDamage ? Colors.Red : Colors.Gold, 3, true);
+            }
             var color = BuildingStatusColor(AggregateStatus(installations));
             DrawCircle(center, radius + 2f, new Color(0f, 0f, 0f, 0.75f));
             DrawCircle(center, radius, color);
@@ -1243,6 +1462,9 @@ public partial class AreaView : Node2D
         return (ulong)tile.Cells[area.CenterHex];
     }
 
+    private static string OfficeDetail(AdministrativeArea map, ulong region) =>
+        string.Join(" / ", map.Offices.Where(o => o.Home == region || o.Claims.Contains(region)).Select(OfficeLabel));
+
     private string HoverDetail(RegionArea? area, RoverState? rover)
     {
         if (rover is not null)
@@ -1256,6 +1478,8 @@ public partial class AreaView : Node2D
         var water = biome.IsWater
             ? $" · {biome.WaterKind.ToString().ToLowerInvariant()} water"
             : string.Empty;
+        if (_administration is { } map)
+            return $"region {area.Index} · {biome.DisplayName}{water} · {OfficeDetail(map, area.Index)}";
         var marker = SelectedRoverId is null
             ? "LMB opens region · RMB recentres window · click a rover to dispatch"
             : "LMB dispatches selected rover · Backspace exits area";

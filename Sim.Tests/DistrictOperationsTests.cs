@@ -57,6 +57,32 @@ public sealed class DistrictOperationsTests : IDisposable
     }
 
     [Fact]
+    public void IsolatedOfficeKeepsLastPermissionsAndCannotSpendNewFundsAfterReload()
+    {
+        Assert.True(_state.TryReassignRegion(Region, _local).Success);
+        Assert.True(_state.SetDistrictPolicy(_hq, 30000, true, false).Success);
+        Assert.True(_state.TrySetPaused(_tile, 0, LocalGrid.Center, true, out _));
+        Assert.False(_state.GrantSupplement(_local, 30000).Success);
+        Assert.False(_state.SetTemporaryDelegate(_hq, _local, true).Success);
+        Assert.True(_state.SetDistrictPolicy(_hq, 60000, false, true).Success);
+        Damage(0);
+        Damage(1);
+        var restored = Reload();
+        Assert.Equal(AdministrationStatus.Degraded, restored.OfficeStatus(Region, _local));
+        Assert.True(restored.BudgetFor(_local)!.TechnicalRepairs);
+        Assert.False(restored.BudgetFor(_local)!.EnvironmentalRepairs);
+        restored.Tick(restored.Workload(_local)!.ResponseHours!.Value + 1);
+        Assert.Equal(30000, restored.BudgetFor(_hq)!.Spent);
+        Assert.Equal(0, restored.BudgetFor(_local)!.Remaining);
+        Assert.Equal(_local, Assert.Single(restored.BudgetFor(_hq)!.Expenses).OfficeId);
+        Assert.Null(restored.BudgetFor(_hq)!.Request);
+        Assert.True(restored.TrySetPaused(_tile, 0, LocalGrid.Center, false, out _));
+        restored.Tick(1);
+        Assert.False(restored.BudgetFor(_local)!.TechnicalRepairs);
+        Assert.Equal(30000, restored.BudgetFor(_local)!.Remaining);
+    }
+
+    [Fact]
     public void DelegationMovesLoadOnceAndOverloadOnlyDelaysAutomaticResponse()
     {
         var before = _state.Workload(_hq)!;

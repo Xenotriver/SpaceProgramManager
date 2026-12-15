@@ -83,7 +83,14 @@ public static class RoverCatalogue
         TerrainMode = TerrainMode.Waterborne,
     };
 
-    public static IReadOnlyList<RoverDefinition> All { get; } = new[] { Mk1, Barge };
+    public static RoverDefinition Amphibian { get; } = new()
+    {
+        Id = "amphibian_mk1", DisplayName = "Amphibian Mk I",
+        SpeedKmh = 10, TerrainMode = TerrainMode.Amphibious,
+        Cost = new Dictionary<string, double> { ["credits"] = 750000, ["metals"] = 35, ["electronics"] = 15 },
+    };
+
+    public static IReadOnlyList<RoverDefinition> All { get; } = new[] { Mk1, Barge, Amphibian };
 
     public static bool TryGet(string? id, out RoverDefinition? definition)
     {

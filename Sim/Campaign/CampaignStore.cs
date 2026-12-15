@@ -286,8 +286,7 @@ public sealed class CampaignStore
             foreach (var order in orders)
             {
                 if (order is null || string.IsNullOrEmpty(order.PresetId)
-                    || meta.ResolveEngine(order.PresetId)?.Id != order.PresetId
-                    || EnginePresetCatalogue.Find(order.PresetId) is not { } preset || preset.Id != order.PresetId
+                    || meta.ResolveEngine(order.PresetId) is not { } preset || preset.Id != order.PresetId
                     || order.Reservation is { } paid && (paid.Credits != preset.Credits
                         || paid.Metals != preset.Metals || order.RemainingHours > preset.Hours
                         || order.RemainingHours < CampaignState.ProductionHours(preset, EngineFactoryState.LearningUnits))
@@ -683,6 +682,7 @@ public sealed class CampaignStore
             ConstructionStartTime = stored.ConstructionStartTime,
             ConstructionCompleteTime = stored.ConstructionCompleteTime,
             State = state,
+            Span = stored.Span,
             Failure = ToFailure(stored.Failure),
             Office = stored.Office?.Restore(buildingId),
             Budget = stored.Office?.Budget?.Validated(stored.Office.HeadquartersId),
@@ -795,7 +795,9 @@ public sealed class CampaignStore
             State = state.Count > 0 ? state : null,
             Office = building.Office is { } office
                 ? new OfficeDto(office.HeadquartersId, office.SpecialistId, office.Staff,
-                    HexString(office.HeadquartersRegion), building.ClaimedRegions.Select(HexString).ToArray(), building.Budget) : null,
+                    HexString(office.HeadquartersRegion), building.ClaimedRegions.Select(HexString).ToArray(), building.Budget,
+                    office.Isolation, office.DelegateId) : null,
+            Span = building.Span,
             Failure = building.Failure is null ? null : new FailureDto
             {
                 Cause = building.Failure.Cause,
@@ -988,6 +990,7 @@ public sealed class CampaignStore
         Health = rover.Health,
         SpeedKmh = rover.SpeedKmh,
         LocationRegion = HexString(rover.LocationRegion),
+        LocationPart = rover.LocationPart, DestinationPart = rover.DestinationPart, Route = rover.Route,
         LocationHex = HexString(rover.LocationHex),
         DestinationRegion = HexString(rover.DestinationRegion),
         DestinationHex = HexString(rover.DestinationHex),
@@ -1022,6 +1025,7 @@ public sealed class CampaignStore
                 ? stored.SpeedKmh
                 : CampaignDefaults.DefaultRoverSpeedKmh,
             LocationRegion = TryParseHex(stored.LocationRegion, out var region) ? (ulong)region : null,
+            LocationPart = stored.LocationPart, DestinationPart = stored.DestinationPart, Route = stored.Route,
             LocationHex = TryParseHex(stored.LocationHex, out var hex) ? (ulong)hex : null,
             DestinationRegion = TryParseHex(stored.DestinationRegion, out var targetRegion) ? (ulong)targetRegion : null,
             DestinationHex = TryParseHex(stored.DestinationHex, out var targetHex) ? (ulong)targetHex : null,
@@ -1223,6 +1227,9 @@ public sealed class CampaignStore
         public double Health { get; set; } = 100.0;
         public double SpeedKmh { get; set; } = 8.0;
         public string? LocationRegion { get; set; }
+        public int LocationPart { get; set; }
+        public int DestinationPart { get; set; }
+        public Sim.Movement.RegionalRouteLeg[]? Route { get; set; }
         public string? LocationHex { get; set; }
         public string? DestinationRegion { get; set; }
         public string? DestinationHex { get; set; }
@@ -1268,12 +1275,13 @@ public sealed class CampaignStore
         public double? ConstructionCompleteTime { get; set; }
         public Dictionary<string, object>? State { get; set; }
         public InstallationService? Service { get; set; }
+        public BridgeSpan? Span { get; set; }
         public FailureDto? Failure { get; set; }
         public OfficeDto? Office { get; set; }
     }
 
     private sealed record OfficeDto(Guid? HeadquartersId, Guid? SpecialistId, Specialist? Staff,
-        string? HeadquartersRegion, string[]? Claims, DistrictBudget? Budget)
+        string? HeadquartersRegion, string[]? Claims, DistrictBudget? Budget, LocalPolicy? Isolation, Guid? DelegateId)
     {
         public static ulong RegionId(string text) => TryParseHex(text, out var hex) && hex.IsValidCell
             ? (ulong)hex : throw new InvalidDataException("Invalid administrative region.");
@@ -1281,7 +1289,7 @@ public sealed class CampaignStore
         public AdministrationOffice Restore(Guid hostId)
         {
             var office = new AdministrationOffice(HeadquartersId, Staff,
-                HeadquartersRegion == null ? null : RegionId(HeadquartersRegion));
+                HeadquartersRegion == null ? null : RegionId(HeadquartersRegion)) { Isolation = Isolation, DelegateId = DelegateId };
             if (Staff != null && Staff.Id != SpecialistId)
                 throw new InvalidDataException("Specialist identity does not match the office.");
             // M7.C3 stored the assignee ID alone. Preserve it without inventing prior service.

@@ -65,6 +65,7 @@ public sealed class AdministrationTests : IDisposable
         Assert.Equal(2.8, _local.CrewCapacity(_campaign.Registry.All[_local.DefId]), 6);
         Assert.False(_campaign.TryRemove(_tile, 0, LocalGrid.Center, out _));
         Assert.True(_campaign.TryRemove(_tile, 1, LocalGrid.Center, out _));
+        Assert.Equal(AdministrationStatus.Dissolved, _campaign.OfficeStatus(Region, _local.Id));
         Assert.True(_campaign.TryRemove(_tile, 0, LocalGrid.Center, out _));
     }
 
@@ -83,7 +84,7 @@ public sealed class AdministrationTests : IDisposable
         Assert.True(_campaign.TryHireAdministrator(Region, _local.Id).Success);
         Assert.True(_campaign.TryHireAdministrator(Region, headquarters[0].Id).Success);
         headquarters[1].Status = BuildingStatus.Damaged;
-        Assert.False(_campaign.IsOfficeActive(Region, _local.Id));
+        Assert.Equal(AdministrationStatus.Degraded, _campaign.OfficeStatus(Region, _local.Id));
         headquarters[1].Status = BuildingStatus.Operational;
         Assert.True(_campaign.IsOfficeActive(Region, _local.Id));
     }
@@ -101,7 +102,7 @@ public sealed class AdministrationTests : IDisposable
         Assert.NotEqual(_hq.Office!.SpecialistId, _local.Office!.SpecialistId);
         Assert.True(_campaign.IsOfficeActive(Region, _local.Id));
         _hq.Status = BuildingStatus.Idle;
-        Assert.False(_campaign.IsOfficeActive(Region, _local.Id));
+        Assert.Equal(AdministrationStatus.Degraded, _campaign.OfficeStatus(Region, _local.Id));
         _hq.Status = BuildingStatus.Operational;
         _local.Paused = true;
         Assert.False(_campaign.IsOfficeActive(Region, _local.Id));
@@ -156,8 +157,9 @@ public sealed class AdministrationTests : IDisposable
         _hq.Paused = true;
         simulation.Advance(0.5);
         Assert.Equal(credits - 150, agency.Credits);
-        Assert.All(_campaign.Specialists, s => Assert.Equal(2, s.ExperienceHours));
-        Assert.Equal(0, _campaign.AdministrativeCapacity(Region, _local.Id));
+        Assert.Equal(2, _hq.Office!.Staff!.ExperienceHours);
+        Assert.Equal(2.5, _local.Office!.Staff!.ExperienceHours);
+        Assert.Equal(4 * _local.Office.Staff.Competence, _campaign.AdministrativeCapacity(Region, _local.Id));
     }
 
     [Fact]
@@ -225,6 +227,26 @@ public sealed class AdministrationTests : IDisposable
         var replacement = Assert.Single(_campaign.Specialists);
         Assert.NotEqual(person.Id, replacement.Id);
         Assert.Equal(0, replacement.ExperienceHours);
+    }
+
+    [Fact]
+    public void RejectsMandatesForOtherPeopleAndInvalidIsolationLimits()
+    {
+        StaffBothOffices();
+        Assert.True(_campaign.TrySetPaused(_tile, 0, LocalGrid.Center, true, out _));
+        var store = new CampaignStore(Path.Combine(_fixture.Root, "invalid-mandate"));
+        store.SaveRegion(Region, _campaign.Buildings(Region));
+        var path = store.RegionPath(Region);
+        var shard = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        var office = shard["sites"]!.AsArray().Select(site => site!["installations"]![0]!["office"])
+            .OfType<System.Text.Json.Nodes.JsonObject>().Single(o => o["isolation"] != null);
+        office["isolation"]!["monthlyLimit"] = -1;
+        File.WriteAllText(path, shard.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => store.LoadRegion(Region));
+        office.Remove("isolation");
+        office["delegateId"] = _hq.Office!.SpecialistId!.Value;
+        File.WriteAllText(path, shard.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => store.LoadRegion(Region));
     }
 
     [Fact]

@@ -122,6 +122,7 @@ public partial class Main : Node2D
 
     private ulong _hoverRegion;
     private int _areaRings = 2;
+    private AdministrativeArea? _administrativeArea;
     private string _hoverBiome = string.Empty;
     private int _hoverHexes;
 
@@ -371,6 +372,15 @@ public partial class Main : Node2D
         // The setting is the normal user path; --lod remains an automation
         // override and deliberately does not change the persisted preference.
         ApplyStartupLod();
+
+        if (!skipCli && ArgumentValue("--smoke-district") != null
+            && (!HasArgument("--nosave") || !HasArgument("--fresh") || !_frameBudgetEnabled
+                || !SmokeDistrict(IntArgument("--smoke-district", 0))))
+        {
+            GD.PushError("district smoke failed (requires --fresh --nosave --view=area --frame-budget)");
+            GetTree().Quit(1);
+            return;
+        }
 
         if (!skipCli && HasArgument("--smoke-navigation"))
         {
@@ -632,7 +642,15 @@ public partial class Main : Node2D
         var last = _settings.LastSlotFor(_world.BodyKey);
         if (last is not null && _catalogue.TryGet(last, _fingerprints)?.State == SlotState.Ok)
             return last;
-        return _catalogue.Create(NextCampaignName(), _fingerprints);
+        return _catalogue.Create(NextCampaignName(), _fingerprints, NewRiverDataset());
+    }
+
+    private string? NewRiverDataset()
+    {
+        if (!_fingerprints.ContainsKey("earth")) return null;
+        if (_world.BodyKey == "earth") return _world.RiverData?.Id;
+        using var earth = OpenBody("earth");
+        return earth.RiverData?.Id;
     }
 
     private void StartCampaign(
@@ -667,6 +685,10 @@ public partial class Main : Node2D
         _agency = _agencyStore is not null && File.Exists(_agencyStore.MetaPath) && !fresh
             ? _agencyStore.Load(_fingerprints)
             : AgencyCampaign.Create(_fingerprints);
+        if (_agencyStore == null || fresh || !File.Exists(_agencyStore.MetaPath))
+            _agency.RiverDataset = NewRiverDataset();
+        if (_agency.RiverDataset is {} expected && NewRiverDataset() != expected)
+            throw new InvalidDataException("Missing or incompatible Earth river dataset");
         if (_agencyStore is not null && (fresh || !File.Exists(_agencyStore.MetaPath)))
         {
             _agency.Name = slotName;
@@ -686,6 +708,8 @@ public partial class Main : Node2D
             GameHour = () => _campaign.Meta.GameTimeHours,
         };
         _campaign = new CampaignState(_world, _registry, siteConfig);
+        if (_world.BodyKey == "earth" && _agency.RiverDataset is {} id)
+            _campaign.EnableHydrology(id);
         _campaignService = new CampaignService(
             _world,
             _campaign,
@@ -697,6 +721,7 @@ public partial class Main : Node2D
         _campaignService.Notified += (message, error) => _shell.PushToast(message, error);
         _campaignService.StatusChanged += QueueRedraw;
 
+        _globe.SetRivers(_campaign.Rivers);
         _regionView.SetCampaign(_campaign);
         _managementView.SetCampaign(_campaign);
 
@@ -719,6 +744,8 @@ public partial class Main : Node2D
                 if (BakeFingerprint.From(world.Manifest) != _agency.Fingerprints[key])
                     throw new InvalidDataException($"Background bake mismatch: {key}");
                 state = new CampaignState(world, BuildingCatalogue.RegistryFor(key));
+                if (key == "earth" && _agency.RiverDataset is {} backgroundId)
+                    state.EnableHydrology(backgroundId);
                 service = new CampaignService(world, state,
                     Path.Combine(slotDirectory, "bodies", _agency.GenerationId.ToString("N"), key),
                     slotId, slotName, saving, fresh: false);
@@ -738,6 +765,8 @@ public partial class Main : Node2D
             _agency.ApplyToBodyMeta(key, state.Meta);
             state.RestoreMeta(state.Meta);
             service.LoadDevelopedRegions();
+            state.ValidateWaterways();
+            state.RouteChanged += message => _shell.PushToast(message, true);
             if (key == KnownBodies.Moon)
                 foreach (var payload in _agency.LunarSurfacePayloads())
                     state.DeployLandedRover(payload);
@@ -771,6 +800,8 @@ public partial class Main : Node2D
         var region = cliRegion != 0 ? cliRegion : _campaign.Meta.ActiveRegionIndex ?? 0UL;
 
         var areaRegion = region != 0 ? region : _world.Regions[0].Index;
+        _administrativeArea = null;
+        _areaView.SetAdministration(null);
         _areaRings = skipCliView ? 2 : Math.Clamp(IntArgument("--area-rings", 2), 1, 3);
         _globe.SelectRegion(null);
         _areaView.Load(_world, _campaign, _world.Geography.Window(areaRegion, _areaRings));
@@ -1214,7 +1245,7 @@ public partial class Main : Node2D
             portReady,
             portCapacity,
             portStationed,
-            rows);
+            rows, _campaign.Rivers != null);
     }
 
     private ShellOverlay.MissionView CurrentMissionsView()
@@ -1530,7 +1561,7 @@ public partial class Main : Node2D
                     _shell.PushToast("This starting scenario is unavailable.", error: true);
                     return;
                 }
-                var id = _catalogue.Create(NextCampaignName(), _fingerprints);
+                var id = _catalogue.Create(NextCampaignName(), _fingerprints, NewRiverDataset());
                 foreach (var key in _fingerprints.Keys)
                     _settings.SetLastSlot(key, id);
                 ReloadInto(id);
@@ -2394,6 +2425,7 @@ public partial class Main : Node2D
         RegionViewMode.Terrain => "terrain",
         RegionViewMode.SiteScore => "siteScore",
         RegionViewMode.Buildings => "buildings",
+        RegionViewMode.Hydrology => "hydrology",
         RegionViewMode.Imagery => "color",
         _ => "biome",
     };
@@ -2493,7 +2525,10 @@ public partial class Main : Node2D
                 if (_mode == Mode.Region)
                     _regionView.QueueRedraw();
                 else if (_mode == Mode.Area)
+                {
+                    RefreshAdministration();
                     _areaView.Refresh();
+                }
                 else if (_mode == Mode.Management)
                     _managementView.QueueRedraw();
                 else if (_mode == Mode.Site)
@@ -2736,20 +2771,20 @@ public partial class Main : Node2D
                 _shell.OpenHardware();
                 break;
 
+            case Key.D or Key.L when _mode == Mode.Area && !_shell.IsOpen:
+                SelectAdministration(key.Keycode == Key.L);
+                break;
+
             case Key.A when !_shell.IsOpen:
                 OpenFocusedArea();
                 break;
 
             case Key.Comma or Key.Period when _mode == Mode.Area && !_shell.IsOpen:
                 var rings = Math.Clamp(_areaRings + (key.Keycode == Key.Comma ? -1 : 1), 1, 3);
-                if (rings != _areaRings)
+                if (rings != _areaRings || _administrativeArea != null)
                 {
                     _areaRings = rings;
-                    var relief = _areaView.ReliefScale;
-                    var mover = _areaView.SelectedRoverId;
                     ShowArea(_areaView.CenterRegion);
-                    _areaView.SetRelief(relief);
-                    if (mover is not null) _areaView.SelectRover(mover);
                 }
                 break;
 
@@ -2769,7 +2804,7 @@ public partial class Main : Node2D
                 _siteView.CycleActiveBuilding(1);
                 break;
 
-            case Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.U or Key.J or Key.K or Key.B or Key.N or Key.P or Key.L when _mode == Mode.Site && !_shell.IsOpen:
+            case Key.F10 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.U or Key.J or Key.K or Key.B or Key.N or Key.P or Key.L when _mode == Mode.Site && !_shell.IsOpen:
                 _siteView.ManageHabitat(key.Keycode, key.ShiftPressed);
                 break;
 
@@ -2789,7 +2824,7 @@ public partial class Main : Node2D
                 break;
 
             case Key.Backspace when _mode == Mode.Region:
-                if (_returnAreaRegion is { } area) ShowArea(area);
+                if (_returnAreaRegion is { } area) ShowArea(area, CurrentAdministrativeArea());
                 else ShowGlobe();
                 break;
 
@@ -2899,6 +2934,91 @@ public partial class Main : Node2D
         return true;
     }
 
+    // Build real overlapping SOM claims in an unsaved campaign. The final frames
+    // use the ordinary area controls, district snapshot and renderer.
+    private bool SmokeDistrict(int rings)
+    {
+        if (rings is < 2 or > 6 || _mode != Mode.Area) return false;
+        var center = _areaView.CenterRegion;
+        var target = _world.Geography.Window(center, rings);
+        var hosts = _world.Geography.Window(center, rings - 1);
+        var inner = _world.Geography.Window(center, 1).ToHashSet();
+        // An optional narrow chain gives an irregular district with one failed
+        // relay, one isolated office and one temporary delegate.
+        var outage = HasArgument("--district-outage");
+        if (outage)
+        {
+            if (rings != 5) return false;
+            var chain = new ulong[rings];
+            chain[^1] = hosts[^1];
+            for (var i = rings - 2; i >= 0; i--)
+            {
+                var disk = _world.Geography.Window(center, i).ToHashSet();
+                chain[i] = _world.Geography.Window(chain[i + 1], 1).First(disk.Contains);
+            }
+            hosts = chain;
+            target = _world.Geography.Window(center, 2)
+                .Concat(chain.Skip(2).SelectMany(r => _world.Geography.Window(r, 1))).Distinct().ToArray();
+        }
+        Guid? headquarters = null;
+        foreach (var region in hosts)
+        {
+            if (region != center && inner.Contains(region)) continue;
+            if (_campaign.BuildingCount(region) != 0) return false;
+            var tile = _world.GetRegion(region);
+            var host = new BuildingInstance
+            {
+                DefId = region == center ? CampaignState.LargeHabitat : CampaignState.SmallHabitat,
+                ParentHex = tile.Cells[0], LocalCenter = LocalGrid.Center,
+                LocalFootprint = Array.Empty<LocalCell>(), Progress = 1, Status = BuildingStatus.Operational
+            };
+            _campaign.InstallRegion(new RegionLoadResult(region, new[] { host }, Array.Empty<string>()), tile);
+            if (!_campaign.TryUpgradeHabitat(region, host.Id, headquarters).Success
+                || !_campaign.TryHireAdministrator(region, host.Id).Success) return false;
+            headquarters ??= host.Id;
+        }
+
+        void Press(Key key)
+        {
+            using var input = new InputEventKey { Keycode = key, Pressed = true };
+            _UnhandledInput(input);
+        }
+
+        Press(Key.D);
+        if (_administrativeArea?.Focus.Id != headquarters) return false;
+        if (rings > 2)
+        {
+            Press(Key.L);
+            if (_administrativeArea?.Focus.IsHeadquarters != false) return false;
+            Press(Key.D);
+        }
+        var loads = _areaView.GeometryLoads;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        if (!_campaign.TrySetPaused(_world.GetRegion(center), 0, LocalGrid.Center, true, out _)) return false;
+        RefreshAdministration();
+        if (_administrativeArea?.Focus.Status != AdministrationStatus.Suspended
+            || _administrativeArea.Offices.Any(o => !o.IsHeadquarters && o.Status != AdministrationStatus.Degraded))
+            return false;
+        if (!_campaign.TrySetPaused(_world.GetRegion(center), 0, LocalGrid.Center, false, out _)) return false;
+        RefreshAdministration();
+        if (_areaView.GeometryLoads != loads || _administrativeArea.Focus.Status != AdministrationStatus.Operational
+            || _areaView.RegionCount != target.Count || !target.ToHashSet().SetEquals(_areaView.RegionIndices))
+            return false;
+        if (outage)
+        {
+            var last = _administrativeArea.Offices.Single(o => o.Home == hosts[^1]);
+            if (!_campaign.TrySetPaused(_world.GetRegion(hosts[2]), 0, LocalGrid.Center, true, out _)
+                || !_campaign.SetTemporaryDelegate(last.Headquarters, last.Id, true).Success) return false;
+            RefreshAdministration();
+            if (_areaView.GeometryLoads != loads || !_administrativeArea.Offices.Any(o => o.Delegated)
+                || !_administrativeArea.Offices.Any(o => o.Status == AdministrationStatus.Degraded && !o.Delegated))
+                return false;
+        }
+        GD.Print($"district smoke: {target.Count} regions · {_administrativeArea.Offices.Count} offices · " +
+            $"pause/resume {timer.Elapsed.TotalMilliseconds:F2} ms · no geometry reload · PASS");
+        return true;
+    }
+
     private void OpenFocusedArea()
     {
         var region = _mode == Mode.Globe
@@ -2907,8 +3027,63 @@ public partial class Main : Node2D
         ShowArea(region);
     }
 
-    private void ShowArea(ulong regionIndex)
+    private AdministrativeArea? CurrentAdministrativeArea() =>
+        _administrativeArea == null ? null : _campaign.AreaForOffice(_administrativeArea.Focus.Id);
+
+    private void SelectAdministration(bool local)
     {
+        var region = _areaView.HoveredRegion ?? _areaView.CenterRegion;
+        var offices = _campaign.AreaOffices();
+        var district = _administrativeArea?.Focus.Headquarters
+            ?? offices.FirstOrDefault(o => o.Home == region)?.Headquarters
+            ?? offices.FirstOrDefault(o => o.Claims.Contains(region))?.Headquarters;
+        if (district == null)
+        {
+            _shell.PushToast("Hover over a SOM office or an assigned region.");
+            return;
+        }
+
+        var target = district.Value;
+        if (!local && _administrativeArea?.Focus.IsHeadquarters == true)
+        {
+            var choices = offices.Where(o => o.Home == region || o.Claims.Contains(region))
+                .Select(o => o.Headquarters).Distinct().ToArray();
+            if (choices.Length != 0)
+                target = choices[(Array.IndexOf(choices, target) + 1) % choices.Length];
+        }
+        if (local)
+        {
+            var locals = offices.Where(o => o.Headquarters == district && !o.IsHeadquarters).ToArray();
+            if (locals.Length == 0)
+            {
+                _shell.PushToast("This SOM has no local offices.");
+                return;
+            }
+            var current = Array.FindIndex(locals, o => o.Id == _administrativeArea?.Focus.Id);
+            var hovered = locals.FirstOrDefault(o => o.Home == region)
+                ?? locals.FirstOrDefault(o => o.Claims.Contains(region));
+            target = current >= 0 ? locals[(current + 1) % locals.Length].Id : (hovered ?? locals[0]).Id;
+        }
+        var map = _campaign.AreaForOffice(target);
+        if (map != null) ShowArea(map.Focus.Home, map);
+    }
+
+    private void RefreshAdministration()
+    {
+        if (_administrativeArea == null) return;
+        var map = CurrentAdministrativeArea();
+        if (map == null || !_areaView.RegionIndices.SequenceEqual(map.Regions))
+        {
+            ShowArea(_areaView.CenterRegion, map);
+            return;
+        }
+        _administrativeArea = map;
+        _areaView.SetAdministration(map, PanelLeft + PanelWidth);
+    }
+
+    private void ShowArea(ulong regionIndex, AdministrativeArea? map = null)
+    {
+        regionIndex = map?.Focus.Home ?? regionIndex;
         if (!_world.TryGetRegionEntry(regionIndex, out _))
         {
             GD.PushWarning($"Region {regionIndex} is not in the {KnownBodies.DisplayName(_world.BodyKey)} bake.");
@@ -2917,12 +3092,20 @@ public partial class Main : Node2D
 
         ExitLodForView();
 
-        var window = _world.Geography.Window(regionIndex, _areaRings);
+        _administrativeArea = map;
+        _areaView.SetAdministration(map, PanelLeft + PanelWidth);
+        var window = map?.Regions ?? _world.Geography.Window(regionIndex, _areaRings);
         foreach (var index in window)
             _campaignService.EnsureRegionLoaded(index);
 
         if (!_areaView.IsLoaded || !_areaView.RegionIndices.SequenceEqual(window))
+        {
+            var relief = _areaView.ReliefScale;
+            var mover = _areaView.SelectedRoverId;
             _areaView.Load(_world, _campaign, window);
+            _areaView.SetRelief(relief);
+            if (mover != null) _areaView.SelectRover(mover);
+        }
         else
             _areaView.Refresh();
 
@@ -3020,6 +3203,7 @@ public partial class Main : Node2D
 
         _lodProbe = new LodProbe
         {
+            Rivers = _campaign.Rivers,
             Coast = _coast,
             SurfaceMap = _imagery?.LodTexture,
             Visible = false,
@@ -3319,7 +3503,7 @@ public partial class Main : Node2D
         if (!_started || _campaign is null)
             return;
 
-        var result = _campaign.DispatchRover(roverId, regionIndex, hex);
+        var result = _campaign.DispatchRover(roverId, regionIndex, hex, _areaView.TargetPart);
         if (result.Success)
         {
             _campaignService.SetViewState(CaptureView());
@@ -3451,6 +3635,7 @@ public partial class Main : Node2D
     {
         // If the optional sidecar is absent, an imagery request is an explicit
         // request for the analytical biome view rather than a blank overlay.
+        if (mode == RegionViewMode.Hydrology && _campaign.Rivers == null) mode = RegionViewMode.Biome;
         if (mode == RegionViewMode.Imagery && _imagery is null)
             mode = RegionViewMode.Biome;
 
@@ -3594,6 +3779,19 @@ public partial class Main : Node2D
             "F12 screenshot · F5 save · / search · Esc pause", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
+    private void DrawRiverKey(float y)
+    {
+        if (_campaign.Rivers is not {} rivers) return;
+        for (int level = 1; level <= 5; level++, y += LegendRowHeight)
+        {
+            DrawRect(new Rect2(PanelLeft + 18, y, 12, 12), CoastWindow.ChannelColor(level));
+            string access = level == 1 ? "ford 50%" : level == 2 ? "ford 25%" : "bridge";
+            DrawString(_font, new Vector2(PanelLeft + 38, y + 11),
+                $"{level} · {rivers.Width(level)} m × {rivers.Depth(level)} m · {access}" +
+                (rivers.Navigable(level) ? " · barge" : ""), HorizontalAlignment.Left, -1, 12, AccentText);
+        }
+    }
+
     private void DrawRegionPanel()
     {
         var mode = _regionView.ViewMode;
@@ -3602,6 +3800,7 @@ public partial class Main : Node2D
         {
             RegionViewMode.Biome => Math.Max(1, biomes.Count),
             RegionViewMode.Buildings => 3,
+            RegionViewMode.Hydrology => 5,
             RegionViewMode.Imagery => 3,
             _ => 1,
         };
@@ -3668,6 +3867,9 @@ public partial class Main : Node2D
         var y = PanelTop + 202f;
         switch (mode)
         {
+            case RegionViewMode.Hydrology:
+                DrawRiverKey(y);
+                break;
             case RegionViewMode.Biome:
                 if (biomes.Count == 0)
                 {
@@ -3717,11 +3919,12 @@ public partial class Main : Node2D
         {
             RegionViewMode.Biome => Math.Max(1, biomes.Count),
             RegionViewMode.Buildings => 3,
+            RegionViewMode.Hydrology => 5,
             RegionViewMode.Imagery => 3,
             _ => 1,
         };
 
-        var height = 228f + legendRows * LegendRowHeight + 18f;
+        var height = 228f + legendRows * LegendRowHeight + 18f + (_administrativeArea == null ? 0 : 42);
         DrawRect(new Rect2(PanelLeft, PanelTop, PanelWidth, height), PanelColor);
         DrawRect(new Rect2(PanelLeft, PanelTop, 3f, height), new Color(0.55f, 0.78f, 0.85f, 0.9f));
 
@@ -3733,7 +3936,10 @@ public partial class Main : Node2D
             $"{_areaView.RegionCount} regions · {_areaView.HexCount} hexes · res {_world.FineResolution}",
             HorizontalAlignment.Left, -1, 12, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 70),
-            $"H3 {new H3Index(_areaView.CenterRegion)} · radius {_areaRings} · , / . resize", HorizontalAlignment.Left, -1, 11, MutedText);
+            _administrativeArea is { } map
+                ? $"{(map.Focus.IsHeadquarters ? "SOM district" : $"Local L{map.LocalNumber}")} {map.Focus.Id.ToString("N")[..6]} · {map.Owners.Count} claims"
+                : $"H3 {new H3Index(_areaView.CenterRegion)} · radius {_areaRings} · , / . resize",
+            HorizontalAlignment.Left, -1, 11, MutedText);
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 92),
             $"overlay: {ModeName(mode)} · Tab", HorizontalAlignment.Left, -1, 12,
             new Color(0.55f, 0.85f, 1f));
@@ -3767,12 +3973,24 @@ public partial class Main : Node2D
                             : "area-wide legend",
             HorizontalAlignment.Left, -1, 11, MutedText);
 
-        DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 184), LegendTitle(mode),
+        var legend = mode switch
+        {
+            RegionViewMode.Terrain => "Elevation · low to high",
+            RegionViewMode.SiteScore => "Site score · low to high",
+            RegionViewMode.Buildings => "Installation status",
+            RegionViewMode.Hydrology => "River class · width × depth · access",
+            RegionViewMode.Biome => "Biomes in this area",
+            _ => "Surface imagery"
+        };
+        DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 184), legend,
             HorizontalAlignment.Left, -1, 11, MutedText);
 
         var y = PanelTop + 204f;
         switch (mode)
         {
+            case RegionViewMode.Hydrology:
+                DrawRiverKey(y);
+                break;
             case RegionViewMode.Biome:
                 if (biomes.Count == 0)
                 {
@@ -3811,8 +4029,23 @@ public partial class Main : Node2D
                 break;
         }
 
+        if (_administrativeArea is { } district)
+        {
+            var offices = district.Offices;
+            var isolated = offices.Count(o => o.Status == AdministrationStatus.Degraded && !o.Delegated);
+            void KeyItem(float x, float y, Color color, string label)
+            {
+                var point = new Vector2(PanelLeft + x, PanelTop + height - y);
+                DrawCircle(point, 4, color);
+                DrawString(_font, point + new Vector2(10, 4), label, HorizontalAlignment.Left, -1, 12, AccentText);
+            }
+            KeyItem(22, 56, AreaView.Online, $"Active {offices.Count(o => o.Status == AdministrationStatus.Operational)}");
+            KeyItem(152, 56, AreaView.Isolated, $"Isolated {isolated}");
+            KeyItem(22, 36, AreaView.Temporary, $"Delegated {offices.Count(o => o.Delegated)}");
+            KeyItem(152, 36, AreaView.Suspended, $"Suspended {offices.Count(o => o.Status == AdministrationStatus.Suspended)}");
+        }
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + height - 10),
-            "Backspace back · F12 screenshot", HorizontalAlignment.Left, -1, 11, MutedText);
+            "D SOM · L local / next · A geography", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
     private void DrawSitePanel()
@@ -3944,6 +4177,7 @@ public partial class Main : Node2D
             RegionViewMode.Buildings => colony is null || colony.Count == 0
                 ? 1
                 : Math.Min(colony.Count, MaxColonyRows) + 1,
+            RegionViewMode.Hydrology => 5,
             RegionViewMode.Imagery => 3,
             _ => 1,
         };
@@ -3990,6 +4224,9 @@ public partial class Main : Node2D
         var y = PanelTop + 202f;
         switch (overlay)
         {
+            case RegionViewMode.Hydrology:
+                DrawRiverKey(y);
+                break;
             case RegionViewMode.Biome:
                 if (biomes.Count == 0)
                 {
@@ -4046,6 +4283,7 @@ public partial class Main : Node2D
                 $"elevation · {_managementView.TerrainMinM:N0} – {_managementView.TerrainMaxM:N0} m",
             RegionViewMode.SiteScore =>
                 $"site score · {_managementView.SiteScoreMin:P0} – {_managementView.SiteScoreMax:P0} · {_managementView.SiteScoreMs:F1} ms",
+        RegionViewMode.Hydrology => "river class · width × depth · access",
             RegionViewMode.Imagery => "surface imagery · per-hex colour",
             _ => $"sites · {_managementView.SiteCount} occupied hexes",
         };
@@ -4058,6 +4296,7 @@ public partial class Main : Node2D
             $"elevation · {_regionView.TerrainMinM:N0} – {_regionView.TerrainMaxM:N0} m",
         RegionViewMode.SiteScore =>
             $"site score · {_regionView.SiteScoreMin:P0} – {_regionView.SiteScoreMax:P0} · {_regionView.SiteScoreMs:F1} ms",
+        RegionViewMode.Hydrology => "river class · width × depth · access",
         RegionViewMode.Imagery => "surface imagery · per-hex colour",
         _ => $"sites · {_regionView.SiteCount} occupied hexes",
     };
@@ -4297,12 +4536,14 @@ public partial class Main : Node2D
         RegionViewMode.Terrain => "TERRAIN",
         RegionViewMode.SiteScore => "SITE SCORE",
         RegionViewMode.Buildings => "SITES",
+        RegionViewMode.Hydrology => "HYDROLOGY",
         RegionViewMode.Imagery => "COLOR",
         _ => "BIOME",
     };
 
     private static RegionViewMode ParseOverlay(string overlay) => overlay.ToLowerInvariant() switch
     {
+        "hydrology" => RegionViewMode.Hydrology,
         "terrain" => RegionViewMode.Terrain,
         "score" or "sitescore" => RegionViewMode.SiteScore,
         "buildings" or "building" or "sites" or "site" => RegionViewMode.Buildings,

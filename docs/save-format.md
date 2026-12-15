@@ -1,4 +1,21 @@
-# Save format (v8 agency, v6 body shards)
+# Save format (v8/v9 agency, v6 body shards)
+
+## M7.C15 hydrology
+
+New agencies created with matching Earth river data use root v9. The
+`state.riverDataset` value is `1:` followed by the SHA-256 of rivers.bin.
+Before opening any body for play the game checks Earth tile SHA-256,
+timestamp and sidecar checksum. Missing or changed required data stops
+loading before simulation writes. Existing v7/v8 roots never opt in.
+A root cannot be overwritten with a different dataset or generation.
+
+Earth v6 shards in v9 slots add optional `span` data on bridges, including
+the far local cell, bank nodes, wet components and class. The simulation
+reconstructs the crossing to validate it. Vehicles store location and
+destination component numbers plus route legs, durations and bridge flags
+while travelling. Other bodies retain their original rules.
+
+## Legacy agency layout
 
 The playable campaign is a v8 agency slot. Its root `campaign.json` is
 authoritative for the shared UTC clock, treasury, research, contracts, events,
@@ -62,6 +79,16 @@ No root, fingerprint, or slot cache changes are required.
 M7.C6 adds optional `failure.responseProgress` in [0,1], default zero.
 Workload and response hours are derived. Old region claims remain valid
 after removal of the capacity gate.
+
+M7.C9 adds two mutually exclusive optional local office fields.
+`isolation` stores the last authorized month, limit, supplement and six
+service permissions. Only HQ holds the ledger. `delegateId` identifies the
+assigned local specialist temporarily representing the parent SOM.
+Invalid amounts, months, mismatched delegates and either field on HQ
+are rejected. On older shards both fields default to absent. Once all
+regions load, permanent coverage is recomputed. Isolated offices without
+a snapshot start with the current SOM policy. Restored coverage clears
+both fields. The next save persists the result without a version change.
 
 M7.C8 adds optional preventive, upgrades, rebuilds and restock flags to the
 HQ budget. Missing flags are false. Optional installation `service` stores

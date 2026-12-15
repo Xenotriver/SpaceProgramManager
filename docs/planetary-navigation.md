@@ -177,3 +177,54 @@ Earlier measurements before viewport expansion, in ms, with coastline detail on 
 These headless frame times exclude synchronous setup. Click plus hover took
 20–22 ms, opening the preloaded window 4–6 ms and the three consecutive
 resizes together 502–546 ms. These timings do not establish GPU performance.
+
+## Administrative area checks (M7.C10)
+
+Use a synthetic Earth bake with imagery and fluid sidecars. The smoke creates
+staffed offices in memory using the normal campaign upgrade and hiring APIs.
+It opens the district via D, visits a local office with L when available,
+returns with D and pauses and resumes HQ. It verifies the union against the
+provider window, checks office states and rejects any geometry reload during
+the outage. A geometry log line times AreaView.Load, including tile reads,
+projection, shared corners, terrain shading and mesh setup. Screen caches,
+the first draw and office creation are outside that timer.
+
+```powershell
+$district = @('--body=earth','--fresh','--nosave','--region=590500691156402175',
+    '--view=area','--overlay=terrain','--frame-budget=20','--frames=180')
+foreach ($projection in 'flat','iso') {
+    foreach ($rings in 2,3,4,6) {
+        & $godot --headless --path Game -- @district "--projection=$projection" "--smoke-district=$rings"
+        if ($LASTEXITCODE) { throw "District check failed for $projection at $rings rings" }
+    }
+}
+& $godot --headless --path Game -- @district --projection=iso --smoke-district=5 --district-outage
+```
+
+One Linux cloud run with two CPU cores, Godot 4.7.2 .NET, Debug build,
+12 warmup frames and 180 forced redraws per process gave the following
+results. Load columns show the first district load after the initial
+geographic view. Each process runs one projection.
+
+| Regions | Fine hexes | Offices | Flat load (ms) | Iso load (ms) | Flat p95 (ms) | Iso p95 (ms) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 19 | 6,517 | 1 | 214 | 342 | 8.33 | 7.58 |
+| 37 | 12,691 | 13 | 382 | 429 | 8.11 | 7.14 |
+| 61 | 20,923 | 31 | 610 | 777 | 11.11 | 8.33 |
+| 127 | 43,561 | 85 | 2,480 | 2,041 | 14.91 | 16.67 |
+
+All eight runs met the existing 20 ms p95 gate. The 127-region flat and
+iso cases initially measured 61.09 and 41.67 ms p95 over 60 frames before
+caching the grid mesh and river strokes. Short runs under concurrent load
+still showed spikes. The frame gate measures steady redraw with the
+simulation clock held fixed. It does not measure GPU performance, pan/zoom,
+tick throughput or end-to-end entry latency. First entry can visibly stall
+for large districts. Prioritize reusing projected tiles and moving preparation
+off the main thread if these stalls affect play. Very distant sites still
+share a single tangent plane.
+
+The optional outage scenario uses a narrow chain with four offices, breaks
+one relay and appoints one delegate. On the fixture above it shows 28 unique
+regions and all four map colours. Synthetic tiles exercise the biome fallback.
+The real Natural Earth coast sidecar and its fine-cell classification checks
+require the separate real bake described above.

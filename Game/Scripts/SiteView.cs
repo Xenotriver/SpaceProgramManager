@@ -60,6 +60,9 @@ public partial class SiteView : Node2D
     private CampaignState? _campaign;
     private Guid? _transferId;
 
+    private Bank? _bridgeStart;
+    private string? _bridgeType;
+    private string? _bridgeQuote;
     private BuildingDef? _activeBuilding;
     private readonly List<BuildingDef> _buildingChoices = new();
     private IReadOnlyList<BuildingInstance> _installations = Array.Empty<BuildingInstance>();
@@ -152,15 +155,16 @@ public partial class SiteView : Node2D
         _world = world;
         _tile = tile;
         _hexOrdinal = hexOrdinal;
-        if (_campaign != campaign) _transferId = null;
+        if (_campaign != campaign) { _transferId = null; _bridgeStart = null; }
         _campaign = campaign;
         campaign.MarkVisited(tile.Entry.Index);
 
         _buildingChoices.Clear();
         _buildingChoices.AddRange(registry.All.Values
+            .Where(d => campaign.Rivers != null || !EarthBuildings.RequiresRivers(d.Id))
             .OrderBy(def => def.Category)
             .ThenBy(def => def.Id, StringComparer.Ordinal));
-        _activeBuilding = _buildingChoices.FirstOrDefault();
+        _activeBuilding = _buildingChoices.FirstOrDefault(d => _bridgeStart != null && d.Id == _bridgeType) ?? _buildingChoices.FirstOrDefault();
 
         BuildGeometry();
         RefreshInstallations();
@@ -248,7 +252,22 @@ public partial class SiteView : Node2D
             return false;
         }
 
-        var result = _campaign.TryPlace(_activeBuilding, _tile, _hexOrdinal, cell);
+        var bank = new Bank((ulong)_tile.Cells[_hexOrdinal], cell);
+        bool bridge = EarthBuildings.IsBridge(_activeBuilding.Id);
+        if (bridge && (_bridgeStart == null || _bridgeType != _activeBuilding.Id || _bridgeStart == bank))
+        {
+            var check = _campaign.Preview(_activeBuilding, _tile, _hexOrdinal, cell);
+            if (!check.Success) { EmitSignal(SignalName.PlacementFeedback, false, check.Error); return false; }
+            _bridgeType = _activeBuilding.Id;
+            _bridgeStart = _bridgeStart == bank ? null : bank;
+            EmitSignal(SignalName.PlacementFeedback, true, _bridgeStart == null ? "Bridge cancelled"
+                : "Select opposite bank here or in a neighbouring site · click anchor to cancel");
+            QueueRedraw();
+            return true;
+        }
+        var result = bridge ? _campaign.TryBridge(_activeBuilding, _bridgeStart!.Value, bank)
+            : _campaign.TryPlace(_activeBuilding, _tile, _hexOrdinal, cell);
+        if (result.Success) _bridgeStart = null;
         if (!result.Success)
         {
             _ghostValid = false;
@@ -340,6 +359,12 @@ public partial class SiteView : Node2D
                     policy.Upgrades ^ (key == Key.F7), policy.Rebuilds ^ (key == Key.F8),
                     policy.Restock ^ (key == Key.F9));
         }
+        else if (key == Key.F10)
+        {
+            result = host.Office?.HeadquartersId is Guid parent
+                ? _campaign.SetTemporaryDelegate(parent, host.Id, host.Office.DelegateId == null)
+                : (false, "Hover over an isolated local office.");
+        }
         else if (key == Key.L)
         {
             result = _campaign.TryReassignRegion(region, host.Id);
@@ -391,9 +416,7 @@ public partial class SiteView : Node2D
             || !_campaign.Registry.TryGet(host.DefId, out var def) || def == null)
             return null;
         if (host.Office == null) return $"U · {name} (−30% housing)";
-        var status = host.Office.Staff == null ? "vacant"
-            : host.Office.Staff.Unpaid ? "unpaid"
-            : _campaign.IsOfficeActive(_tile.Entry.Index, host.Id) ? "active" : "suspended";
+        var status = _campaign.OfficeStatus(_tile.Entry.Index, host.Id);
         return $"{name} · {host.CrewCapacity(def):0.#} crew · {status}";
     }
 
@@ -408,6 +431,21 @@ public partial class SiteView : Node2D
         if (host.Service.Pending is { } job)
             lines.Add($"{job.Kind} · {job.Blocked ?? job.Progress.ToString("P0")}");
         if (host.Office is not { } office) return lines.ToArray();
+        var status = _campaign.OfficeStatus(_tile.Entry.Index, host.Id);
+        if (status == AdministrationStatus.Suspended)
+            lines.Add(host.Paused ? "Resume the habitat" : host.Status != BuildingStatus.Operational || host.Capacity <= 0
+                ? "Restore habitat operation" : office.Staff == null ? "Vacant position" : "Unpaid · restore payroll");
+        if (status == AdministrationStatus.Degraded && office.HeadquartersId is Guid parent)
+        {
+            if (!_campaign.IsOfficeActive(office.HeadquartersRegion ?? _tile.Entry.Index, parent))
+                lines.Add("SOM offline · repair, resume or staff HQ");
+            else
+            {
+                lines.Add("Broken coverage · restore relay offices");
+                lines.Add(office.DelegateId == null ? "F10 appoint temporary delegate" : "F10 end temporary delegation");
+            }
+            lines.Add(office.DelegateId == null ? "Isolated · 50% AC · last policy" : "Temporary SOM link · full AC");
+        }
         if (office.Staff is { } person)
         {
             var efficiency = _campaign.ManagementEfficiency(_tile.Entry.Index, host.Id);
@@ -424,11 +462,22 @@ public partial class SiteView : Node2D
             lines.Add($"AC {work.Load:0.##} / {work.Capacity:0.##} · coordination {work.Coordination:0.#}");
             lines.Add(work.ResponseHours is not double delay ? "Response suspended"
                 : $"{(work.Load > work.Capacity ? "Overloaded" : "Normal")} · response {delay:0.##} game h");
-            lines.Add("L assign this region to this office");
+            if (status == AdministrationStatus.Operational)
+                lines.Add("L assign this region to this office");
+            else if (status == AdministrationStatus.Degraded)
+                lines.Add("Existing claims only");
             lines.Add($"SOM {(office.HeadquartersId ?? host.Id).ToString("N")[..8]} · {budget.Spent:N0} cr spent");
             lines.Add($"{budget.Expenses.Count(e => e.CompletedGameHour != null)} completed operations");
             if (budget.Expenses.LastOrDefault() is { } last)
                 lines.Add($"Last {last.Cause} {last.Credits:N0} cr · hour {last.GameHour:N1}");
+            if (office.Isolation != null)
+            {
+                lines.Add($"Local authority · {budget.Remaining:N0} cr left");
+                lines.Add($"Technical {budget.TechnicalRepairs} · hazards {budget.EnvironmentalRepairs}");
+                lines.Add($"Upkeep {budget.Preventive} · upgrade {budget.Upgrades}");
+                lines.Add($"Rebuild {budget.Rebuilds} · restock {budget.Restock}");
+                return lines.ToArray();
+            }
             lines.Add($"B / Shift+B limit ±10k · {budget.MonthlyLimit:N0} cr/mo");
             lines.Add($"Available {budget.Remaining:N0} · extra {budget.Supplement:N0} cr");
             lines.Add($"P technical {(budget.TechnicalRepairs ? "on" : "off")} · Shift+P hazards {(budget.EnvironmentalRepairs ? "on" : "off")}");
@@ -634,7 +683,10 @@ public partial class SiteView : Node2D
             return;
 
         var cell = _cells[_hovered];
-        var result = _campaign.Preview(_activeBuilding, _tile, _hexOrdinal, cell);
+        var result = _bridgeStart is {} start && _bridgeType == _activeBuilding.Id
+            ? _campaign.TryBridge(_activeBuilding, start, new Bank((ulong)_tile.Cells[_hexOrdinal], cell), true)
+            : _campaign.Preview(_activeBuilding, _tile, _hexOrdinal, cell);
+        _bridgeQuote = EarthBuildings.IsBridge(_activeBuilding.Id) ? result.Warnings.FirstOrDefault() : null;
         _ghostFootprint = result.LocalFootprint;
         _ghostValid = result.Success;
         _ghostError = result.Success ? string.Empty : result.Error;
@@ -650,7 +702,7 @@ public partial class SiteView : Node2D
         _isoCorners = new Vector2[_cells.Length][];
         _fills = new Color[_cells.Length];
 
-        var parentFill = BiomePalette.For(_world.Biomes[_tile[_hexOrdinal].BiomeCode].Id);
+        var biome = _world.Biomes[_tile[_hexOrdinal].BiomeCode];
 
         for (var i = 0; i < _cells.Length; i++)
         {
@@ -675,6 +727,13 @@ public partial class SiteView : Node2D
             // Deterministic subtle variation keeps the tray readable without
             // pretending the parent hex has sub-cell elevation data.
             var shade = 0.84f + 0.04f * ((cell.Q - cell.R + 9) % 3);
+            var parentFill = BiomePalette.For(biome.Id);
+            if (_campaign?.Rivers is {} rivers)
+            {
+                var ground = rivers.At(_tile.Cells[_hexOrdinal], biome, cell);
+                parentFill = ground.Bank ? new Color("a5b382") : ground.Water >= 0 ? new Color("268ad1")
+                    : BiomePalette.For(biome.WaterKind == WaterKind.River ? "earth.plains" : biome.Id);
+            }
             _fills[i] = new Color(
                 parentFill.R * shade,
                 parentFill.G * shade,
@@ -692,11 +751,44 @@ public partial class SiteView : Node2D
         FitView();
     }
 
+    // Clip the geographic channel to the playable 37-cell disk. This keeps
+    // narrow streams visible even where no local cell is completely wet.
+    private List<Vector2> ChannelMesh()
+    {
+        var result = new List<Vector2>();
+        var hex = _tile.Cells[_hexOrdinal];
+        if (_campaign?.Rivers?.Get(hex) is not {} parts ||
+            _tile.Biome(_hexOrdinal, _world.Biomes).WaterKind is WaterKind.Lake or WaterKind.Ocean)
+            return result;
+        var origin = RiverNetwork.Footprint(hex, default).Centroid.Coordinate;
+        var next = RiverNetwork.Footprint(hex, new LocalCell(1, 0)).Centroid.Coordinate;
+        double scaleX = CellRadius * Math.Sqrt(3) / (next.X - origin.X);
+        double scaleY = scaleX / Math.Cos(origin.Y * Math.PI / 180);
+        foreach (var part in parts.Where(p => p.Wet))
+        foreach (var triangle in part.Triangles.Chunk(3))
+        {
+            var points = triangle.Select(p => new Vector2((float)((p.X - origin.X) * scaleX),
+                (float)((origin.Y - p.Y) * scaleY))).ToArray();
+            foreach (var hexagon in _planeCorners)
+            foreach (var polygon in Geometry2D.IntersectPolygons(points, hexagon))
+            {
+                for (int i = 2; i < polygon.Length; i++)
+                {
+                    result.Add(IsoProjection.Project(polygon[0], 0));
+                    result.Add(IsoProjection.Project(polygon[i-1], 0));
+                    result.Add(IsoProjection.Project(polygon[i], 0));
+                }
+            }
+        }
+        return result;
+    }
+
     private void BuildMesh()
     {
         const int perCell = 18 + 36; // top fan (6 triangles) + six wall quads
-        var vertices = new Vector2[_cells.Length * perCell];
-        var colors = new Color[_cells.Length * perCell];
+        var channel = ChannelMesh();
+        var vertices = new Vector2[_cells.Length * perCell + channel.Count];
+        var colors = new Color[vertices.Length];
         var index = 0;
 
         foreach (var i in _order)
@@ -752,6 +844,11 @@ public partial class SiteView : Node2D
             }
         }
 
+        foreach (var point in channel)
+        {
+            vertices[index] = point;
+            colors[index++] = new Color("268ad1");
+        }
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = vertices;
@@ -791,6 +888,8 @@ public partial class SiteView : Node2D
 
     private void DrawInstallations(float scale)
     {
+        if (_bridgeStart is {} anchor && anchor.Hex == (ulong)_tile.Cells[_hexOrdinal])
+            DrawCellOutline(anchor.Cell, Colors.Gold, 3f, scale);
         foreach (var building in _installations)
         {
             var color = BuildingColor(building.DefId);
@@ -804,6 +903,13 @@ public partial class SiteView : Node2D
             var screen = ToScreen(center, scale);
             var radius = Mathf.Max(5f, _cellRadiusIso * scale * 0.42f);
             var status = BuildingStatusColor(building.MapStatus);
+            if (building.Span is {} span && span.End.Hex == (ulong)building.ParentHex)
+            {
+                var end = ToScreen(IsoProjection.Project(AxialToPlane(span.End.Cell), 0f), scale);
+                DrawLine(screen, end, Colors.Black, 10, true);
+                DrawLine(screen, end, building.HasDamage ? Colors.Red : Colors.Gold, 6, true);
+                DrawCircle(end, radius, status);
+            }
 
             DrawCircle(screen, radius + 2f, new Color(0f, 0f, 0f, 0.75f));
             DrawCircle(screen, radius, status);
@@ -834,11 +940,11 @@ public partial class SiteView : Node2D
         var anchor = ToScreen(IsoProjection.Project(AxialToPlane(cell), 0f), scale)
                      + new Vector2(14f, -10f);
         var hint = HabitatHint();
-        var text = hint ?? (_ghostValid
+        var text = _bridgeQuote ?? hint ?? (_ghostValid
             ? $"{_activeBuilding!.DisplayName} · place"
             : _ghostError);
 
-        if (text.Length > 64)
+        if (_bridgeQuote == null && text.Length > 64)
             text = text[..61] + "...";
 
         DrawString(_font, anchor, text, HorizontalAlignment.Left, -1, 11,
