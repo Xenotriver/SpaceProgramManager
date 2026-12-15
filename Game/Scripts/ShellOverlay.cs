@@ -2644,15 +2644,12 @@ public partial class ShellOverlay : Node2D
             $"{factory?.Id:D}|{preset.Id}"));
 
         var queued = factory?.Queue.Count ?? 0;
-        var progress = queued > 0 && factory is not null
-            ? $"{designs.FirstOrDefault(p => p.Id == factory.Queue[0].PresetId)?.Name} · {factory.Queue[0].RemainingHours:0.##} h of work left"
-            : "No pending work";
         var progress = "No pending work";
         var refundable = factory?.Queue.Count(order => order.Reservation != null) ?? 0;
         if (factory != null && queued > 0)
         {
             var head = factory.Queue[0];
-            var design = EnginePresetCatalogue.Find(head.PresetId)!;
+            var design = designs.First(p => p.Id == head.PresetId);
             progress = head.Reservation == null
                 ? $"{design.Name} · {head.RemainingHours:0.##} h left"
                 : $"{design.Name} · waiting · {CampaignState.ProductionHours(design, factory.CompletedWithTooling):0.##} h at current efficiency";
