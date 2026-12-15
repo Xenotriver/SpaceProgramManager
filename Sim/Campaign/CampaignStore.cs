@@ -286,8 +286,7 @@ public sealed class CampaignStore
             foreach (var order in orders)
             {
                 if (order is null || string.IsNullOrEmpty(order.PresetId)
-                    || meta.ResolveEngine(order.PresetId)?.Id != order.PresetId
-                    || EnginePresetCatalogue.Find(order.PresetId) is not { } preset || preset.Id != order.PresetId
+                    || meta.ResolveEngine(order.PresetId) is not { } preset || preset.Id != order.PresetId
                     || order.Reservation is { } paid && (paid.Credits != preset.Credits
                         || paid.Metals != preset.Metals || order.RemainingHours > preset.Hours
                         || order.RemainingHours < CampaignState.ProductionHours(preset, EngineFactoryState.LearningUnits))
