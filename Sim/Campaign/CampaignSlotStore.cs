@@ -190,6 +190,7 @@ public sealed class CampaignSlotStore
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         if (id is "." or ".."
+            || id.Contains('/') || id.Contains('\\')
             || Path.IsPathRooted(id)
             || !string.Equals(Path.GetFileName(id), id, StringComparison.Ordinal))
             throw new ArgumentException($"'{id}' is not a valid slot id.", nameof(id));
