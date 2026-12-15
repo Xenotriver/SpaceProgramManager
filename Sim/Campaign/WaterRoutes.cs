@@ -69,7 +69,7 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
         _ => true,
     };
 
-    private IEnumerable<(SurfaceNode Node, double Km, double Hours)> Edges(SurfaceNode node)
+    private IEnumerable<(SurfaceNode Node, double Km, double Hours, bool Bridge)> Edges(SurfaceNode node)
     {
         var a = Load(node.Hex);
         int level = a.Level(node.Part);
@@ -80,7 +80,7 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
                 if (!span.Open || (span.A != node && span.B != node)) continue;
                 var end = span.A == node ? span.B : span.A;
                 double length = Math.Max(.05, span.Channel.Sum(w => rivers.Width(Load(w.Hex).Level(w.Part))) / 1000);
-                yield return (end, length, length / speed);
+                yield return (end, length, length / speed, true);
             }
             if (a.Parts != null)
             foreach (var water in a.Parts.Where(p => p.Level is 1 or 2 && p.Meets(a.Shape(node.Part))))
@@ -88,7 +88,7 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
                 double km = rivers.Width(water.Level) / 1000;
                 for (int i = 0; i < a.Count; i++)
                     if (i != node.Part && !a.Parts[i].Wet && water.Meets(a.Shape(i)))
-                        yield return (new(node.Hex, i), km, km / speed * (water.Level == 1 ? 2 : 4));
+                        yield return (new(node.Hex, i), km, km / speed * (water.Level == 1 ? 2 : 4), false);
             }
         }
         foreach (var next in HexGrid.Neighbors(a.Index).Append(a.Index))
@@ -99,8 +99,7 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
             {
                 int nextLevel = b.Level(i);
                 if (!Allows(nextLevel) || (id == node.Hex && i == node.Part)) continue;
-                if (mode == TerrainMode.Amphibious && id != node.Hex && (level == 0) != (nextLevel == 0)
-                    && a.Parts != null && b.Parts != null) continue;
+                if (id == node.Hex && level == 0 && nextLevel == 0) continue;
                 var dest = new SurfaceNode(id, i);
                 if (nextLevel > 0 && bridges.Any(s => s.Channel.Contains(dest)
                     && s.Clearance < (mode == TerrainMode.Waterborne ? 5 : 1))) continue;
@@ -110,7 +109,7 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
                     : HexGrid.DistanceKm(a.Index, next, world.Manifest.Body.RadiusKm);
                 double mult = level > 0 || nextLevel > 0 ? (mode == TerrainMode.Amphibious ? .65 : 1)
                     : MovementModel.SpeedMultiplierFromGrade(a.Biome, b.Biome, a.Height, b.Height, km);
-                if (mult > 0) yield return (dest, km, km / (speed * mult));
+                if (mult > 0) yield return (dest, km, km / (speed * mult), false);
             }
         }
     }
@@ -142,13 +141,13 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
                 legs.Reverse();
                 return new(legs, legs.Sum(l => l.DistanceKm), legs.Sum(l => l.Hours));
             }
-            foreach (var (dest, km, hours) in Edges(node))
+            foreach (var (dest, km, hours, bridge) in Edges(node))
             {
                 double cost = best[node] + hours;
                 if (cost >= best.GetValueOrDefault(dest, double.PositiveInfinity)) continue;
                 best[dest] = cost;
                 var b = Load(dest.Hex);
-                prev[dest] = new(Load(node.Hex).Region, node.Hex, b.Region, dest.Hex, km, hours, node.Part, dest.Part);
+                prev[dest] = new(Load(node.Hex).Region, node.Hex, b.Region, dest.Hex, km, hours, node.Part, dest.Part, bridge);
                 queue.Enqueue(dest, cost + HexGrid.DistanceKm(b.Index, goal.Index, world.Manifest.Body.RadiusKm) / (speed * 1.15));
             }
         }

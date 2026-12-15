@@ -407,6 +407,7 @@ public sealed record BuildingInstance
     public required string DefId { get; init; }
 
     /// <summary>Fine hex containing this installation's site.</summary>
+    public BridgeSpan? Span { get; init; }
     public required H3Index ParentHex { get; init; }
 
     /// <summary>Centre cell of the installation inside the site's local grid.</summary>

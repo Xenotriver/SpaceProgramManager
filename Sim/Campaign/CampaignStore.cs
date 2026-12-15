@@ -682,6 +682,7 @@ public sealed class CampaignStore
             ConstructionStartTime = stored.ConstructionStartTime,
             ConstructionCompleteTime = stored.ConstructionCompleteTime,
             State = state,
+            Span = stored.Span,
             Failure = ToFailure(stored.Failure),
             Office = stored.Office?.Restore(buildingId),
             Budget = stored.Office?.Budget?.Validated(stored.Office.HeadquartersId),
@@ -796,6 +797,7 @@ public sealed class CampaignStore
                 ? new OfficeDto(office.HeadquartersId, office.SpecialistId, office.Staff,
                     HexString(office.HeadquartersRegion), building.ClaimedRegions.Select(HexString).ToArray(), building.Budget,
                     office.Isolation, office.DelegateId) : null,
+            Span = building.Span,
             Failure = building.Failure is null ? null : new FailureDto
             {
                 Cause = building.Failure.Cause,
@@ -1273,6 +1275,7 @@ public sealed class CampaignStore
         public double? ConstructionCompleteTime { get; set; }
         public Dictionary<string, object>? State { get; set; }
         public InstallationService? Service { get; set; }
+        public BridgeSpan? Span { get; set; }
         public FailureDto? Failure { get; set; }
         public OfficeDto? Office { get; set; }
     }

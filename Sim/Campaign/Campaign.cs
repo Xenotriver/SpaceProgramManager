@@ -386,15 +386,19 @@ public sealed partial class CampaignState
         if (!biome.Buildable)
             return PlacementResult.FailLocal($"Biome {biome.Id} is not buildable", footprint);
 
+        if (Rivers == null && EarthBuildings.RequiresRivers(def.Id))
+            return PlacementResult.FailLocal("Requires Earth hydrology", footprint);
         if (Rivers is {} rivers)
         {
             foreach (var cell in footprint)
             {
+                if (Bridges.Any(b => b.Span!.End == new Bank((ulong)parentHex, cell)))
+                    return PlacementResult.FailLocal("Occupied by bridge endpoint", footprint);
                 var ground = rivers.At(parentHex, biome, cell);
                 bool allowed = def.Id switch
                 {
                     "barge_port" => rivers.Navigable(ground.Level),
-                    "river_water_intake" => ground.Bank,
+                    "river_water_intake" => ground.Bank || (ground.Dry && LakeShore(parentHex, cell)),
                     _ => def.BuildOnWater switch
                     {
                         WaterPlacement.Required => ground.Water >= 0 && !ground.Bank,
@@ -461,6 +465,12 @@ public sealed partial class CampaignState
     /// <summary>Validates and, on success, pays for and places an installation in a site.</summary>
     public PlacementResult TryPlace(BuildingDef def, RegionTile tile, int hexOrdinal, LocalCell localCenter)
     {
+        if (EarthBuildings.IsBridge(def.Id)) return PlacementResult.Fail("Choose two banks");
+        return Place(def, tile, hexOrdinal, localCenter, null);
+    }
+
+    private PlacementResult Place(BuildingDef def, RegionTile tile, int hexOrdinal, LocalCell localCenter, BridgeSpan? span)
+    {
         var result = Preview(def, tile, hexOrdinal, localCenter);
         if (!result.Success)
             return result;
@@ -477,6 +487,7 @@ public sealed partial class CampaignState
             ParentHex = tile.Cells[hexOrdinal],
             LocalCenter = localCenter,
             LocalFootprint = result.LocalFootprint,
+            Span = span,
             Status = operational ? BuildingStatus.Operational : BuildingStatus.Planned,
             Progress = operational ? 1.0 : 0.0,
             ConstructionStartTime = Meta.GameTimeHours,
@@ -563,6 +574,7 @@ public sealed partial class CampaignState
             Meta.EngineFactories.Remove(removed.Id);
         if (_registry.TryGet(removed.DefId, out var definition) && definition is not null)
         {
+            definition = removed.Span?.Scale(definition) ?? definition;
             foreach (var (resource, amount) in definition.Cost)
             {
                 if (amount <= 0) continue;
@@ -843,6 +855,7 @@ public sealed partial class CampaignState
 
         AdvanceAdministration(hours);
         DelaySurfaceTraffic(hours);
+        CheckRoutes();
         arrived += CompleteRoverArrivals();
         if (settleAgency)
         {
@@ -891,6 +904,7 @@ public sealed partial class CampaignState
             if (!_registry.TryGet(building.DefId, out var def) || def is null)
                 continue;
 
+            def = building.Span?.Scale(def) ?? def;
             if (building.Capacity == 0)
                 continue;
 

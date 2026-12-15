@@ -12,7 +12,7 @@ public readonly record struct RegionalRouteLeg(
     ulong ToRegion,
     ulong ToHex,
     double DistanceKm,
-    double Hours, int FromPart = 0, int ToPart = 0);
+    double Hours, int FromPart = 0, int ToPart = 0, bool Bridge = false);
 
 /// <summary>A planned route across any number of region tiles.</summary>
 public sealed record RegionalRoutePlan(
