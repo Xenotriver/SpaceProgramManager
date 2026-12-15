@@ -566,7 +566,7 @@ public class BuildingTests
         var defs = BuildingCatalogue.For("EARTH");
         var byId = defs.ToDictionary(def => def.Id, StringComparer.Ordinal);
 
-        Assert.Equal(MoonBuildings.All.Count + 2, defs.Count);
+        Assert.Equal(MoonBuildings.All.Count + 5, defs.Count);
         Assert.All(MoonBuildings.All, def => Assert.True(byId.ContainsKey(def.Id)));
         Assert.Equal(WaterPlacement.Required, byId["offshore_pad"].BuildOnWater);
         Assert.Equal(WaterPlacement.Required, byId["barge_port"].BuildOnWater);
