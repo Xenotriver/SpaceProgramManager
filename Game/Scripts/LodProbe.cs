@@ -94,6 +94,8 @@ public partial class LodProbe : Node2D
     }
     private MoonGlobe _globe = null!;
     private Node2D _terrain = null!;
+    private Node2D _riverLayer = null!;
+    private const int TerrainZ = 10;
     private Rect2 _loadedPlane;
     private int _displayTier = -1;
     private ulong _clock;
@@ -214,6 +216,11 @@ public partial class LodProbe : Node2D
             AddChild(new MeshInstance2D { Mesh = globe.BiomeMesh, Material = _backdrop, ZIndex = 8 });
             _terrain = new Node2D();
             AddChild(_terrain);
+            // Keep the overview above coarse biomes and imagery. Fine terrain
+            // fades over it with its own classified channel triangles.
+            _riverLayer = new Node2D { ZIndex = TerrainZ + _world.FineResolution - TierResolutions[0] };
+            _riverLayer.Draw += DrawRiverLines;
+            AddChild(_riverLayer);
             GetViewport().SizeChanged += OnViewportChanged;
         }
         SyncOverlay();
@@ -590,6 +597,7 @@ public partial class LodProbe : Node2D
     private void RefreshTiles(bool immediate = false)
     {
         _loadedPlane = ViewPlane(Overscan);
+        _riverLayer.QueueRedraw();
         _buildQueue.Clear();
         _queued.Clear();
         foreach (var tile in _tiles.Values)
@@ -764,7 +772,7 @@ public partial class LodProbe : Node2D
         {
             Mesh = mesh,
             Texture = _white,
-            ZIndex = 10 + tier,
+            ZIndex = TerrainZ + tier + (resolution >= _world.FineResolution ? 1 : 0),
         };
         node.Visible = false;
         _terrain.AddChild(node);
@@ -952,6 +960,33 @@ public partial class LodProbe : Node2D
             (float)(cosLat * Math.Sin(latLng.Longitude)));
     }
 
+    private void DrawRiverLines()
+    {
+        if (_globe.RiverLines.Count == 0) return;
+
+        // Cache the overscan window in local pixels so panning only moves the node.
+        var segments = new List<Vector2>();
+        var scale = _terrain.Scale.X;
+        foreach (var line in _globe.RiverLines)
+        {
+            Vector2? previous = null;
+            foreach (var unit in line)
+            {
+                if (unit.Dot(_center) <= 0f) { previous = null; continue; }
+                var point = Project(unit) * new Vector2(1f, -1f);
+                if (previous is { } start &&
+                    _loadedPlane.Intersects(new Rect2(start, point - start).Abs(), true))
+                {
+                    segments.Add(start * scale);
+                    segments.Add(point * scale);
+                }
+                previous = point;
+            }
+        }
+        if (segments.Count > 0)
+            _riverLayer.DrawMultiline(segments.ToArray(), MoonGlobe.RiverColor, MoonGlobe.RiverWidth(_zoom), true);
+    }
+
     private void ApplyTransforms()
     {
         if (UsesImagery && IsVisibleInTree()) UpdateHover(GetViewport().GetMousePosition());
@@ -966,6 +1001,8 @@ public partial class LodProbe : Node2D
         _backdrop?.SetShaderParameter("globe_center", origin);
         _backdrop?.SetShaderParameter("globe_scale", scale.X);
 
+        _riverLayer.Position = origin;
+        if (_terrain.Scale != scale) _riverLayer.QueueRedraw();
         _terrain.Position = origin;
         _terrain.Scale = scale;
     }

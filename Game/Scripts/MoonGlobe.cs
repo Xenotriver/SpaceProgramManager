@@ -222,6 +222,10 @@ public partial class MoonGlobe : Node2D
 
     private Vector3[][] _channels = Array.Empty<Vector3[]>();
 
+    internal IReadOnlyList<Vector3[]> RiverLines => _channels;
+    internal static readonly Color RiverColor = new("3399d3");
+    internal static float RiverWidth(float zoom) => Mathf.Clamp(zoom * .6f, 1, 3);
+
     public void SetRivers(RiverNetwork? network)
     {
         _channels = network?.GlobeLines.Select(line => line.Select(p => ToUnitVector(
@@ -262,7 +266,7 @@ public partial class MoonGlobe : Node2D
                     previous = point;
                 }
             }
-            if (segments.Count > 0) DrawMultiline(segments.ToArray(), new Color("3399d3"), Mathf.Clamp(_zoom * .6f, 1, 3), true);
+            if (segments.Count > 0) DrawMultiline(segments.ToArray(), RiverColor, RiverWidth(_zoom), true);
         }
         DrawMarkers(scale, origin, cosYaw, sinYaw, cosPitch, sinPitch);
 

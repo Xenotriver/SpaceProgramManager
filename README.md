@@ -307,7 +307,8 @@ even when another office administers that region.
 The navigation order is **globe → area → region → site**. Enable Visual LOD
 preview in Settings to explore baked biomes at high zoom. With real imagery,
 `Tab` switches between continuous surface imagery and biomes on the globe
-and in LOD. In imagery mode only the region under the pointer is outlined.
+and in LOD. With [hydrology](docs/hydrology.md) enabled, major rivers remain
+visible through the transition. In imagery mode only the region under the pointer is outlined.
 Clicking keeps the selection locked when the pointer moves. The selected detail
 level covers the viewport and a margin for panning. Click and press
 `Enter`, or start with `--region`, to open an area. The default two rings

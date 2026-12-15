@@ -63,6 +63,15 @@ A low bridge blocks entry to the affected connected channel component
 within its hex. Search is bounded at 50,000 expanded nodes. Local route
 previews stay inside the selected region.
 
+## Globe to LOD
+
+Enable Visual LOD in Settings. Start a fresh Earth campaign with
+`--body=earth --fresh --nosave --view=globe --yaw=-64 --pitch=45 --zoom=4`.
+Zoom past 4.5× over the Danube and back out. Check both layers with Tab.
+The same class IV and V lines should remain visible on imagery and coarse
+biomes. At resolution 6, biome tiles replace the lines with channel triangles
+as each tile fades in. Imagery retains the simplified lines at all zooms.
+
 ## Repeatable visual checks
 
 Use a real Earth bake, a fresh unsaved campaign and the arguments below
