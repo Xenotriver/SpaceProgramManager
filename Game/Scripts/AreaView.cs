@@ -625,9 +625,10 @@ public partial class AreaView : Node2D
     public void CycleOverlay()
     {
         var next = (int)_overlay + 1;
-        for (var attempt = 0; attempt < 5; attempt++, next++)
+        for (var attempt = 0; attempt < 6; attempt++, next++)
         {
-            var mode = (RegionViewMode)(next % 5);
+            var mode = (RegionViewMode)(next % 6);
+            if (mode == RegionViewMode.Hydrology && _campaign?.Rivers == null) continue;
             if (mode == RegionViewMode.Imagery && !HasImagery)
                 continue;
 
@@ -696,6 +697,7 @@ public partial class AreaView : Node2D
 
     private void UpdateFills()
     {
+        _coast.Hydrology = _overlay == RegionViewMode.Hydrology;
         _fills = _overlay switch
         {
             RegionViewMode.Terrain => _terrainFills,
@@ -820,7 +822,7 @@ public partial class AreaView : Node2D
 
         DrawRoverTracks();
         DrawRoverMarkers();
-        if (_overlay == RegionViewMode.Buildings)
+        if (_overlay is RegionViewMode.Buildings or RegionViewMode.Hydrology)
             DrawBuildingMarkers();
     }
 
@@ -947,6 +949,8 @@ public partial class AreaView : Node2D
         QueueRedraw();
     }
 
+    public int? TargetPart { get; private set; }
+
     private void HandleClick(Vector2 position)
     {
         var rover = PickRover(position);
@@ -966,7 +970,26 @@ public partial class AreaView : Node2D
         {
             var roverId = SelectedRoverId;
             SelectedRoverId = null;
-            EmitSignal(SignalName.DispatchRequested, roverId, area.Index, CenterHexValue(area));
+            var hex = CenterHexValue(area);
+            TargetPart = null;
+            if (_campaign.Rivers is {} rivers)
+            {
+                var i = area.Cells.MinBy(k => ScreenForCell(k, CurrentScale, _centers[k]).DistanceSquaredTo(position));
+                hex = (ulong)_tiles[i].Cells[_ordinals[i]];
+                if (rivers.Get(hex) is {} parts && !_tiles[i].Biome(_ordinals[i], _world.Biomes).WaterKind.Equals(WaterKind.Lake)
+                    && _tiles[i].Biome(_ordinals[i], _world.Biomes).WaterKind != WaterKind.Ocean)
+                {
+                    bool barge = _campaign.Rovers.First(r => r.Id == roverId).DefId == RoverCatalogue.BargeId;
+                    var delta = position - ScreenForCell(i, CurrentScale, _centers[i]);
+                    var (lat, lon) = HexGrid.ToLatLon(new H3Index(hex));
+                    var point = new NetTopologySuite.Geometries.Point(lon + delta.X / CurrentScale * 180 / Math.PI
+                        / Math.Cos(lat * Math.PI / 180), lat - delta.Y / CurrentScale * 180 / Math.PI);
+                    TargetPart = Enumerable.Range(0, parts.Length).Where(p => parts[p].Wet == barge)
+                        .OrderBy(p => parts[p].Shape.Distance(point)).Cast<int?>().FirstOrDefault();
+                }
+            }
+            EmitSignal(SignalName.DispatchRequested, roverId, area.Index, hex);
+            TargetPart = null;
         }
         else
         {
@@ -1340,6 +1363,8 @@ public partial class AreaView : Node2D
         {
             foreach (var building in _campaign.Buildings(area.Index))
             {
+                if (_overlay == RegionViewMode.Hydrology && building.Span == null
+                    && building.DefId is not ("barge_port" or "river_water_intake")) continue;
                 if (!_cellByKey.TryGetValue((area.Index, (ulong)building.ParentHex), out var cell))
                     continue;
 

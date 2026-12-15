@@ -101,22 +101,31 @@ public sealed class CoastWindow
     public static readonly Color Sea = BiomePalette.For("earth.ocean");
     public static readonly Color Land = BiomePalette.For("earth.shore");
 
+    public bool Hydrology { get; set; }
+    private readonly Dictionary<int, Color[]> _classes = new();
+    public static Color ChannelColor(int level) => new(level switch
+    {
+        1 => "c2e9ff", 2 => "68d9ee", 3 => "15c1b6", 4 => "1684d8", _ => "1749af"
+    });
     private readonly Dictionary<int, Color> _riverLand = new();
     public bool AddChannel(int ordinal, RiverNetwork? rivers, ulong cell, WaterKind kind,
         Color land, Func<Vector3, Vector2> project)
     {
         if (kind is WaterKind.Lake or WaterKind.Ocean || rivers?.Get(cell) is not {} parts) return false;
         var vertices = new List<Vector2>();
+        var palette = new List<Color>();
         foreach (var part in parts)
         {
             if (!part.Wet) continue;
             foreach (var p in part.Triangles)
             {
+                palette.Add(ChannelColor(part.Level));
                 double lon = p.X * Math.PI / 180, lat = p.Y * Math.PI / 180;
                 vertices.Add(project(new Vector3((float)(Math.Cos(lat) * Math.Cos(lon)), (float)Math.Sin(lat),
                     (float)(Math.Cos(lat) * Math.Sin(lon)))));
             }
         }
+        _classes.Add(ordinal, palette.ToArray());
         _riverLand.Add(ordinal, land);
         return Add(ordinal, vertices.ToArray());
     }
@@ -130,7 +139,7 @@ public sealed class CoastWindow
     }
 
     public static bool Show(RegionViewMode mode) =>
-        mode is RegionViewMode.Terrain or RegionViewMode.Imagery or RegionViewMode.Biome;
+        mode is RegionViewMode.Hydrology or RegionViewMode.Terrain or RegionViewMode.Imagery or RegionViewMode.Biome;
 
     public Color Base(int ordinal, Color fallback) => _riverLand.TryGetValue(ordinal, out var land)
         ? land : _patches.ContainsKey(ordinal) ? Sea : fallback;
@@ -140,10 +149,12 @@ public sealed class CoastWindow
     {
         if (!_patches.TryGetValue(ordinal, out var points)) return;
         var color = _riverLand.ContainsKey(ordinal) ? new Color("268ad1") : Land;
+        var palette = Hydrology ? _classes.GetValueOrDefault(ordinal) : null;
+        int n = 0;
         foreach (var point in points)
         {
             vertices[index] = transform is null ? point : transform(point);
-            colors[index++] = color;
+            colors[index++] = palette == null ? color : palette[n++];
         }
     }
 }

@@ -2406,6 +2406,7 @@ public partial class Main : Node2D
         RegionViewMode.Terrain => "terrain",
         RegionViewMode.SiteScore => "siteScore",
         RegionViewMode.Buildings => "buildings",
+        RegionViewMode.Hydrology => "hydrology",
         RegionViewMode.Imagery => "color",
         _ => "biome",
     };
@@ -3183,6 +3184,7 @@ public partial class Main : Node2D
 
         _lodProbe = new LodProbe
         {
+            Rivers = _campaign.Rivers,
             Coast = _coast,
             SurfaceMap = _imagery?.LodTexture,
             Visible = false,
@@ -3482,7 +3484,7 @@ public partial class Main : Node2D
         if (!_started || _campaign is null)
             return;
 
-        var result = _campaign.DispatchRover(roverId, regionIndex, hex);
+        var result = _campaign.DispatchRover(roverId, regionIndex, hex, _areaView.TargetPart);
         if (result.Success)
         {
             _campaignService.SetViewState(CaptureView());
@@ -3614,6 +3616,7 @@ public partial class Main : Node2D
     {
         // If the optional sidecar is absent, an imagery request is an explicit
         // request for the analytical biome view rather than a blank overlay.
+        if (mode == RegionViewMode.Hydrology && _campaign.Rivers == null) mode = RegionViewMode.Biome;
         if (mode == RegionViewMode.Imagery && _imagery is null)
             mode = RegionViewMode.Biome;
 
@@ -3757,6 +3760,19 @@ public partial class Main : Node2D
             "F12 screenshot · F5 save · / search · Esc pause", HorizontalAlignment.Left, -1, 11, MutedText);
     }
 
+    private void DrawRiverKey(float y)
+    {
+        if (_campaign.Rivers is not {} rivers) return;
+        for (int level = 1; level <= 5; level++, y += LegendRowHeight)
+        {
+            DrawRect(new Rect2(PanelLeft + 18, y, 12, 12), CoastWindow.ChannelColor(level));
+            string access = level == 1 ? "ford 50%" : level == 2 ? "ford 25%" : "bridge";
+            DrawString(_font, new Vector2(PanelLeft + 38, y + 11),
+                $"{level} · {rivers.Width(level)} m × {rivers.Depth(level)} m · {access}" +
+                (rivers.Navigable(level) ? " · barge" : ""), HorizontalAlignment.Left, -1, 12, AccentText);
+        }
+    }
+
     private void DrawRegionPanel()
     {
         var mode = _regionView.ViewMode;
@@ -3765,6 +3781,7 @@ public partial class Main : Node2D
         {
             RegionViewMode.Biome => Math.Max(1, biomes.Count),
             RegionViewMode.Buildings => 3,
+            RegionViewMode.Hydrology => 5,
             RegionViewMode.Imagery => 3,
             _ => 1,
         };
@@ -3831,6 +3848,9 @@ public partial class Main : Node2D
         var y = PanelTop + 202f;
         switch (mode)
         {
+            case RegionViewMode.Hydrology:
+                DrawRiverKey(y);
+                break;
             case RegionViewMode.Biome:
                 if (biomes.Count == 0)
                 {
@@ -3880,6 +3900,7 @@ public partial class Main : Node2D
         {
             RegionViewMode.Biome => Math.Max(1, biomes.Count),
             RegionViewMode.Buildings => 3,
+            RegionViewMode.Hydrology => 5,
             RegionViewMode.Imagery => 3,
             _ => 1,
         };
@@ -3947,6 +3968,9 @@ public partial class Main : Node2D
         var y = PanelTop + 204f;
         switch (mode)
         {
+            case RegionViewMode.Hydrology:
+                DrawRiverKey(y);
+                break;
             case RegionViewMode.Biome:
                 if (biomes.Count == 0)
                 {
@@ -4133,6 +4157,7 @@ public partial class Main : Node2D
             RegionViewMode.Buildings => colony is null || colony.Count == 0
                 ? 1
                 : Math.Min(colony.Count, MaxColonyRows) + 1,
+            RegionViewMode.Hydrology => 5,
             RegionViewMode.Imagery => 3,
             _ => 1,
         };
@@ -4179,6 +4204,9 @@ public partial class Main : Node2D
         var y = PanelTop + 202f;
         switch (overlay)
         {
+            case RegionViewMode.Hydrology:
+                DrawRiverKey(y);
+                break;
             case RegionViewMode.Biome:
                 if (biomes.Count == 0)
                 {
@@ -4235,6 +4263,7 @@ public partial class Main : Node2D
                 $"elevation · {_managementView.TerrainMinM:N0} – {_managementView.TerrainMaxM:N0} m",
             RegionViewMode.SiteScore =>
                 $"site score · {_managementView.SiteScoreMin:P0} – {_managementView.SiteScoreMax:P0} · {_managementView.SiteScoreMs:F1} ms",
+        RegionViewMode.Hydrology => "river class · width × depth · access",
             RegionViewMode.Imagery => "surface imagery · per-hex colour",
             _ => $"sites · {_managementView.SiteCount} occupied hexes",
         };
@@ -4247,6 +4276,7 @@ public partial class Main : Node2D
             $"elevation · {_regionView.TerrainMinM:N0} – {_regionView.TerrainMaxM:N0} m",
         RegionViewMode.SiteScore =>
             $"site score · {_regionView.SiteScoreMin:P0} – {_regionView.SiteScoreMax:P0} · {_regionView.SiteScoreMs:F1} ms",
+        RegionViewMode.Hydrology => "river class · width × depth · access",
         RegionViewMode.Imagery => "surface imagery · per-hex colour",
         _ => $"sites · {_regionView.SiteCount} occupied hexes",
     };
@@ -4486,12 +4516,14 @@ public partial class Main : Node2D
         RegionViewMode.Terrain => "TERRAIN",
         RegionViewMode.SiteScore => "SITE SCORE",
         RegionViewMode.Buildings => "SITES",
+        RegionViewMode.Hydrology => "HYDROLOGY",
         RegionViewMode.Imagery => "COLOR",
         _ => "BIOME",
     };
 
     private static RegionViewMode ParseOverlay(string overlay) => overlay.ToLowerInvariant() switch
     {
+        "hydrology" => RegionViewMode.Hydrology,
         "terrain" => RegionViewMode.Terrain,
         "score" or "sitescore" => RegionViewMode.SiteScore,
         "buildings" or "building" or "sites" or "site" => RegionViewMode.Buildings,

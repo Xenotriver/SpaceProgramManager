@@ -60,6 +60,9 @@ public partial class SiteView : Node2D
     private CampaignState? _campaign;
     private Guid? _transferId;
 
+    private Bank? _bridgeStart;
+    private string? _bridgeType;
+    private string? _bridgeQuote;
     private BuildingDef? _activeBuilding;
     private readonly List<BuildingDef> _buildingChoices = new();
     private IReadOnlyList<BuildingInstance> _installations = Array.Empty<BuildingInstance>();
@@ -152,15 +155,16 @@ public partial class SiteView : Node2D
         _world = world;
         _tile = tile;
         _hexOrdinal = hexOrdinal;
-        if (_campaign != campaign) _transferId = null;
+        if (_campaign != campaign) { _transferId = null; _bridgeStart = null; }
         _campaign = campaign;
         campaign.MarkVisited(tile.Entry.Index);
 
         _buildingChoices.Clear();
         _buildingChoices.AddRange(registry.All.Values
+            .Where(d => campaign.Rivers != null || !EarthBuildings.RequiresRivers(d.Id))
             .OrderBy(def => def.Category)
             .ThenBy(def => def.Id, StringComparer.Ordinal));
-        _activeBuilding = _buildingChoices.FirstOrDefault();
+        _activeBuilding = _buildingChoices.FirstOrDefault(d => _bridgeStart != null && d.Id == _bridgeType) ?? _buildingChoices.FirstOrDefault();
 
         BuildGeometry();
         RefreshInstallations();
@@ -248,7 +252,22 @@ public partial class SiteView : Node2D
             return false;
         }
 
-        var result = _campaign.TryPlace(_activeBuilding, _tile, _hexOrdinal, cell);
+        var bank = new Bank((ulong)_tile.Cells[_hexOrdinal], cell);
+        bool bridge = EarthBuildings.IsBridge(_activeBuilding.Id);
+        if (bridge && (_bridgeStart == null || _bridgeType != _activeBuilding.Id || _bridgeStart == bank))
+        {
+            var check = _campaign.Preview(_activeBuilding, _tile, _hexOrdinal, cell);
+            if (!check.Success) { EmitSignal(SignalName.PlacementFeedback, false, check.Error); return false; }
+            _bridgeType = _activeBuilding.Id;
+            _bridgeStart = _bridgeStart == bank ? null : bank;
+            EmitSignal(SignalName.PlacementFeedback, true, _bridgeStart == null ? "Bridge cancelled"
+                : "Select opposite bank here or in a neighbouring site · click anchor to cancel");
+            QueueRedraw();
+            return true;
+        }
+        var result = bridge ? _campaign.TryBridge(_activeBuilding, _bridgeStart!.Value, bank)
+            : _campaign.TryPlace(_activeBuilding, _tile, _hexOrdinal, cell);
+        if (result.Success) _bridgeStart = null;
         if (!result.Success)
         {
             _ghostValid = false;
@@ -664,7 +683,10 @@ public partial class SiteView : Node2D
             return;
 
         var cell = _cells[_hovered];
-        var result = _campaign.Preview(_activeBuilding, _tile, _hexOrdinal, cell);
+        var result = _bridgeStart is {} start && _bridgeType == _activeBuilding.Id
+            ? _campaign.TryBridge(_activeBuilding, start, new Bank((ulong)_tile.Cells[_hexOrdinal], cell), true)
+            : _campaign.Preview(_activeBuilding, _tile, _hexOrdinal, cell);
+        _bridgeQuote = EarthBuildings.IsBridge(_activeBuilding.Id) ? result.Warnings.FirstOrDefault() : null;
         _ghostFootprint = result.LocalFootprint;
         _ghostValid = result.Success;
         _ghostError = result.Success ? string.Empty : result.Error;
@@ -828,6 +850,8 @@ public partial class SiteView : Node2D
 
     private void DrawInstallations(float scale)
     {
+        if (_bridgeStart is {} anchor && anchor.Hex == (ulong)_tile.Cells[_hexOrdinal])
+            DrawCellOutline(anchor.Cell, Colors.Gold, 3f, scale);
         foreach (var building in _installations)
         {
             var color = BuildingColor(building.DefId);
@@ -841,6 +865,13 @@ public partial class SiteView : Node2D
             var screen = ToScreen(center, scale);
             var radius = Mathf.Max(5f, _cellRadiusIso * scale * 0.42f);
             var status = BuildingStatusColor(building.MapStatus);
+            if (building.Span is {} span && span.End.Hex == (ulong)building.ParentHex)
+            {
+                var end = ToScreen(IsoProjection.Project(AxialToPlane(span.End.Cell), 0f), scale);
+                DrawLine(screen, end, Colors.Black, 10, true);
+                DrawLine(screen, end, building.HasDamage ? Colors.Red : Colors.Gold, 6, true);
+                DrawCircle(end, radius, status);
+            }
 
             DrawCircle(screen, radius + 2f, new Color(0f, 0f, 0f, 0.75f));
             DrawCircle(screen, radius, status);
@@ -871,11 +902,11 @@ public partial class SiteView : Node2D
         var anchor = ToScreen(IsoProjection.Project(AxialToPlane(cell), 0f), scale)
                      + new Vector2(14f, -10f);
         var hint = HabitatHint();
-        var text = hint ?? (_ghostValid
+        var text = _bridgeQuote ?? hint ?? (_ghostValid
             ? $"{_activeBuilding!.DisplayName} · place"
             : _ghostError);
 
-        if (text.Length > 64)
+        if (_bridgeQuote == null && text.Length > 64)
             text = text[..61] + "...";
 
         DrawString(_font, anchor, text, HorizontalAlignment.Left, -1, 11,

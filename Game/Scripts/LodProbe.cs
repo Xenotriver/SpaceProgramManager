@@ -70,6 +70,7 @@ public partial class LodProbe : Node2D
     }
 
     private BodyWorld _world = null!;
+    public RiverNetwork? Rivers { get; init; }
     public CoastGeometry? Coast { get; init; }
     private H3Index _anchor;
     private Vector3 _center;
@@ -823,6 +824,8 @@ public partial class LodProbe : Node2D
                 ? HexGrid.Region(cells[i], _world.FineResolution)
                 : cells[i];
             var biome = codes is null ? null : _world.Biomes[codes[(ulong)key]];
+            if (Rivers != null && biome?.WaterKind == Sim.Biomes.WaterKind.River
+                && _world.Biomes.TryGetById("earth.plains", out var plains)) biome = plains;
             var land = resolution == _world.FineResolution && biome is not null
                 ? Coast?.Project((ulong)key, biome.WaterKind, project) : null;
             var fill = land is not null ? CoastWindow.Sea :
@@ -834,6 +837,11 @@ public partial class LodProbe : Node2D
                 WriteVertex(Project(ToUnitVector(boundary[v])), fill, vertices, colors);
                 WriteVertex(Project(ToUnitVector(boundary[(v + 1) % boundary.Count])), fill, vertices, colors);
             }
+            if (resolution == _world.FineResolution && Rivers?.Get((ulong)key) is {} parts && biome?.IsWater == false)
+                foreach (var part in parts.Where(p => p.Wet))
+                    foreach (var point in part.Triangles)
+                        WriteVertex(Project(ToUnitVector(new LatLng(point.Y * Math.PI / 180, point.X * Math.PI / 180))),
+                            CoastWindow.ChannelColor(part.Level), vertices, colors);
             if (land is not null)
                 foreach (var vertex in land)
                     WriteVertex(vertex, CoastWindow.Land, vertices, colors);

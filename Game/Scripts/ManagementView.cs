@@ -442,9 +442,10 @@ public partial class ManagementView : Node2D
     public void CycleOverlay()
     {
         var next = (int)Overlay + 1;
-        for (var attempt = 0; attempt < 5; attempt++, next++)
+        for (var attempt = 0; attempt < 6; attempt++, next++)
         {
-            var mode = (RegionViewMode)(next % 5);
+            var mode = (RegionViewMode)(next % 6);
+            if (mode == RegionViewMode.Hydrology && _campaign?.Rivers == null) continue;
             if (mode == RegionViewMode.Imagery && !HasImagery)
                 continue;
 
@@ -680,6 +681,7 @@ public partial class ManagementView : Node2D
 
     private void UpdateFills()
     {
+        _coast.Hydrology = Overlay == RegionViewMode.Hydrology;
         _fills = Overlay switch
         {
             RegionViewMode.Biome => _biomeFills,

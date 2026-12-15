@@ -29,6 +29,7 @@ public enum RegionViewMode
 
     /// <summary>Optional true-colour imagery from the body's sidecar.</summary>
     Imagery = 4,
+    Hydrology = 5,
 }
 
 /// <summary>
@@ -790,9 +791,10 @@ public partial class RegionView : Node2D
     public void CycleViewMode()
     {
         var next = (int)ViewMode + 1;
-        for (var attempt = 0; attempt < 5; attempt++, next++)
+        for (var attempt = 0; attempt < 6; attempt++, next++)
         {
-            var mode = (RegionViewMode)(next % 5);
+            var mode = (RegionViewMode)(next % 6);
+            if (mode == RegionViewMode.Hydrology && _campaign?.Rivers == null) continue;
             if (mode == RegionViewMode.Imagery && !HasImagery)
                 continue;
 
@@ -866,6 +868,7 @@ public partial class RegionView : Node2D
 
     private void UpdateActiveFills()
     {
+        _coast.Hydrology = ViewMode == RegionViewMode.Hydrology;
         _activeFills = ViewMode switch
         {
             RegionViewMode.Terrain => _terrainFills,
