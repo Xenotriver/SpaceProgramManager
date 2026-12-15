@@ -1226,7 +1226,7 @@ public partial class Main : Node2D
             portReady,
             portCapacity,
             portStationed,
-            rows);
+            rows, _campaign.Rivers != null);
     }
 
     private ShellOverlay.MissionView CurrentMissionsView()

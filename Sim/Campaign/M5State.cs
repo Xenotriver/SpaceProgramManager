@@ -94,6 +94,9 @@ public sealed class RoverState
     public ulong? LocationRegion { get; set; }
 
     /// <summary>Decimal H3 fine hex inside the current region.</summary>
+    public int LocationPart { get; set; }
+    public int DestinationPart { get; set; }
+    public Sim.Movement.RegionalRouteLeg[]? Route { get; set; }
     public ulong? LocationHex { get; set; }
 
     /// <summary>Decimal H3 region index the rover is driving toward.</summary>

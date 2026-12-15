@@ -294,7 +294,7 @@ public partial class ShellOverlay : Node2D
         bool PortReady,
         int PortCapacity,
         int PortStationed,
-        IReadOnlyList<RoverFleetRow> Rovers);
+        IReadOnlyList<RoverFleetRow> Rovers, bool Hydrology = false);
 
     /// <summary>Supplies rover state on every draw; the shell owns no game state.</summary>
     public Func<RoverFleetView>? FleetViewProvider { get; set; }
@@ -2178,6 +2178,7 @@ public partial class ShellOverlay : Node2D
 
                 foreach (var model in RoverCatalogue.All)
                 {
+                    if (model == RoverCatalogue.Amphibian && !fleet.Hydrology) continue;
                     var waterborne = model.TerrainMode == TerrainMode.Waterborne;
                     var ready = waterborne ? fleet.PortReady : fleet.GarageReady;
                     var capacity = waterborne ? fleet.PortCapacity : fleet.Capacity;

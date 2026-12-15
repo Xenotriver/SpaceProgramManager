@@ -988,6 +988,7 @@ public sealed class CampaignStore
         Health = rover.Health,
         SpeedKmh = rover.SpeedKmh,
         LocationRegion = HexString(rover.LocationRegion),
+        LocationPart = rover.LocationPart, DestinationPart = rover.DestinationPart, Route = rover.Route,
         LocationHex = HexString(rover.LocationHex),
         DestinationRegion = HexString(rover.DestinationRegion),
         DestinationHex = HexString(rover.DestinationHex),
@@ -1022,6 +1023,7 @@ public sealed class CampaignStore
                 ? stored.SpeedKmh
                 : CampaignDefaults.DefaultRoverSpeedKmh,
             LocationRegion = TryParseHex(stored.LocationRegion, out var region) ? (ulong)region : null,
+            LocationPart = stored.LocationPart, DestinationPart = stored.DestinationPart, Route = stored.Route,
             LocationHex = TryParseHex(stored.LocationHex, out var hex) ? (ulong)hex : null,
             DestinationRegion = TryParseHex(stored.DestinationRegion, out var targetRegion) ? (ulong)targetRegion : null,
             DestinationHex = TryParseHex(stored.DestinationHex, out var targetHex) ? (ulong)targetHex : null,
@@ -1223,7 +1225,10 @@ public sealed class CampaignStore
         public double Health { get; set; } = 100.0;
         public double SpeedKmh { get; set; } = 8.0;
         public string? LocationRegion { get; set; }
-        public string? LocationHex { get; set; }
+        public int LocationPart { get; set; }
+    public int DestinationPart { get; set; }
+    public Sim.Movement.RegionalRouteLeg[]? Route { get; set; }
+    public string? LocationHex { get; set; }
         public string? DestinationRegion { get; set; }
         public string? DestinationHex { get; set; }
         public double? DepartureGameHour { get; set; }

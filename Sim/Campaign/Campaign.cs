@@ -175,6 +175,8 @@ public sealed partial class CampaignState
             ? resolved
             : RoverCatalogue.Mk1;
         var waterborne = model.TerrainMode == TerrainMode.Waterborne;
+        if (model == RoverCatalogue.Amphibian && Rivers == null)
+            return new(RoverActionStatus.WrongTerrain, "Amphibian requires Earth hydrology");
         var facilityDefId = waterborne ? RoverCatalogue.PortDefId : RoverCatalogue.GarageDefId;
         var facilityName = waterborne ? "port" : "garage";
 
@@ -211,7 +213,7 @@ public sealed partial class CampaignState
         }
 
         var stationed = Meta.Rovers.Count(item =>
-            item.LocationRegion == regionIndex && TerrainModeFor(item) == model.TerrainMode);
+            item.LocationRegion == regionIndex && (TerrainModeFor(item) == TerrainMode.Waterborne) == waterborne);
         if (stationed >= capacity)
             return new RoverActionResult(RoverActionStatus.NoCapacity, $"{facilityName} is full");
 
@@ -222,7 +224,16 @@ public sealed partial class CampaignState
         if (speed <= 0.0)
             speed = model.SpeedKmh;
 
-        var namePrefix = waterborne ? "Barge" : "Rover";
+        var namePrefix = waterborne ? "Barge" : model == RoverCatalogue.Amphibian ? "Amphibian" : "Rover";
+        var part = 0;
+        if (Rivers != null)
+        {
+            var facility = facilities[0];
+            var tile = _world.GetRegion(regionIndex);
+            int i = tile.Cells.ToList().FindIndex(h => (ulong)h == (ulong)facility.ParentHex);
+            var ground = Rivers.At(facility.ParentHex, tile.Biome(i, _world.Biomes), facility.LocalCenter);
+            part = waterborne ? ground.Water : ground.Land;
+        }
         rover = new RoverState
         {
             Id = Guid.NewGuid().ToString("D"),
@@ -232,6 +243,7 @@ public sealed partial class CampaignState
             Health = model.Health,
             SpeedKmh = speed,
             LocationRegion = regionIndex,
+            LocationPart = part,
             LocationHex = (ulong)facilities[0].ParentHex,
         };
 
@@ -244,7 +256,7 @@ public sealed partial class CampaignState
     /// Sends an available rover from its current hex to a fine hex in
     /// <paramref name="toRegion"/>. Travel finishes during <see cref="Tick"/>.
     /// </summary>
-    public RoverActionResult DispatchRover(string roverId, ulong toRegion, ulong toHex)
+    public RoverActionResult DispatchRover(string roverId, ulong toRegion, ulong toHex, int? targetPart = null)
     {
         var rover = Meta.Rovers.FirstOrDefault(item => item.Id == roverId);
         if (rover is null)
@@ -260,11 +272,12 @@ public sealed partial class CampaignState
             return new RoverActionResult(RoverActionStatus.NotAvailable,
                 "Surface link offline · check solar storms and relay power");
 
-        var plan = RegionalRoutePlanner.Plan(
-            _world, fromRegion, fromHex, toRegion, toHex, rover.SpeedKmh, TerrainModeFor(rover));
+        var plan = SurfacePlan(rover, toRegion, toHex, targetPart);
         if (plan is null)
             return new RoverActionResult(RoverActionStatus.Unreachable, "destination is unreachable");
 
+        rover.Route = Rivers == null ? null : plan.Legs.ToArray();
+        rover.DestinationPart = plan.LegCount == 0 ? rover.LocationPart : plan.Legs[^1].ToPart;
         rover.Status = RoverStatus.Enroute;
         rover.DepartureGameHour = Meta.GameTimeHours;
         rover.ArrivalGameHour = Meta.GameTimeHours + plan.TotalHours;
@@ -299,8 +312,9 @@ public sealed partial class CampaignState
             && cached.GoalHex == toHex)
             return cached;
 
-        var rebuilt = RegionalRoutePlanner.Plan(
-            _world, fromRegion, fromHex, toRegion, toHex, rover.SpeedKmh, TerrainModeFor(rover));
+        var rebuilt = rover.Route is {} legs
+            ? new RegionalRoutePlan(legs, legs.Sum(l => l.DistanceKm), legs.Sum(l => l.Hours))
+            : SurfacePlan(rover, toRegion, toHex, rover.DestinationPart);
         if (rebuilt is not null)
             _roverRoutes[roverId] = rebuilt;
 
@@ -853,6 +867,8 @@ public sealed partial class CampaignState
         {
             rover.LocationRegion = rover.DestinationRegion;
             rover.LocationHex = rover.DestinationHex;
+            rover.LocationPart = rover.DestinationPart;
+            rover.Route = null;
             rover.DestinationRegion = null;
             rover.DestinationHex = null;
             rover.DepartureGameHour = null;
