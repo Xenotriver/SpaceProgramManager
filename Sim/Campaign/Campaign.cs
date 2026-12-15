@@ -19,6 +19,14 @@ namespace Sim.Campaign;
 /// </summary>
 public sealed partial class CampaignState
 {
+    public RiverNetwork? Rivers { get; private set; }
+    public void EnableHydrology(string id)
+    {
+        if (_world.RiverData is not {} network || network.Id != id)
+            throw new InvalidDataException("Required Earth river data is missing or changed");
+        Rivers = network;
+    }
+
     private readonly BodyWorld _world;
     private readonly BuildingRegistry _registry;
     private readonly SiteScorerConfig _siteConfig;
@@ -364,7 +372,28 @@ public sealed partial class CampaignState
         if (!biome.Buildable)
             return PlacementResult.FailLocal($"Biome {biome.Id} is not buildable", footprint);
 
-        if (!WaterPlacementRules.Allows(def.BuildOnWater, biome))
+        if (Rivers is {} rivers)
+        {
+            foreach (var cell in footprint)
+            {
+                var ground = rivers.At(parentHex, biome, cell);
+                bool allowed = def.Id switch
+                {
+                    "barge_port" => rivers.Navigable(ground.Level),
+                    "river_water_intake" => ground.Bank,
+                    _ => def.BuildOnWater switch
+                    {
+                        WaterPlacement.Required => ground.Water >= 0 && !ground.Bank,
+                        WaterPlacement.Forbidden => ground.Dry,
+                        _ => true,
+                    },
+                };
+                if (!allowed) return PlacementResult.FailLocal("Footprint requires compatible land or water", footprint);
+            }
+            if (biome.WaterKind == WaterKind.River && _world.Biomes.TryGetById("earth.plains", out var plains))
+                biome = plains;
+        }
+        else if (!WaterPlacementRules.Allows(def.BuildOnWater, biome))
             return PlacementResult.FailLocal(
                 $"{WaterPlacementRules.Describe(biome)} violates water placement {def.BuildOnWater}", footprint);
 
@@ -374,7 +403,7 @@ public sealed partial class CampaignState
         if (def.ForbiddenBiomeIds.Contains(biome.Id))
             return PlacementResult.FailLocal($"Biome {biome.Id} is forbidden", footprint);
 
-        var score = tile.ScoreSite(hexOrdinal, _world, _siteConfig, def.BuildOnWater);
+        var score = tile.ScoreSite(hexOrdinal, _world, _siteConfig, Rivers == null ? def.BuildOnWater : WaterPlacement.Allowed);
         if (!score.Factors.Buildable)
             return PlacementResult.FailLocal("Site is not buildable", footprint);
 

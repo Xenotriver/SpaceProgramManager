@@ -165,7 +165,9 @@ public sealed class BodyWorld : IDisposable
         return false;
     }
 
-    public void Dispose() => _tiles.Dispose();
+    private RiverNetwork? _network;
+    public RiverNetwork? RiverData => _network ??= RiverNetwork.Open(this);
+    public void Dispose() { _network?.Dispose(); _tiles.Dispose(); }
 
     private RegionTile Load(RegionEntry entry)
     {
