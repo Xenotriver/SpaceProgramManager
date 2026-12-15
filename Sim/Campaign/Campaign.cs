@@ -397,7 +397,8 @@ public sealed partial class CampaignState
                 var ground = rivers.At(parentHex, biome, cell);
                 bool allowed = def.Id switch
                 {
-                    "barge_port" => rivers.Navigable(ground.Level),
+                    "barge_port" => rivers.Navigable(ground.Level) && (ground.Bank || ground.Level == 6),
+                    "bridge_high" or "bridge_low" => ground.Land >= 0,
                     "river_water_intake" => ground.Bank || (ground.Dry && LakeShore(parentHex, cell)),
                     _ => def.BuildOnWater switch
                     {

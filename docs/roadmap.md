@@ -36,6 +36,12 @@ Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transi
 | Engine factories | **Done (M6 C4b, D60)** | Preset browser, powered FIFO production and campaign inventory; save v5 migrates v1–v4 |
 | Rocket tests | **First M6 vertical slice** | Finished engines assemble into one-stage test rockets; pad-launched vertical flight records apogee in v6 metadata, with v1–v5 migration |
 
+**M7.C15 implemented, awaiting local review (#40).** [Earth hydrology](hydrology.md)
+adds optional classified channels, bank-aware sites and travel, amphibians,
+bridges, ports and intakes for new agencies. v7/v8 campaigns retain legacy
+terrain. The real and synthetic headless district checks passed at 19–127
+regions. Desktop comparison and merge remain with the player.
+
 **M7.C13 complete (#20, vertical tests).** The M6 factory and flight path
 now supports versioned custom engines, material bills, the First Kilometre
 contract and a separate history with a best-apogee record. Orbital and

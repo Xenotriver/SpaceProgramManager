@@ -310,7 +310,7 @@ public partial class ManagementView : Node2D
 
             _biomeIds[i] = biome.Id;
             var river = _coast.AddChannel(i, _campaign?.Rivers, (ulong)cells[i], biome.WaterKind,
-                BiomePalette.For(biome.Id), project);
+                project);
             var mixed = !river && _coast.Add(i, Coast?.Project((ulong)cells[i], biome.WaterKind, project));
             _water[i] = biome.IsWater || mixed;
             _biomeFills[i] = BiomePalette.For(biome.Id);
@@ -859,7 +859,12 @@ public partial class ManagementView : Node2D
                 colors[index++] = facet;
             }
 
-            coast?.Append(i, vertices, colors, ref index, project);
+            if (coast?.HasChannel(i) == true)
+                coast.Append(i, vertices, colors, ref index, point => CoastWindow.Drape(
+                    IsoProjection.Rotate(point, _pivot, cos, sin), center, plane, height, _cornerHeights[i],
+                    .012f * center.DistanceTo(plane[0])));
+            else
+                coast?.Append(i, vertices, colors, ref index, project);
 
             // Only the region rim gets a skirt, keeping the diorama slice look.
             for (var v = 0; v < n; v++)

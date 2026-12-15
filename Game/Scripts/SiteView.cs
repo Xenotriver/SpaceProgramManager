@@ -731,7 +731,7 @@ public partial class SiteView : Node2D
             if (_campaign?.Rivers is {} rivers)
             {
                 var ground = rivers.At(_tile.Cells[_hexOrdinal], biome, cell);
-                parentFill = ground.Bank ? new Color("75bcb5") : ground.Water >= 0 ? new Color("268ad1")
+                parentFill = ground.Bank ? new Color("a5b382") : ground.Water >= 0 ? new Color("268ad1")
                     : BiomePalette.For(biome.WaterKind == WaterKind.River ? "earth.plains" : biome.Id);
             }
             _fills[i] = new Color(
@@ -751,11 +751,44 @@ public partial class SiteView : Node2D
         FitView();
     }
 
+    // Clip the geographic channel to the playable 37-cell disk. This keeps
+    // narrow streams visible even where no local cell is completely wet.
+    private List<Vector2> ChannelMesh()
+    {
+        var result = new List<Vector2>();
+        var hex = _tile.Cells[_hexOrdinal];
+        if (_campaign?.Rivers?.Get(hex) is not {} parts ||
+            _tile.Biome(_hexOrdinal, _world.Biomes).WaterKind is WaterKind.Lake or WaterKind.Ocean)
+            return result;
+        var origin = RiverNetwork.Footprint(hex, default).Centroid.Coordinate;
+        var next = RiverNetwork.Footprint(hex, new LocalCell(1, 0)).Centroid.Coordinate;
+        double scaleX = CellRadius * Math.Sqrt(3) / (next.X - origin.X);
+        double scaleY = scaleX / Math.Cos(origin.Y * Math.PI / 180);
+        foreach (var part in parts.Where(p => p.Wet))
+        foreach (var triangle in part.Triangles.Chunk(3))
+        {
+            var points = triangle.Select(p => new Vector2((float)((p.X - origin.X) * scaleX),
+                (float)((origin.Y - p.Y) * scaleY))).ToArray();
+            foreach (var hexagon in _planeCorners)
+            foreach (var polygon in Geometry2D.IntersectPolygons(points, hexagon))
+            {
+                for (int i = 2; i < polygon.Length; i++)
+                {
+                    result.Add(IsoProjection.Project(polygon[0], 0));
+                    result.Add(IsoProjection.Project(polygon[i-1], 0));
+                    result.Add(IsoProjection.Project(polygon[i], 0));
+                }
+            }
+        }
+        return result;
+    }
+
     private void BuildMesh()
     {
         const int perCell = 18 + 36; // top fan (6 triangles) + six wall quads
-        var vertices = new Vector2[_cells.Length * perCell];
-        var colors = new Color[_cells.Length * perCell];
+        var channel = ChannelMesh();
+        var vertices = new Vector2[_cells.Length * perCell + channel.Count];
+        var colors = new Color[vertices.Length];
         var index = 0;
 
         foreach (var i in _order)
@@ -811,6 +844,11 @@ public partial class SiteView : Node2D
             }
         }
 
+        foreach (var point in channel)
+        {
+            vertices[index] = point;
+            colors[index++] = new Color("268ad1");
+        }
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = vertices;

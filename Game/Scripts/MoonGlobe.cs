@@ -220,6 +220,15 @@ public partial class MoonGlobe : Node2D
         QueueRedraw();
     }
 
+    private Vector3[][] _channels = Array.Empty<Vector3[]>();
+
+    public void SetRivers(RiverNetwork? network)
+    {
+        _channels = network?.GlobeLines.Select(line => line.Select(p => ToUnitVector(
+            new H3.Model.LatLng(p[1] * Math.PI / 180, p[0] * Math.PI / 180))).ToArray()).ToArray() ?? [];
+        QueueRedraw();
+    }
+
     public override void _Draw()
     {
         if (_regions.Length == 0)
@@ -238,6 +247,23 @@ public partial class MoonGlobe : Node2D
         if (_hovered >= 0 && (UsesImagery || _hovered != _selected) && _hovered < _regions.Length)
             DrawOutline(_hovered, new Color(1f, 1f, 1f, 0.75f), 1.5f, scale, origin, cosYaw, sinYaw, cosPitch, sinPitch);
 
+        if (_channels.Length > 0)
+        {
+            var segments = new List<Vector2>();
+            foreach (var channel in _channels)
+            {
+                Vector2? previous = null;
+                foreach (var vertex in channel)
+                {
+                    Rotate(vertex, cosYaw, sinYaw, cosPitch, sinPitch, out float x, out float y, out float z);
+                    if (z <= 0) { previous = null; continue; }
+                    var point = origin + new Vector2(x, -y) * scale;
+                    if (previous.HasValue) { segments.Add(previous.Value); segments.Add(point); }
+                    previous = point;
+                }
+            }
+            if (segments.Count > 0) DrawMultiline(segments.ToArray(), new Color("3399d3"), Mathf.Clamp(_zoom * .6f, 1, 3), true);
+        }
         DrawMarkers(scale, origin, cosYaw, sinYaw, cosPitch, sinPitch);
 
         // Limb: a soft edge so the globe reads as a sphere.

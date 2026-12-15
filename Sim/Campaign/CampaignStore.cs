@@ -1228,9 +1228,9 @@ public sealed class CampaignStore
         public double SpeedKmh { get; set; } = 8.0;
         public string? LocationRegion { get; set; }
         public int LocationPart { get; set; }
-    public int DestinationPart { get; set; }
-    public Sim.Movement.RegionalRouteLeg[]? Route { get; set; }
-    public string? LocationHex { get; set; }
+        public int DestinationPart { get; set; }
+        public Sim.Movement.RegionalRouteLeg[]? Route { get; set; }
+        public string? LocationHex { get; set; }
         public string? DestinationRegion { get; set; }
         public string? DestinationHex { get; set; }
         public double? DepartureGameHour { get; set; }

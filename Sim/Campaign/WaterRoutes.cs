@@ -23,6 +23,17 @@ public sealed partial class CampaignState
         return result;
     }
 
+    public RoutePlan? PreviewLandRoute(RegionTile tile, int from, int to, double speed)
+    {
+        if (Rivers == null) return RegionalRoutePlanner.PlanLocal(_world, tile, from, to, speed);
+        var planner = new WaterRoutes(_world, Rivers, Crossings.ToArray(), TerrainMode.Land, speed, tile.Entry.Index);
+        var plan = planner.Plan(new((ulong)tile.Cells[from], 0), tile.Entry.Index, (ulong)tile.Cells[to], null);
+        if (plan == null) return null;
+        var ids = tile.Cells.Select((h, i) => ((ulong)h, i)).ToDictionary(p => p.Item1, p => p.i);
+        return new(plan.Legs.Select(l => new RouteLeg(ids[l.FromHex], ids[l.ToHex], l.DistanceKm,
+            l.DistanceKm / (l.Hours * speed), l.Hours)).ToArray(), plan.TotalDistanceKm, plan.TotalHours);
+    }
+
     private RegionalRoutePlan? SurfacePlan(RoverState rover, ulong region, ulong hex, int? target)
     {
         var start = new SurfaceNode(rover.LocationHex!.Value, rover.LocationPart);
@@ -35,7 +46,7 @@ public sealed partial class CampaignState
 }
 
 internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing[] bridges,
-    TerrainMode mode, double speed)
+    TerrainMode mode, double speed, ulong? within = null)
 {
     private sealed record Cell(ulong Region, H3Index Index, Biome Biome, double Height, RiverPart[]? Parts)
     {
@@ -45,13 +56,14 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
         public Geometry Shape(int i) => Parts?[i].Shape ?? (_boundary ??= RiverNetwork.Boundary(Index));
     }
 
+    private readonly Dictionary<ulong, RegionTile> _tiles = new();
     private readonly Dictionary<ulong, Cell> _cells = new();
     private Cell Load(ulong id)
     {
         if (_cells.TryGetValue(id, out var cached)) return cached;
         var index = new H3Index(id);
         var region = (ulong)HexGrid.Region(index, world.RegionResolution);
-        var tile = world.GetRegion(region);
+        if (!_tiles.TryGetValue(region, out var tile)) _tiles[region] = tile = world.GetRegion(region);
         for (int i = 0; i < tile.HexCount; i++)
         {
             if ((ulong)tile.Cells[i] != id) continue;
@@ -79,6 +91,7 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
             {
                 if (!span.Open || (span.A != node && span.B != node)) continue;
                 var end = span.A == node ? span.B : span.A;
+                if (within.HasValue && Load(end.Hex).Region != within) continue;
                 double length = Math.Max(.05, span.Channel.Sum(w => rivers.Width(Load(w.Hex).Level(w.Part))) / 1000);
                 yield return (end, length, length / speed, true);
             }
@@ -94,6 +107,7 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
         foreach (var next in HexGrid.Neighbors(a.Index).Append(a.Index))
         {
             var id = (ulong)next;
+            if (within.HasValue && (ulong)HexGrid.Region(next, world.RegionResolution) != within) continue;
             var b = Load(id);
             for (int i = 0; i < b.Count; i++)
             {
@@ -122,6 +136,8 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
         int target = part ?? Enumerable.Range(0, goal.Count).FirstOrDefault(i => Allows(goal.Level(i)), -1);
         if ((uint)target >= goal.Count || !Allows(goal.Level(target))
             || (uint)start.Part >= Load(start.Hex).Count || !Allows(Load(start.Hex).Level(start.Part))) return null;
+        if (goal.Level(target) > 0 && bridges.Any(s => s.Channel.Contains(new(hex, target))
+            && s.Clearance < (mode == TerrainMode.Waterborne ? 5 : 1))) return null;
         var queue = new PriorityQueue<SurfaceNode, double>();
         var best = new Dictionary<SurfaceNode, double> { [start] = 0 };
         var prev = new Dictionary<SurfaceNode, RegionalRouteLeg>();

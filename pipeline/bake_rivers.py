@@ -99,6 +99,15 @@ def records(synthetic, widths):
                 yield cell, parts
 
 
+def globe_lines(synthetic):
+    # The overview only needs major channels. Keep enough samples to follow
+    # the globe's curvature, even along very straight reaches.
+    for line, level in lines(synthetic):
+        if level >= 4:
+            simple = shp.segmentize(shp.simplify(line, .08), 1)
+            yield np.round(shp.get_coordinates(simple), 5).tolist()
+
+
 def bake(root, synthetic=False, widths=WIDTHS, depths=DEPTHS):
     manifest = imagery.read_manifest(root / 'manifest.json')
     if (manifest['body']['key'], manifest['regionResolution'], manifest['fineResolution']) != ('earth', 3, 6):
@@ -119,7 +128,7 @@ def bake(root, synthetic=False, widths=WIDTHS, depths=DEPTHS):
     if not count:
         raise ValueError('No river channels')
     meta = dict(format='spm-rivers', version=1, generatedUtc=manifest['generatedUtc'],
-                cellCount=count, tilesSha256=imagery._sha256(root / manifest['tilesFile']),
+                globe=list(globe_lines(synthetic)), cellCount=count, tilesSha256=imagery._sha256(root / manifest['tilesFile']),
                 source='synthetic' if synthetic else fetch.SOURCES['earth_rivers'].sha256,
                 riversSha256=imagery._sha256(temp))
     header = root / 'rivers.json.part'

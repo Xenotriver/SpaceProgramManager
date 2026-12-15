@@ -107,9 +107,8 @@ public sealed class CoastWindow
     {
         1 => "c2e9ff", 2 => "68d9ee", 3 => "15c1b6", 4 => "1684d8", _ => "1749af"
     });
-    private readonly Dictionary<int, Color> _riverLand = new();
     public bool AddChannel(int ordinal, RiverNetwork? rivers, ulong cell, WaterKind kind,
-        Color land, Func<Vector3, Vector2> project)
+        Func<Vector3, Vector2> project)
     {
         if (kind is WaterKind.Lake or WaterKind.Ocean || rivers?.Get(cell) is not {} parts) return false;
         var vertices = new List<Vector2>();
@@ -126,7 +125,6 @@ public sealed class CoastWindow
             }
         }
         _classes.Add(ordinal, palette.ToArray());
-        _riverLand.Add(ordinal, land);
         return Add(ordinal, vertices.ToArray());
     }
 
@@ -141,14 +139,37 @@ public sealed class CoastWindow
     public static bool Show(RegionViewMode mode) =>
         mode is RegionViewMode.Hydrology or RegionViewMode.Terrain or RegionViewMode.Imagery or RegionViewMode.Biome;
 
-    public Color Base(int ordinal, Color fallback) => _riverLand.TryGetValue(ordinal, out var land)
-        ? land : _patches.ContainsKey(ordinal) ? Sea : fallback;
+    public Color Base(int ordinal, Color fallback) => HasChannel(ordinal)
+        ? fallback : _patches.ContainsKey(ordinal) ? Sea : fallback;
+
+    // Use the same triangular surface as the terrain mesh. Projecting every
+    // river at sea level leaves gaps wherever adjoining cells have relief.
+    public static Vector2 Drape(Vector2 point, Vector2 center, Vector2[] corners,
+        float height, float[] heights, float depth)
+    {
+        var offset = point - center;
+        for (int i = 0; i < corners.Length; i++)
+        {
+            int j = (i + 1) % corners.Length;
+            var a = corners[i] - center;
+            var b = corners[j] - center;
+            float determinant = a.Cross(b);
+            float u = offset.Cross(b) / determinant;
+            float v = a.Cross(offset) / determinant;
+            if (u < -.001f || v < -.001f) continue;
+            var z = height + u * (heights[i] - height) + v * (heights[j] - height);
+            return IsoProjection.Project(point, z - depth);
+        }
+        return IsoProjection.Project(point, height);
+    }
+
+    public bool HasChannel(int ordinal) => _classes.ContainsKey(ordinal);
 
     public void Append(int ordinal, Vector2[] vertices, Color[] colors, ref int index,
         Func<Vector2, Vector2>? transform = null)
     {
         if (!_patches.TryGetValue(ordinal, out var points)) return;
-        var color = _riverLand.ContainsKey(ordinal) ? new Color("268ad1") : Land;
+        var color = HasChannel(ordinal) ? new Color("268ad1") : Land;
         var palette = Hydrology ? _classes.GetValueOrDefault(ordinal) : null;
         int n = 0;
         foreach (var point in points)

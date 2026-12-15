@@ -1,4 +1,21 @@
-# Save format (v8 agency, v6 body shards)
+# Save format (v8/v9 agency, v6 body shards)
+
+## M7.C15 hydrology
+
+New agencies created with matching Earth river data use root v9. The
+`state.riverDataset` value is `1:` followed by the SHA-256 of rivers.bin.
+Before opening any body for play the game checks Earth tile SHA-256,
+timestamp and sidecar checksum. Missing or changed required data stops
+loading before simulation writes. Existing v7/v8 roots never opt in.
+A root cannot be overwritten with a different dataset or generation.
+
+Earth v6 shards in v9 slots add optional `span` data on bridges, including
+the far local cell, bank nodes, wet components and class. The simulation
+reconstructs the crossing to validate it. Vehicles store location and
+destination component numbers plus route legs, durations and bridge flags
+while travelling. Other bodies retain their original rules.
+
+## Legacy agency layout
 
 The playable campaign is a v8 agency slot. Its root `campaign.json` is
 authoritative for the shared UTC clock, treasury, research, contracts, events,

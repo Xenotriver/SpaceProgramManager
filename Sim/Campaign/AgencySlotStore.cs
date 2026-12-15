@@ -74,7 +74,7 @@ public sealed class AgencySlotStore
         }
     }
 
-    public string Create(string name, IReadOnlyDictionary<string, BakeFingerprint> fingerprints)
+    public string Create(string name, IReadOnlyDictionary<string, BakeFingerprint> fingerprints, string? rivers = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Directory.CreateDirectory(RootDirectory);
@@ -85,6 +85,7 @@ public sealed class AgencySlotStore
             directory = Path.Combine(RootDirectory, id);
         } while (Directory.Exists(directory));
         var agency = AgencyCampaign.Create(fingerprints);
+        agency.RiverDataset = rivers;
         agency.Name = name.Trim();
         new AgencyCampaignStore(directory).Save(agency);
         SaveSummary(id, new SlotSummary

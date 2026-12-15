@@ -296,7 +296,7 @@ public partial class RegionView : Node2D
             _craters[i] = record.Crater;
             _water[i] = biome.IsWater;
             var river = _coast.AddChannel(i, _campaign?.Rivers, (ulong)cells[i], biome.WaterKind,
-                BiomePalette.For(biome.Id), project);
+                project);
             var mixed = !river && _coast.Add(i, Coast?.Project((ulong)cells[i], biome.WaterKind, project));
             surface.Include(record.ElevationM, mixed ? WaterKind.Ocean : biome.WaterKind);
             _buildable[i] = biome.Buildable;
@@ -533,7 +533,17 @@ public partial class RegionView : Node2D
             DrawCircle(center, radius + 1.5f, new Color(0f, 0f, 0f, 0.7f));
             DrawCircle(center, radius, color);
 
-            if (installations.Length > 1)
+            if (ViewMode == RegionViewMode.Hydrology)
+            {
+                var labels = installations.Where(b => b.Span != null || b.DefId is "barge_port" or "river_water_intake")
+                    .Select(b => b.Span == null ? (b.DefId == "barge_port" ? "Port" : "Intake")
+                        : b.Status == BuildingStatus.Destroyed ? "Blocked" : b.HasDamage ? "Road closed"
+                        : b.Status != BuildingStatus.Operational || b.Paused ? "Offline"
+                        : b.DefId == "bridge_low" ? "1 m · no barges" : "12 m · open");
+                DrawString(_font, center + new Vector2(radius + 3, 0), string.Join(" · ", labels),
+                    HorizontalAlignment.Left, -1, 12, Colors.White);
+            }
+            else if (installations.Length > 1)
             {
                 DrawString(_font, center + new Vector2(radius + 4f, -radius - 6f),
                     installations.Length.ToString(), HorizontalAlignment.Left, -1, 11,
@@ -890,7 +900,8 @@ public partial class RegionView : Node2D
         _routeFrom = from;
         _selected = to;
 
-        var plan = RegionalRoutePlanner.PlanLocal(_world, _tile, from, to, BaseSpeedKmh);
+        var plan = _campaign == null ? RegionalRoutePlanner.PlanLocal(_world, _tile, from, to, BaseSpeedKmh)
+            : _campaign.PreviewLandRoute(_tile, from, to, BaseSpeedKmh);
         if (plan is null)
         {
             ClearRoute();

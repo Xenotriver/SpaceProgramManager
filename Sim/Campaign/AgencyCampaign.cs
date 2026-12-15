@@ -18,11 +18,12 @@ public sealed class AgencyBodyState
 }
 
 /// <summary>
-/// Authoritative v8 agency metadata. Credits and research are shared; physical
+/// Authoritative v8 and v9 agency metadata. Credits and research are shared; physical
 /// inventory belongs to a body and must be moved by a mission.
 /// </summary>
 public sealed partial class AgencyCampaign
 {
+    public string? RiverDataset { get; set; }
     public string Name { get; set; } = "Agency Campaign";
     public Guid GenerationId { get; init; } = Guid.NewGuid();
     public string ActiveBodyKey { get; set; } = "earth";

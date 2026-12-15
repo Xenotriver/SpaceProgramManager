@@ -16,6 +16,8 @@ public sealed record RiverPart(int Level, Coordinate[] Triangles)
     public Geometry Shape => _shape ??= UnaryUnionOp.Union(Triangles.Chunk(3)
         .Select(t => (Geometry)new Polygon(new LinearRing([t[0], t[1], t[2], t[0]]))).ToArray());
     public bool Wet => Level != 0;
+    public double AreaSquareMetres => Shape.Area * Math.Pow(111195, 2)
+        * Math.Cos(Shape.Centroid.Y * Math.PI / 180);
     public bool Meets(Geometry other) => Shape.IsWithinDistance(other, 1e-8)
         && Shape.Buffer(1e-8, 1).Intersection(other.Boundary).Length > 1e-6;
 }
@@ -34,6 +36,7 @@ public sealed class RiverNetwork : IDisposable
     private readonly BinaryReader _reader;
     private readonly double[] _profiles;
     public string Id { get; }
+    public double[][][] GlobeLines { get; }
     public double Width(int level) => _profiles[level - 1];
     public double Depth(int level) => _profiles[level + 4];
     public bool Navigable(int level) => level == 6 || (level > 0 && Width(level) >= 30 && Depth(level) >= 1.5);
@@ -44,6 +47,15 @@ public sealed class RiverNetwork : IDisposable
         var dir = Path.Combine(world.DataDirectory, world.BodyKey);
         var file = Path.Combine(dir, "rivers.json");
         if (world.BodyKey != "earth" || !File.Exists(file)) return null;
+        try { return Read(world, dir, file); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
+        {
+            throw new InvalidDataException("Malformed Earth river metadata", ex);
+        }
+    }
+
+    private static RiverNetwork Read(BodyWorld world, string dir, string file)
+    {
         var meta = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(file));
         using var tiles = File.OpenRead(Path.Combine(dir, world.Manifest.TilesFile));
         if (meta.GetProperty("format").GetString() != "spm-rivers" || meta.GetProperty("version").GetInt32() != 1
@@ -61,6 +73,9 @@ public sealed class RiverNetwork : IDisposable
         if (hash != meta.GetProperty("riversSha256").GetString())
             throw new InvalidDataException("Damaged river data");
         Id = "1:" + hash;
+        GlobeLines = meta.TryGetProperty("globe", out var lines) ? lines.Deserialize<double[][][]>() ?? [] : [];
+        if (GlobeLines.Any(line => line == null || line.Any(p => p == null || p.Length != 2 || !p.All(double.IsFinite))))
+            throw new InvalidDataException("Invalid river overview");
         stream.Position = 0;
         _reader = new BinaryReader(stream);
         _profiles = Enumerable.Range(0, 10).Select(_ => _reader.ReadDouble()).ToArray();

@@ -305,7 +305,12 @@ public sealed class AreaDiorama
                 vertices[index] = isoCorners[next];
                 colors[index++] = facet;
             }
-            _coast?.Append(i, vertices, colors, ref index, project);
+            if (_coast?.HasChannel(i) == true)
+                _coast.Append(i, vertices, colors, ref index, point => CoastWindow.Drape(
+                    IsoProjection.Rotate(point, _homePivot, cos, sin), center, plane, height, _cornerHeights[i],
+                    .012f * center.DistanceTo(plane[0])));
+            else
+                _coast?.Append(i, vertices, colors, ref index, project);
 
             for (var v = 0; v < n; v++)
             {

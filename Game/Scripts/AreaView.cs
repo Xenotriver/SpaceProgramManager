@@ -445,7 +445,7 @@ public partial class AreaView : Node2D
                 var elevation = tile.ElevationM(ordinal);
                 elevations.Add(elevation);
                 var river = _coast.AddChannel(globalIndex, _campaign?.Rivers, (ulong)cell, biome.WaterKind,
-                    BiomePalette.For(biome.Id), project);
+                    project);
                 var mixed = !river && _coast.Add(globalIndex, Coast?.Project((ulong)cell, biome.WaterKind, project));
                 water.Add(biome.IsWater || mixed);
                 surface.Include(elevation, mixed ? WaterKind.Ocean : biome.WaterKind);
@@ -822,7 +822,7 @@ public partial class AreaView : Node2D
 
         DrawRoverTracks();
         DrawRoverMarkers();
-        if (_overlay is RegionViewMode.Buildings or RegionViewMode.Hydrology)
+        if (_overlay is RegionViewMode.Buildings or RegionViewMode.Hydrology || _campaign.Rivers != null)
             DrawBuildingMarkers();
     }
 
@@ -976,15 +976,22 @@ public partial class AreaView : Node2D
             {
                 var i = area.Cells.MinBy(k => ScreenForCell(k, CurrentScale, _centers[k]).DistanceSquaredTo(position));
                 hex = (ulong)_tiles[i].Cells[_ordinals[i]];
-                if (rivers.Get(hex) is {} parts && !_tiles[i].Biome(_ordinals[i], _world.Biomes).WaterKind.Equals(WaterKind.Lake)
+                if (rivers.Get(hex) is {} parts && _tiles[i].Biome(_ordinals[i], _world.Biomes).WaterKind != WaterKind.Lake
                     && _tiles[i].Biome(_ordinals[i], _world.Biomes).WaterKind != WaterKind.Ocean)
                 {
-                    bool barge = _campaign.Rovers.First(r => r.Id == roverId).DefId == RoverCatalogue.BargeId;
+                    var model = _campaign.Rovers.First(r => r.Id == roverId).DefId;
+                    bool barge = model == RoverCatalogue.BargeId;
                     var delta = position - ScreenForCell(i, CurrentScale, _centers[i]);
+                    if (UsesIsometric && _diorama != null)
+                    {
+                        var plane = IsoProjection.Rotate(IsoProjection.Unproject(delta, 0), Vector2.Zero,
+                            -Mathf.DegToRad(_diorama.CameraDegrees));
+                        delta = new(plane.X, -plane.Y);
+                    }
                     var (lat, lon) = HexGrid.ToLatLon(new H3Index(hex));
                     var point = new NetTopologySuite.Geometries.Point(lon + delta.X / CurrentScale * 180 / Math.PI
                         / Math.Cos(lat * Math.PI / 180), lat - delta.Y / CurrentScale * 180 / Math.PI);
-                    TargetPart = Enumerable.Range(0, parts.Length).Where(p => parts[p].Wet == barge)
+                    TargetPart = Enumerable.Range(0, parts.Length).Where(p => model == RoverCatalogue.Amphibian.Id || parts[p].Wet == barge)
                         .OrderBy(p => parts[p].Shape.Distance(point)).Cast<int?>().FirstOrDefault();
                 }
             }
@@ -1363,7 +1370,7 @@ public partial class AreaView : Node2D
         {
             foreach (var building in _campaign.Buildings(area.Index))
             {
-                if (_overlay == RegionViewMode.Hydrology && building.Span == null
+                if (_overlay != RegionViewMode.Buildings && building.Span == null
                     && building.DefId is not ("barge_port" or "river_water_intake")) continue;
                 if (!_cellByKey.TryGetValue((area.Index, (ulong)building.ParentHex), out var cell))
                     continue;
@@ -1386,6 +1393,26 @@ public partial class AreaView : Node2D
         foreach (var (cell, installations) in groups)
         {
             var center = ScreenForCell(cell, scale, _centers[cell]);
+            if (_campaign.Rivers != null)
+            foreach (var building in installations)
+            {
+                if (building.Span is not {} span) continue;
+                Vector2 Anchor(int index, LocalCell local)
+                {
+                    var offset = new Vector2(Mathf.Sqrt(3) * (local.Q + .5f * local.R), -1.5f * local.R)
+                        * (_flatCellRadius * .13f * scale);
+                    offset = UsesIsometric && _diorama != null
+                        ? IsoProjection.Project(IsoProjection.Rotate(offset, Vector2.Zero, Mathf.DegToRad(_diorama.CameraDegrees)), 0)
+                        : new Vector2(offset.X, -offset.Y);
+                    return ScreenForCell(index, scale, _centers[index]) + offset;
+                }
+                var endRegion = (ulong)HexGrid.Region(new H3Index(span.End.Hex), _world.RegionResolution);
+                if (CellFor(endRegion, span.End.Hex) is not {} last) continue;
+                var firstPoint = Anchor(cell, building.LocalCenter);
+                var lastPoint = Anchor(last, span.End.Cell);
+                DrawLine(firstPoint, lastPoint, Colors.Black, 5, true);
+                DrawLine(firstPoint, lastPoint, building.HasDamage ? Colors.Red : Colors.Gold, 3, true);
+            }
             var color = BuildingStatusColor(AggregateStatus(installations));
             DrawCircle(center, radius + 2f, new Color(0f, 0f, 0f, 0.75f));
             DrawCircle(center, radius, color);

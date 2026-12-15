@@ -58,9 +58,14 @@ public sealed partial class CampaignState
         }
         var from = GroundAt(a, start.Cell);
         var to = GroundAt(b, end.Cell);
-        if (!from.Dry || !to.Dry || (start.Hex == end.Hex && from.Land == to.Land)) return null;
-        var line = new LineString([RiverNetwork.Footprint(a, start.Cell).Centroid.Coordinate,
-            RiverNetwork.Footprint(b, end.Cell).Centroid.Coordinate]);
+        if (from.Land < 0 || to.Land < 0 || (start.Hex == end.Hex && from.Land == to.Land)) return null;
+        Coordinate Anchor(H3Index cell, LocalCell local, Ground ground)
+        {
+            var site = RiverNetwork.Footprint(cell, local);
+            return ground.Dry ? site.Centroid.Coordinate
+                : Rivers.Get(cell)![ground.Land].Shape.Intersection(site).InteriorPoint.Coordinate;
+        }
+        var line = new LineString([Anchor(a, start.Cell, from), Anchor(b, end.Cell, to)]);
         var channel = new List<SurfaceNode>();
         int level = 0;
         var bankLine = RiverNetwork.Boundary(a);
@@ -94,13 +99,14 @@ public sealed partial class CampaignState
         return new(end, new(start.Hex, from.Land), new(end.Hex, to.Land), channel.ToArray(), level);
     }
 
-    public int AffectedBarges(BridgeSpan span) => Rovers.Count(r => TerrainModeFor(r) == TerrainMode.Waterborne
-        && r.Route?.Any(l => span.Channel.Contains(new(l.ToHex, l.ToPart))) == true);
+    public string[] AffectedBarges(BridgeSpan span) => Rovers.Where(r => TerrainModeFor(r) == TerrainMode.Waterborne
+        && r.Route?.Any(l => span.Channel.Contains(new(l.ToHex, l.ToPart))) == true)
+        .Select(r => r.Name).ToArray();
 
     public PlacementResult TryBridge(BuildingDef def, Bank start, Bank end, bool preview = false)
     {
         if (!EarthBuildings.IsBridge(def.Id) || SpanBetween(start, end) is not {} span)
-            return PlacementResult.Fail("Choose dry sites on opposite banks of a single river");
+            return PlacementResult.Fail("Choose sites on opposite banks of a single river");
         var (tile, i) = Locate(new(start.Hex));
         var (other, j) = Locate(new(end.Hex));
         var scaled = span.Scale(def);
@@ -110,7 +116,9 @@ public sealed partial class CampaignState
             return PlacementResult.Fail("This channel already has a bridge");
         var result = preview ? Preview(scaled, tile, i, start.Cell) : Place(scaled, tile, i, start.Cell, span);
         if (!result.Success) return result;
-        string warning = def.Id == "bridge_low" ? $" · blocks barges ({AffectedBarges(span)} routes)" : " · 12 m clearance";
+        var affected = AffectedBarges(span);
+        string warning = def.Id == "bridge_low" ? $" · blocks barges ({affected.Length} routes)" : " · 12 m clearance";
+        if (def.Id == "bridge_low" && affected.Length > 0) warning += " · " + string.Join(", ", affected);
         return result with { Warnings = [$"Class {span.Level} · {scaled.Cost["credits"]:N0} cr · {scaled.Cost["metals"]} metals · {scaled.BuildTimeHours} h{warning}"] };
     }
 
@@ -123,6 +131,48 @@ public sealed partial class CampaignState
             bool collapsed = building.Status == BuildingStatus.Destroyed || building.Health <= 0;
             result.Add(new(span.A, span.B, span.Channel, collapsed ? 0 : building.DefId == "bridge_low" ? 1 : 12,
                 !collapsed && !building.HasDamage && !building.Paused && building.Status == BuildingStatus.Operational));
+        }
+    }
+
+    public void ValidateWaterways()
+    {
+        var ends = new HashSet<Bank>();
+        foreach (var b in _regions.Values.SelectMany(r => r.Buildings))
+        {
+            if (EarthBuildings.IsBridge(b.DefId) != (b.Span != null)
+                || (Rivers == null && EarthBuildings.RequiresRivers(b.DefId)))
+                throw new InvalidDataException("Unexpected river installation");
+            if (b.Span is not {} saved) continue;
+            var span = SpanBetween(new((ulong)b.ParentHex, b.LocalCenter), saved.End);
+            if (span == null || span.A != saved.A || span.B != saved.B || span.Level != saved.Level
+                || saved.Channel == null || !span.Channel.SequenceEqual(saved.Channel) || !ends.Add(saved.End))
+                throw new InvalidDataException("Invalid bridge geometry");
+            var (tile, i) = Locate(new(saved.End.Hex));
+            if (TryGetAt(tile, i, saved.End.Cell, out _))
+                throw new InvalidDataException("Occupied bridge endpoint");
+        }
+        foreach (var rover in Rovers)
+        {
+            if (Rivers == null)
+            {
+                if (rover.Route != null || rover.DefId == RoverCatalogue.Amphibian.Id)
+                    throw new InvalidDataException("Unexpected hydrology vehicle");
+                continue;
+            }
+            if (rover.Status != RoverStatus.Enroute) continue;
+            if (rover.Route == null || rover.ArrivalGameHour == null || rover.LocationHex == null
+                || rover.DestinationHex == null || rover.DestinationRegion == null)
+                throw new InvalidDataException("Missing river route");
+            var node = new SurfaceNode(rover.LocationHex.Value, rover.LocationPart);
+            foreach (var leg in rover.Route)
+            {
+                if (node != new SurfaceNode(leg.FromHex, leg.FromPart) || !double.IsFinite(leg.Hours)
+                    || leg.Hours <= 0 || (uint)leg.ToPart >= (Rivers.Get(leg.ToHex)?.Length ?? 1))
+                    throw new InvalidDataException("Invalid route leg");
+                node = new(leg.ToHex, leg.ToPart);
+            }
+            if (node != new SurfaceNode(rover.DestinationHex.Value, rover.DestinationPart))
+                throw new InvalidDataException("River route destination mismatch");
         }
     }
 

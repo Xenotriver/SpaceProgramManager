@@ -642,7 +642,15 @@ public partial class Main : Node2D
         var last = _settings.LastSlotFor(_world.BodyKey);
         if (last is not null && _catalogue.TryGet(last, _fingerprints)?.State == SlotState.Ok)
             return last;
-        return _catalogue.Create(NextCampaignName(), _fingerprints);
+        return _catalogue.Create(NextCampaignName(), _fingerprints, NewRiverDataset());
+    }
+
+    private string? NewRiverDataset()
+    {
+        if (!_fingerprints.ContainsKey("earth")) return null;
+        if (_world.BodyKey == "earth") return _world.RiverData?.Id;
+        using var earth = OpenBody("earth");
+        return earth.RiverData?.Id;
     }
 
     private void StartCampaign(
@@ -677,6 +685,10 @@ public partial class Main : Node2D
         _agency = _agencyStore is not null && File.Exists(_agencyStore.MetaPath) && !fresh
             ? _agencyStore.Load(_fingerprints)
             : AgencyCampaign.Create(_fingerprints);
+        if (_agencyStore == null || fresh || !File.Exists(_agencyStore.MetaPath))
+            _agency.RiverDataset = NewRiverDataset();
+        if (_agency.RiverDataset is {} expected && NewRiverDataset() != expected)
+            throw new InvalidDataException("Missing or incompatible Earth river dataset");
         if (_agencyStore is not null && (fresh || !File.Exists(_agencyStore.MetaPath)))
         {
             _agency.Name = slotName;
@@ -696,6 +708,8 @@ public partial class Main : Node2D
             GameHour = () => _campaign.Meta.GameTimeHours,
         };
         _campaign = new CampaignState(_world, _registry, siteConfig);
+        if (_world.BodyKey == "earth" && _agency.RiverDataset is {} id)
+            _campaign.EnableHydrology(id);
         _campaignService = new CampaignService(
             _world,
             _campaign,
@@ -707,6 +721,7 @@ public partial class Main : Node2D
         _campaignService.Notified += (message, error) => _shell.PushToast(message, error);
         _campaignService.StatusChanged += QueueRedraw;
 
+        _globe.SetRivers(_campaign.Rivers);
         _regionView.SetCampaign(_campaign);
         _managementView.SetCampaign(_campaign);
 
@@ -729,6 +744,8 @@ public partial class Main : Node2D
                 if (BakeFingerprint.From(world.Manifest) != _agency.Fingerprints[key])
                     throw new InvalidDataException($"Background bake mismatch: {key}");
                 state = new CampaignState(world, BuildingCatalogue.RegistryFor(key));
+                if (key == "earth" && _agency.RiverDataset is {} backgroundId)
+                    state.EnableHydrology(backgroundId);
                 service = new CampaignService(world, state,
                     Path.Combine(slotDirectory, "bodies", _agency.GenerationId.ToString("N"), key),
                     slotId, slotName, saving, fresh: false);
@@ -748,6 +765,8 @@ public partial class Main : Node2D
             _agency.ApplyToBodyMeta(key, state.Meta);
             state.RestoreMeta(state.Meta);
             service.LoadDevelopedRegions();
+            state.ValidateWaterways();
+            state.RouteChanged += message => _shell.PushToast(message, true);
             if (key == KnownBodies.Moon)
                 foreach (var payload in _agency.LunarSurfacePayloads())
                     state.DeployLandedRover(payload);
@@ -1542,7 +1561,7 @@ public partial class Main : Node2D
                     _shell.PushToast("This starting scenario is unavailable.", error: true);
                     return;
                 }
-                var id = _catalogue.Create(NextCampaignName(), _fingerprints);
+                var id = _catalogue.Create(NextCampaignName(), _fingerprints, NewRiverDataset());
                 foreach (var key in _fingerprints.Keys)
                     _settings.SetLastSlot(key, id);
                 ReloadInto(id);
@@ -3959,6 +3978,7 @@ public partial class Main : Node2D
             RegionViewMode.Terrain => "Elevation · low to high",
             RegionViewMode.SiteScore => "Site score · low to high",
             RegionViewMode.Buildings => "Installation status",
+            RegionViewMode.Hydrology => "River class · width × depth · access",
             RegionViewMode.Biome => "Biomes in this area",
             _ => "Surface imagery"
         };

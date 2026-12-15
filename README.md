@@ -499,6 +499,7 @@ pipeline/.venv/Scripts/python pipeline/bake_mars.py --dem 16
 
 # Earth uses Natural Earth / RESOLVE / ETOPO1 / Blue Marble data
 pipeline/.venv/Scripts/python pipeline/bake_earth.py
+pipeline/.venv/Scripts/python pipeline/bake_rivers.py
 pipeline/.venv/Scripts/python pipeline/bake_imagery.py --body=earth --ppd=16
 pipeline/.venv/Scripts/python pipeline/bake_fluid.py --body=earth
 pipeline/.venv/Scripts/python pipeline/bake_coast.py
