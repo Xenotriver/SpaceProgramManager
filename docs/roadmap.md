@@ -41,6 +41,11 @@ now supports versioned custom engines, material bills, the First Kilometre
 contract and a separate history with a best-apogee record. Orbital and
 lunar missions retain their existing launcher and contract systems.
 
+**M7.C9 complete (#16).** Isolated offices retain claims and local service
+at half capacity. A temporary delegate can restore policy contact and capacity
+for an existing office until permanent coverage returns. See
+[local autonomy](architecture.md#local-autonomy-and-delegates).
+
 **M7.C8 complete (#15).** Districts can service, improve and rebuild existing
 installations and replenish supplies. Manual and automatic actions share
 costs. The inspector reports pending and blocked jobs and the last charge.

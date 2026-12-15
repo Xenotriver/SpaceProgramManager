@@ -75,6 +75,27 @@ efficiency and capacity. Otherwise management efficiency equals competence
 times the host's physical capacity fraction. Administrative capacity is
 20 times efficiency at headquarters or 8 times efficiency locally.
 
+## Local autonomy and delegates
+
+Permanent coverage is computed first. A staffed, paid and functional office
+with a permanent connection is Operational. Loss of the host or staff
+suspends operations and preserves claims. Removing the office dissolves its
+jurisdiction. An outage alone never removes infrastructure.
+
+An otherwise working local office outside its SOM coverage is Degraded.
+It continues accruing experience and servicing existing claims with half its
+normal AC. The last received permissions and monthly ceiling still apply.
+Spending also respects current shared district funds, resources and treasury.
+The original supplement expires at month end. Isolated offices cannot change
+policy or request new funds.
+
+With an active parent SOM, F10 gives the assigned local administrator a
+temporary mandate for that office. This restores current policy and full AC.
+The office remains Degraded because permanent coverage is broken. Neither
+isolated nor delegated offices can claim regions or relay coverage. F10
+revokes the mandate. Loss of either endpoint or restoration of permanent
+coverage ends it automatically. No employee is hired or moved.
+
 ## Administrative coverage and jurisdiction
 
 `CampaignState.AdministrativeCoverage(officeId)` returns a snapshot of H3

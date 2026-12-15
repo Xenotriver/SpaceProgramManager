@@ -30,6 +30,13 @@ public sealed partial class CampaignState
         public Dictionary<Guid, HashSet<ulong>> Districts { get; } = new();
         public Dictionary<Guid, IReadOnlyList<ulong>> Direct { get; } = new();
         public Dictionary<ulong, BuildingInstance> Owners { get; } = new();
+        public HashSet<Guid> Autonomous { get; } = new();
+        public HashSet<Guid> Delegated { get; } = new();
+        public bool Working(Guid id) => Direct.ContainsKey(id) || Autonomous.Contains(id) || Delegated.Contains(id);
+        public double Efficiency(BuildingInstance host) => !Working(host.Id) ? 0
+            : host.Office!.Staff!.Competence * host.Capacity * (Autonomous.Contains(host.Id) ? 0.5 : 1);
+        public double Capacity(BuildingInstance host) => Efficiency(host) *
+            (host.Office!.Role == SpecialistRole.SiteOperationsManager ? 20 : 8);
         public bool Covers(Guid parent, ulong region) =>
             Districts.TryGetValue(parent, out var district) && district.Contains(region);
     }
@@ -88,6 +95,7 @@ public sealed partial class CampaignState
             }
             if (additions != null) host.ClaimedRegions = host.ClaimedRegions.Concat(additions).ToArray();
         }
+        ResolveContinuity(network, offices, assignUnclaimed);
         return network;
     }
 
@@ -104,7 +112,7 @@ public sealed partial class CampaignState
     {
         var network = Network();
         return network.Owners.ToDictionary(p => p.Key, p => new AdministrativeAssignment(
-            p.Value.Office!.HeadquartersId ?? p.Value.Id, p.Value.Id, network.Direct.ContainsKey(p.Value.Id)));
+            p.Value.Office!.HeadquartersId ?? p.Value.Id, p.Value.Id, network.Working(p.Value.Id)));
     }
 
     public AdministrativeAssignment? ResponsibleOffice(ulong region, Guid installationId)

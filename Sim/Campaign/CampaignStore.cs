@@ -794,7 +794,8 @@ public sealed class CampaignStore
             State = state.Count > 0 ? state : null,
             Office = building.Office is { } office
                 ? new OfficeDto(office.HeadquartersId, office.SpecialistId, office.Staff,
-                    HexString(office.HeadquartersRegion), building.ClaimedRegions.Select(HexString).ToArray(), building.Budget) : null,
+                    HexString(office.HeadquartersRegion), building.ClaimedRegions.Select(HexString).ToArray(), building.Budget,
+                    office.Isolation, office.DelegateId) : null,
             Failure = building.Failure is null ? null : new FailureDto
             {
                 Cause = building.Failure.Cause,
@@ -1272,7 +1273,7 @@ public sealed class CampaignStore
     }
 
     private sealed record OfficeDto(Guid? HeadquartersId, Guid? SpecialistId, Specialist? Staff,
-        string? HeadquartersRegion, string[]? Claims, DistrictBudget? Budget)
+        string? HeadquartersRegion, string[]? Claims, DistrictBudget? Budget, LocalPolicy? Isolation, Guid? DelegateId)
     {
         public static ulong RegionId(string text) => TryParseHex(text, out var hex) && hex.IsValidCell
             ? (ulong)hex : throw new InvalidDataException("Invalid administrative region.");
@@ -1280,7 +1281,7 @@ public sealed class CampaignStore
         public AdministrationOffice Restore(Guid hostId)
         {
             var office = new AdministrationOffice(HeadquartersId, Staff,
-                HeadquartersRegion == null ? null : RegionId(HeadquartersRegion));
+                HeadquartersRegion == null ? null : RegionId(HeadquartersRegion)) { Isolation = Isolation, DelegateId = DelegateId };
             if (Staff != null && Staff.Id != SpecialistId)
                 throw new InvalidDataException("Specialist identity does not match the office.");
             // M7.C3 stored the assignee ID alone. Preserve it without inventing prior service.

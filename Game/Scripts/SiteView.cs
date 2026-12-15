@@ -340,6 +340,12 @@ public partial class SiteView : Node2D
                     policy.Upgrades ^ (key == Key.F7), policy.Rebuilds ^ (key == Key.F8),
                     policy.Restock ^ (key == Key.F9));
         }
+        else if (key == Key.F10)
+        {
+            result = host.Office?.HeadquartersId is Guid parent
+                ? _campaign.SetTemporaryDelegate(parent, host.Id, host.Office.DelegateId == null)
+                : (false, "Hover over an isolated local office.");
+        }
         else if (key == Key.L)
         {
             result = _campaign.TryReassignRegion(region, host.Id);
@@ -391,9 +397,7 @@ public partial class SiteView : Node2D
             || !_campaign.Registry.TryGet(host.DefId, out var def) || def == null)
             return null;
         if (host.Office == null) return $"U · {name} (−30% housing)";
-        var status = host.Office.Staff == null ? "vacant"
-            : host.Office.Staff.Unpaid ? "unpaid"
-            : _campaign.IsOfficeActive(_tile.Entry.Index, host.Id) ? "active" : "suspended";
+        var status = _campaign.OfficeStatus(_tile.Entry.Index, host.Id);
         return $"{name} · {host.CrewCapacity(def):0.#} crew · {status}";
     }
 
@@ -408,6 +412,21 @@ public partial class SiteView : Node2D
         if (host.Service.Pending is { } job)
             lines.Add($"{job.Kind} · {job.Blocked ?? job.Progress.ToString("P0")}");
         if (host.Office is not { } office) return lines.ToArray();
+        var status = _campaign.OfficeStatus(_tile.Entry.Index, host.Id);
+        if (status == AdministrationStatus.Suspended)
+            lines.Add(host.Paused ? "Resume the habitat" : host.Status != BuildingStatus.Operational || host.Capacity <= 0
+                ? "Restore habitat operation" : office.Staff == null ? "Vacant position" : "Unpaid · restore payroll");
+        if (status == AdministrationStatus.Degraded && office.HeadquartersId is Guid parent)
+        {
+            if (!_campaign.IsOfficeActive(office.HeadquartersRegion ?? _tile.Entry.Index, parent))
+                lines.Add("SOM offline · repair, resume or staff HQ");
+            else
+            {
+                lines.Add("Broken coverage · restore relay offices");
+                lines.Add(office.DelegateId == null ? "F10 appoint temporary delegate" : "F10 end temporary delegation");
+            }
+            lines.Add(office.DelegateId == null ? "Isolated · 50% AC · last policy" : "Temporary SOM link · full AC");
+        }
         if (office.Staff is { } person)
         {
             var efficiency = _campaign.ManagementEfficiency(_tile.Entry.Index, host.Id);
@@ -424,11 +443,22 @@ public partial class SiteView : Node2D
             lines.Add($"AC {work.Load:0.##} / {work.Capacity:0.##} · coordination {work.Coordination:0.#}");
             lines.Add(work.ResponseHours is not double delay ? "Response suspended"
                 : $"{(work.Load > work.Capacity ? "Overloaded" : "Normal")} · response {delay:0.##} game h");
-            lines.Add("L assign this region to this office");
+            if (status == AdministrationStatus.Operational)
+                lines.Add("L assign this region to this office");
+            else if (status == AdministrationStatus.Degraded)
+                lines.Add("Existing claims only");
             lines.Add($"SOM {(office.HeadquartersId ?? host.Id).ToString("N")[..8]} · {budget.Spent:N0} cr spent");
             lines.Add($"{budget.Expenses.Count(e => e.CompletedGameHour != null)} completed operations");
             if (budget.Expenses.LastOrDefault() is { } last)
                 lines.Add($"Last {last.Cause} {last.Credits:N0} cr · hour {last.GameHour:N1}");
+            if (office.Isolation != null)
+            {
+                lines.Add($"Local authority · {budget.Remaining:N0} cr left");
+                lines.Add($"Technical {budget.TechnicalRepairs} · hazards {budget.EnvironmentalRepairs}");
+                lines.Add($"Upkeep {budget.Preventive} · upgrade {budget.Upgrades}");
+                lines.Add($"Rebuild {budget.Rebuilds} · restock {budget.Restock}");
+                return lines.ToArray();
+            }
             lines.Add($"B / Shift+B limit ±10k · {budget.MonthlyLimit:N0} cr/mo");
             lines.Add($"Available {budget.Remaining:N0} · extra {budget.Supplement:N0} cr");
             lines.Add($"P technical {(budget.TechnicalRepairs ? "on" : "off")} · Shift+P hazards {(budget.EnvironmentalRepairs ? "on" : "off")}");

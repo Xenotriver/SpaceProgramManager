@@ -38,6 +38,7 @@ See the development guide for verification commands.
 | Administration | **Done (M7.C3)** — upgrade habitats and staff regional headquarters and local offices |
 | Jurisdiction | **Done (M7.C5)** — connected H3 districts, first claim and manual transfers in Sim |
 | Administrative workload | **Done (M7.C6)** — weighted infrastructure load scales automatic response time |
+| Local autonomy | **M7.C9** — disconnected offices retain claims and operate at half capacity. A temporary delegate can restore SOM contact without expanding coverage. |
 | Infrastructure service | **Done (M7.C8)** — shared permissions for prevention, upgrades, rebuilding and supplies |
 | Test flight program | **Done (M7.C13)** — custom revisions, paid assembly, flight records and First Kilometre |
 | SOM spending | **Done (M7.C7)** — shared monthly limits, repair permissions and funding requests |
@@ -335,6 +336,7 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | `L` | Give the hovered office direct responsibility for its region |
 | `B` / `Shift+B` | Raise or lower the SOM's monthly service limit by 10,000 credits |
 | `P` / `Shift+P` | Toggle automatic technical / environmental repairs for the whole district |
+| `F10` | Appoint or recall the hovered isolated office’s administrator as a temporary SOM delegate |
 | `F6` / `F7` | Toggle preventive service / reliability upgrades over an office |
 | `F8` / `F9` | Toggle rebuilding / supply purchases over an office |
 | `Shift+F6` through `Shift+F9` | Perform the corresponding operation once on the hovered installation. Restock at HQ |

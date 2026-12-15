@@ -112,7 +112,7 @@ public sealed partial class CampaignState
                     infrastructure += Administration.Weights.GetValueOrDefault(def.Category, 1);
         var coordination = host.Office!.HeadquartersId == null
             ? Offices().Count(o => o.Host.Office!.HeadquartersId == host.Id) * Administration.CoordinationCost : 0;
-        var capacity = network.Direct.ContainsKey(host.Id) ? StaffCapacity(host) : 0;
+        var capacity = network.Capacity(host);
         var excess = capacity > 0 ? Math.Max(0, (infrastructure + coordination) / capacity - 1) : 0;
         return new OfficeWorkload(infrastructure, coordination, capacity, capacity <= 0 ? null
             : Administration.BaseResponseHours * (1 + Administration.OverloadSlope * excess));
@@ -128,7 +128,13 @@ public sealed partial class CampaignState
     public DistrictBudget? BudgetFor(Guid officeId)
     {
         var hq = Headquarters(officeId).Host;
-        return hq == null ? null : (hq.Budget ?? new DistrictBudget()).ForMonth(CampaignMonth);
+        if (hq == null) return null;
+        var live = (hq.Budget ?? new DistrictBudget()).ForMonth(CampaignMonth);
+        if (officeId == hq.Id) return live;
+        var (region, host) = Offices().Single(o => o.Host.Id == officeId);
+        var network = Network();
+        return host.Office!.Isolation is { } policy && !network.Covers(hq.Id, region)
+            && !network.Delegated.Contains(officeId) ? policy.Apply(live) : live;
     }
 
     public (bool Success, string Message) SetDistrictPolicy(Guid officeId, double monthlyLimit,
@@ -178,6 +184,10 @@ public sealed partial class CampaignState
     private (bool Success, string Message) UpdateBudget(Guid officeId, DistrictBudget budget, string message)
     {
         var (region, host) = Headquarters(officeId);
+        // Freeze the old instructions before replacing them, even between ticks.
+        var network = Network(assignUnclaimed: true);
+        if (officeId != host.Id && !network.Direct.ContainsKey(officeId) && !network.Delegated.Contains(officeId))
+            return (false, "Restore SOM contact before changing policy.");
         host.Budget = budget;
         Touch(region);
         return (true, message);
@@ -197,11 +207,13 @@ public sealed partial class CampaignState
         // Check the live balance again for every bill, including siblings sharing a SOM.
         foreach (var region in _developed)
         {
-            if (!network.Owners.TryGetValue(region, out var owner) || !network.Direct.ContainsKey(owner.Id)
+            if (!network.Owners.TryGetValue(region, out var owner) || !network.Working(owner.Id)
                 || !headquarters.TryGetValue(owner.Office!.HeadquartersId ?? owner.Id, out var hq)) continue;
             foreach (var building in Buildings(region).OrderBy(b => b.Id))
             {
-                var job = NextService(building, hq.Budget!);
+                var policy = owner.Office!.Isolation;
+                var authorized = policy?.Apply(hq.Budget!) ?? hq.Budget!;
+                var job = NextService(building, authorized);
                 if (job == null)
                 {
                     if (building.Service.Pending != null)
@@ -222,7 +234,9 @@ public sealed partial class CampaignState
                 {
                     var budget = hq.Budget!;
                     var cost = ServiceCost(building, job.Value)["credits"];
-                    if (cost > budget.Remaining)
+                    if (policy != null && cost > authorized.Remaining)
+                        reason = "isolated spending limit";
+                    else if (cost > budget.Remaining)
                     {
                         var waiting = blocked.GetValueOrDefault(hq.Id);
                         blocked[hq.Id] = (waiting.Count + 1, waiting.Cost + cost);

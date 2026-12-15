@@ -63,6 +63,16 @@ M7.C6 adds optional `failure.responseProgress` in [0,1], default zero.
 Workload and response hours are derived. Old region claims remain valid
 after removal of the capacity gate.
 
+M7.C9 adds two mutually exclusive optional local office fields.
+`isolation` stores the last authorized month, limit, supplement and six
+service permissions. Only HQ holds the ledger. `delegateId` identifies the
+assigned local specialist temporarily representing the parent SOM.
+Invalid amounts, months, mismatched delegates and either field on HQ
+are rejected. On older shards both fields default to absent. Once all
+regions load, permanent coverage is recomputed. Isolated offices without
+a snapshot start with the current SOM policy. Restored coverage clears
+both fields. The next save persists the result without a version change.
+
 M7.C8 adds optional preventive, upgrades, rebuilds and restock flags to the
 HQ budget. Missing flags are false. Optional installation `service` stores
 the permanent upgrade, protection expiry in game hours, pending job kind,
