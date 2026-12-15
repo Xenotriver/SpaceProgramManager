@@ -101,6 +101,26 @@ public sealed class CoastWindow
     public static readonly Color Sea = BiomePalette.For("earth.ocean");
     public static readonly Color Land = BiomePalette.For("earth.shore");
 
+    private readonly Dictionary<int, Color> _riverLand = new();
+    public bool AddChannel(int ordinal, RiverNetwork? rivers, ulong cell, WaterKind kind,
+        Color land, Func<Vector3, Vector2> project)
+    {
+        if (kind is WaterKind.Lake or WaterKind.Ocean || rivers?.Get(cell) is not {} parts) return false;
+        var vertices = new List<Vector2>();
+        foreach (var part in parts)
+        {
+            if (!part.Wet) continue;
+            foreach (var p in part.Triangles)
+            {
+                double lon = p.X * Math.PI / 180, lat = p.Y * Math.PI / 180;
+                vertices.Add(project(new Vector3((float)(Math.Cos(lat) * Math.Cos(lon)), (float)Math.Sin(lat),
+                    (float)(Math.Cos(lat) * Math.Sin(lon)))));
+            }
+        }
+        _riverLand.Add(ordinal, land);
+        return Add(ordinal, vertices.ToArray());
+    }
+
     public bool Add(int ordinal, Vector2[]? points)
     {
         if (points is null) return false;
@@ -112,16 +132,18 @@ public sealed class CoastWindow
     public static bool Show(RegionViewMode mode) =>
         mode is RegionViewMode.Terrain or RegionViewMode.Imagery or RegionViewMode.Biome;
 
-    public Color Base(int ordinal, Color fallback) => _patches.ContainsKey(ordinal) ? Sea : fallback;
+    public Color Base(int ordinal, Color fallback) => _riverLand.TryGetValue(ordinal, out var land)
+        ? land : _patches.ContainsKey(ordinal) ? Sea : fallback;
 
     public void Append(int ordinal, Vector2[] vertices, Color[] colors, ref int index,
         Func<Vector2, Vector2>? transform = null)
     {
         if (!_patches.TryGetValue(ordinal, out var points)) return;
+        var color = _riverLand.ContainsKey(ordinal) ? new Color("268ad1") : Land;
         foreach (var point in points)
         {
             vertices[index] = transform is null ? point : transform(point);
-            colors[index++] = Land;
+            colors[index++] = color;
         }
     }
 }

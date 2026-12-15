@@ -286,13 +286,17 @@ public partial class RegionView : Node2D
         {
             var record = _tile[i];
             var biome = world.Biomes[record.BiomeCode];
+            if (_campaign?.Rivers != null && biome.WaterKind == WaterKind.River
+                && world.Biomes.TryGetById("earth.plains", out var plains)) biome = plains;
 
             _biomeFills[i] = BiomePalette.For(biome.Id);
             _biomeIds[i] = biome.Id;
             _elevations[i] = record.ElevationM;
             _craters[i] = record.Crater;
             _water[i] = biome.IsWater;
-            var mixed = _coast.Add(i, Coast?.Project((ulong)cells[i], biome.WaterKind, project));
+            var river = _coast.AddChannel(i, _campaign?.Rivers, (ulong)cells[i], biome.WaterKind,
+                BiomePalette.For(biome.Id), project);
+            var mixed = !river && _coast.Add(i, Coast?.Project((ulong)cells[i], biome.WaterKind, project));
             surface.Include(record.ElevationM, mixed ? WaterKind.Ocean : biome.WaterKind);
             _buildable[i] = biome.Buildable;
 
@@ -572,6 +576,7 @@ public partial class RegionView : Node2D
 
     private void DrawFluid(float scale)
     {
+        if (_campaign?.Rivers != null) return;
         if (_fluid is null || _tile is null)
             return;
 

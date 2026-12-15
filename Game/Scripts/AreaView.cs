@@ -433,6 +433,8 @@ public partial class AreaView : Node2D
                 imageryFills[globalIndex] = regionImagery[ordinal];
 
                 var biome = world.Biomes[tile.BiomeCode(ordinal)];
+                if (_campaign?.Rivers != null && biome.WaterKind == WaterKind.River
+                    && world.Biomes.TryGetById("earth.plains", out var plains)) biome = plains;
                 var color = BiomePalette.For(biome.Id);
                 if (regionIndex != centerRegion)
                     color = new Color(color.R * 0.72f, color.G * 0.72f, color.B * 0.72f, 1f);
@@ -442,7 +444,9 @@ public partial class AreaView : Node2D
 
                 var elevation = tile.ElevationM(ordinal);
                 elevations.Add(elevation);
-                var mixed = _coast.Add(globalIndex, Coast?.Project((ulong)cell, biome.WaterKind, project));
+                var river = _coast.AddChannel(globalIndex, _campaign?.Rivers, (ulong)cell, biome.WaterKind,
+                    BiomePalette.For(biome.Id), project);
+                var mixed = !river && _coast.Add(globalIndex, Coast?.Project((ulong)cell, biome.WaterKind, project));
                 water.Add(biome.IsWater || mixed);
                 surface.Include(elevation, mixed ? WaterKind.Ocean : biome.WaterKind);
 
@@ -1243,6 +1247,7 @@ public partial class AreaView : Node2D
     private void CacheFluid()
     {
         _riverStrokes.Clear();
+        if (_campaign?.Rivers != null) return;
         if (_fluid is null || _areas.Count == 0)
             return;
 

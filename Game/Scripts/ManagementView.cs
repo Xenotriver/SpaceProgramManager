@@ -305,9 +305,13 @@ public partial class ManagementView : Node2D
         {
             var record = _tile[i];
             var biome = world.Biomes[record.BiomeCode];
+            if (_campaign?.Rivers != null && biome.WaterKind == WaterKind.River
+                && world.Biomes.TryGetById("earth.plains", out var plains)) biome = plains;
 
             _biomeIds[i] = biome.Id;
-            var mixed = _coast.Add(i, Coast?.Project((ulong)cells[i], biome.WaterKind, project));
+            var river = _coast.AddChannel(i, _campaign?.Rivers, (ulong)cells[i], biome.WaterKind,
+                BiomePalette.For(biome.Id), project);
+            var mixed = !river && _coast.Add(i, Coast?.Project((ulong)cells[i], biome.WaterKind, project));
             _water[i] = biome.IsWater || mixed;
             _biomeFills[i] = BiomePalette.For(biome.Id);
 
@@ -902,6 +906,7 @@ public partial class ManagementView : Node2D
 
     private void DrawFluid(float scale)
     {
+        if (_campaign?.Rivers != null) return;
         if (_fluid is null || _tile is null || _isoCenters.Length != _ordinalByIndex.Count)
             return;
 

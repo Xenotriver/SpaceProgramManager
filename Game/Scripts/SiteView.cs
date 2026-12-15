@@ -680,7 +680,7 @@ public partial class SiteView : Node2D
         _isoCorners = new Vector2[_cells.Length][];
         _fills = new Color[_cells.Length];
 
-        var parentFill = BiomePalette.For(_world.Biomes[_tile[_hexOrdinal].BiomeCode].Id);
+        var biome = _world.Biomes[_tile[_hexOrdinal].BiomeCode];
 
         for (var i = 0; i < _cells.Length; i++)
         {
@@ -705,6 +705,13 @@ public partial class SiteView : Node2D
             // Deterministic subtle variation keeps the tray readable without
             // pretending the parent hex has sub-cell elevation data.
             var shade = 0.84f + 0.04f * ((cell.Q - cell.R + 9) % 3);
+            var parentFill = BiomePalette.For(biome.Id);
+            if (_campaign?.Rivers is {} rivers)
+            {
+                var ground = rivers.At(_tile.Cells[_hexOrdinal], biome, cell);
+                parentFill = ground.Bank ? new Color("75bcb5") : ground.Water >= 0 ? new Color("268ad1")
+                    : BiomePalette.For(biome.WaterKind == WaterKind.River ? "earth.plains" : biome.Id);
+            }
             _fills[i] = new Color(
                 parentFill.R * shade,
                 parentFill.G * shade,
