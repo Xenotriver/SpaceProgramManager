@@ -395,16 +395,27 @@ one-based position defines the permanent body-local ID `custom-vN`.
 Older saves start empty. Load validates revisions before resolving tooling,
 queues, inventory and vehicles. First Kilometre uses the existing contract
 progress and reward flag with counter `mission:vertical-test`.
+before demolition; completed units stay in inventory. An invalid
+queue or unsupported preset id refuses metadata loading. Designer edits, TEST
+runs and thrust curves remain outside the save.
 
 Tooling is a separate, prepaid action on a finished factory. It costs 25% of
 the selected preset's credits (rounded up) and 50% of its metals (rounded up);
 changing tooling uses the new preset's cost and requires an empty queue.
-Experience resets on changeover. Each completed engine with matching tooling
-adds one experience point, capped at 10. New orders take
-`preset.hours × (1 − 0.025 × min(completed, 10))` hours; their remaining work
-is fixed when queued, so later learning never rewrites prepaid orders.
+Changeover retains half of experience, rounded down. Each completed engine with matching tooling
+adds one experience point, capped at 10. At the first positive work step,
+duration becomes `preset.hours × (1 − 0.025 × min(completed, 10))` hours.
+
+M7.C11 adds an optional v6 `reservation` object to each waiting order.
+Its `credits` and `metals` must match the prepaid catalogue price. Waiting
+orders require tooling, form a contiguous queue suffix and carry a positive
+estimate in `remainingHours`. Starting work removes the reservation and
+replaces that estimate with actual remaining work. Earlier files lack
+reservations and retain their committed work with no retroactive refund.
+No metadata rewrite occurs on read. Fingerprints and slot caches are unchanged.
 Production still needs an operational, powered, unpaused factory. Cancelling
-orders does not refund payment or erase tooling; demolition discards tooling.
+returns reserved credits and metals once. Started work and tooling costs
+are sunk. Demolition discards tooling.
 Old v5 queues without `factoryTooling` are grandfathered: they finish with
 their stored work and costs, but new orders need installed tooling. Missing
 tooling means no tooling, not a corrupt save. Invalid tooling or a queue that

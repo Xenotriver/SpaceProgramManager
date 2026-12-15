@@ -126,6 +126,10 @@ mouse for the same actions.
 
 **Hardware designer**
 
+The editor uses the [simulation input ranges](docs/architecture.md#hardware-designer-input-audit-m7c12).
+Liquid designs support one to four chambers. Test mass uses a logarithmic
+slider. Exact entry shows the range for the selected parameter.
+
 `↑`/`↓` selects a control, `←`/`→` steps a slider or cycles a dropdown, and
 `#` (or `Enter`) opens exact numeric entry; typed values stick until a drag or
 arrow key snaps them to the control step. Pressure-fed/turbopump liquids use
@@ -159,7 +163,10 @@ and orbital launchers still use catalogue engines.
 Each factory holds up to eight prepaid orders. Return to the map and run the clock
 to produce them; finished units go to campaign inventory. You can see the count
 for each design by changing the selected preset. Cancel pending orders before
-demolishing a factory; cancellation requires confirmation and gives no refund.
+demolishing a factory. Confirming cancellation returns credits and metals for
+unstarted orders. Earlier saves treat existing orders as committed. Each
+completed unit cuts the next production duration by 2.5% up to 25%, even in a batch.
+Retooling keeps half the experience points, rounded down.
 `H` → `P` (**Presets**) loads a catalogue design for transient testing.
 `H` → `F` → **Test rockets** assembles one finished engine into a one-stage
 vehicle; an operational landing/offshore pad can launch a vertical test and

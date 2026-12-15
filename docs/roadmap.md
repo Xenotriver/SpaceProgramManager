@@ -45,6 +45,13 @@ lunar missions retain their existing launcher and contract systems.
 installations and replenish supplies. Manual and automatic actions share
 costs. The inspector reports pending and blocked jobs and the last charge.
 
+**M7.C12 complete (#19).** The editor and evaluator share [input bounds](architecture.md#hardware-designer-input-audit-m7c12).
+Manual chamber counts, a logarithmic mass control and fitted previews
+support designs across the existing catalogue and simulation range.
+
+**M7.C11 complete (#18).** Engine orders use current experience when work
+starts. Cancellation refunds unused reservations. Changeovers retain half
+of experience, rounded down. Background production follows the same rules.
 **M7.C7 complete (#14).** SOM districts share a calendar-month spending
 limit and technical and environmental repair permissions. Site controls
 change recurring limits, grant one-time supplements and decline requests.
@@ -672,8 +679,8 @@ time. Partial progress and the single settlement survive save/reload in v5.
 **Factory tooling slice (2026-12-05):** build a factory → install tooling for a
 chosen engine → produce units with efficiency improving gradually through
 repeated work. Tooling costs 25% of a preset's credits plus 50% of its metals
-(both rounded up); changeover requires an empty queue and resets experience.
-Each completed matching engine reduces work for *new* orders by 2.5% up to
+(both rounded up); changeover requires an empty queue and now retains half of experience (M7.C11).
+Each completed matching engine reduces work for subsequent starts by 2.5% up to
 10 units (25% maximum). Optional v5 metadata persists tooling and experience;
 old paid queues remain playable without retroactive charges. The factory screen's
 Install tooling action now dispatches to the campaign and refreshes the UI

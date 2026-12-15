@@ -2636,10 +2636,10 @@ public partial class ShellOverlay : Node2D
         rows.Add(new RowSpec(matchingTooling ? "Tooling installed" : "Install tooling",
             matchingTooling
                 ? $"{factory!.CompletedWithTooling}/{EngineFactoryState.LearningUnits} units learned · next {CampaignState.ProductionHours(preset, factory.CompletedWithTooling):0.##} h"
-                : $"{toolingCost.Credits:N0} cr · {toolingCost.Metals} metals · clears experience on changeover",
+                : $"{toolingCost.Credits:N0} cr · {toolingCost.Metals} metals · retains half of experience (rounded down)",
             null, factory is { CanQueue: true, Queue.Count: 0 } && !matchingTooling,
             ShellCommand.InstallEngineTooling, $"{factory?.Id:D}|{preset.Id}"));
-        rows.Add(new RowSpec("Queue one engine", "Paid upfront · requires matching tooling.",
+        rows.Add(new RowSpec("Queue one engine", "Prepaid · duration locks when work starts.",
             null, factory is { CanQueue: true, Queue.Count: < EngineFactoryState.QueueCapacity } && matchingTooling, ShellCommand.QueueEngine,
             $"{factory?.Id:D}|{preset.Id}"));
 
@@ -2647,6 +2647,16 @@ public partial class ShellOverlay : Node2D
         var progress = queued > 0 && factory is not null
             ? $"{designs.FirstOrDefault(p => p.Id == factory.Queue[0].PresetId)?.Name} · {factory.Queue[0].RemainingHours:0.##} h of work left"
             : "No pending work";
+        var progress = "No pending work";
+        var refundable = factory?.Queue.Count(order => order.Reservation != null) ?? 0;
+        if (factory != null && queued > 0)
+        {
+            var head = factory.Queue[0];
+            var design = EnginePresetCatalogue.Find(head.PresetId)!;
+            progress = head.Reservation == null
+                ? $"{design.Name} · {head.RemainingHours:0.##} h left"
+                : $"{design.Name} · waiting · {CampaignState.ProductionHours(design, factory.CompletedWithTooling):0.##} h at current efficiency";
+        }
         rows.Add(new RowSpec($"Production queue · {queued}/{EngineFactoryState.QueueCapacity}", progress,
             null, false, ShellCommand.None, null));
         rows.Add(new RowSpec("Campaign inventory", $"Finished {preset.Name} units",
@@ -2663,7 +2673,7 @@ public partial class ShellOverlay : Node2D
         rows.Add(new RowSpec("Test rockets", "Assemble an engine, then launch it from an operational pad.",
             $"{view?.Rockets.Count ?? 0}  ›", true, ShellCommand.None, "screen:rockets"));
         rows.Add(new RowSpec(queued > 0 && _confirmQueueCancellation == factory?.Id ? "Confirm cancellation" : "Cancel all orders",
-            "No refund. Finished units stay in inventory.", null, queued > 0,
+            $"{refundable} unstarted orders refunded in full. Committed work is lost.", null, queued > 0,
             ShellCommand.CancelEngineQueue, factory?.Id.ToString("D")));
         rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
     }

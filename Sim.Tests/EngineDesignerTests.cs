@@ -421,6 +421,59 @@ public class EngineDesignerTests
     }
 
     [Fact]
+    public void InputRanges_MapBothEndpointsAndRoundTripAcrossScales()
+    {
+        foreach (var range in new[] { DesignLimits.TestPropellantMassKg, DesignLimits.TargetLStarM,
+                     DesignLimits.ExitFor(45.75), DesignLimits.ChamberLengthMm })
+        {
+            Assert.Equal(range.Min, range.FromFraction(0));
+            Assert.Equal(range.Max, range.FromFraction(1));
+            Assert.Equal(range.Min, range.Clamp(double.NaN));
+            Assert.Equal(range.Min, range.Clamp(double.NegativeInfinity));
+            Assert.Equal(range.Max, range.Clamp(double.MaxValue));
+            foreach (var f in new[] { 0.01, 0.25, 0.5, 0.99 })
+                Assert.Equal(f, range.Fraction(range.FromFraction(f)), 10);
+        }
+        Assert.Equal(0.6, DesignLimits.TestPropellantMassKg.Fraction(1000), 10);
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 6)]
+    [InlineData(double.PositiveInfinity, 6)]
+    [InlineData(double.MaxValue, 601)]
+    [InlineData(-1, 6)]
+    public void ExitLimitUsesNormalizedThroatAndIsIdempotent(double throat, double expected)
+    {
+        var design = new EngineDesign { ThroatDiameterMm = throat, ExitDiameterMm = double.NaN }.Normalized();
+        Assert.Equal(expected, design.ExitDiameterMm);
+        Assert.Equal(design, design.Normalized());
+        Assert.True(double.IsFinite(EngineEvaluator.Evaluate(design).ThrustN));
+    }
+
+    [Fact]
+    public void LargeInputsSurviveEditingAndProduceFiniteResults()
+    {
+        var large = new EngineDesign
+        {
+            ChamberLengthMm = 3000, ChamberDiameterMm = 1200, ChamberPressureBar = 120,
+            InjectorPressureDropBar = 40, TestPropellantMassKg = 100000, TargetLStarM = 20,
+            NozzleLengthMm = 4000, ExitDiameterMm = 3000, ThroatDiameterMm = 600
+        };
+        var solid = EngineDesign.SolidDefault with
+        {
+            GrainOuterDiameterMm = 2000, GrainLengthMm = 6000, GrainWebMm = 900
+        };
+        foreach (var design in new[] { large, large with { ChamberMode = ChamberSizingMode.TargetLStar }, solid })
+        {
+            Assert.Equal(design, design.Normalized());
+            var result = EngineEvaluator.Evaluate(design);
+            Assert.All(new[] { result.ThrustN, result.BurnTimeS, result.TotalImpulseNs,
+                result.CostCredits, result.Reliability }, value => Assert.True(double.IsFinite(value)));
+            Assert.All(result.Contour.Samples, p => Assert.True(double.IsFinite(p.RadiusMm)));
+        }
+    }
+
+    [Fact]
     public void Evaluate_BadDesignClampsInputsInsteadOfProducingNaNs()
     {
         var result = EngineEvaluator.Evaluate(new EngineDesign

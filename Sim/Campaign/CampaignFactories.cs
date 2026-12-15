@@ -3,7 +3,12 @@ using Sim.Hardware;
 
 namespace Sim.Campaign;
 
-public sealed record EngineProductionOrder(string PresetId, double RemainingHours);
+public sealed record EngineReservation(int Credits, int Metals);
+
+// While reserved, RemainingHours is an estimate for older readers. Absence of
+// a reservation denotes committed work, including all pre-M7.C11 orders.
+public sealed record EngineProductionOrder(string PresetId, double RemainingHours,
+    EngineReservation? Reservation = null);
 
 public sealed class EngineFactoryState
 {
@@ -111,7 +116,7 @@ public sealed partial class CampaignState
         state ??= new EngineFactoryState();
         Meta.EngineFactories[installationId] = state;
         state.ToolingPresetId = preset.Id;
-        state.CompletedWithTooling = 0;
+        state.CompletedWithTooling /= 2;
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         message = $"Installed {preset.Name} tooling.";
         return true;
@@ -154,7 +159,8 @@ public sealed partial class CampaignState
         if (!TryPay(new Dictionary<string, double> { ["credits"] = preset.Credits, ["metals"] = preset.Metals }, out message))
             return false;
 
-        state.Orders.Add(new EngineProductionOrder(preset.Id, ProductionHours(preset, state.CompletedWithTooling)));
+        state.Orders.Add(new EngineProductionOrder(preset.Id, ProductionHours(preset, state.CompletedWithTooling),
+            new EngineReservation(preset.Credits, preset.Metals)));
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         message = $"Queued {preset.Name}.";
         return true;
@@ -169,6 +175,12 @@ public sealed partial class CampaignState
         if (Factory(installationId) is not { Queue.Count: > 0 } state)
             return false;
 
+        foreach (var order in state.Orders)
+        {
+            if (order.Reservation is not { } unused) continue;
+            Meta.Credits += unused.Credits;
+            Meta.Stockpile["metals"] = Meta.Stockpile.GetValueOrDefault("metals") + unused.Metals;
+        }
         state.Orders.Clear();
         if (state.ToolingPresetId is null)
             Meta.EngineFactories.Remove(installationId);
@@ -188,21 +200,26 @@ public sealed partial class CampaignState
         while (hours > 0 && factory.Orders.Count > 0)
         {
             var order = factory.Orders[0];
+            var count = Meta.EngineInventory.GetValueOrDefault(order.PresetId);
+            if (count == long.MaxValue) return;
+
+            if (order.Reservation != null)
+            {
+                var preset = EnginePresetCatalogue.Find(order.PresetId)!;
+                order = new EngineProductionOrder(preset.Id, ProductionHours(preset, factory.CompletedWithTooling));
+            }
             if (order.RemainingHours - hours > 1e-9)
             {
                 factory.Orders[0] = order with { RemainingHours = order.RemainingHours - hours };
                 return;
             }
 
-            var count = Meta.EngineInventory.GetValueOrDefault(order.PresetId);
-            if (count == long.MaxValue)
-                return;
-
             Meta.EngineInventory[order.PresetId] = count + 1;
             factory.Orders.RemoveAt(0);
             if (factory.ToolingPresetId == order.PresetId && factory.CompletedWithTooling < EngineFactoryState.LearningUnits)
                 factory.CompletedWithTooling++;
             hours -= order.RemainingHours;
+            if (hours < 1e-9) break; // Rounding residue must not consume the next reservation.
         }
 
         if (factory.Orders.Count == 0 && factory.ToolingPresetId is null)
