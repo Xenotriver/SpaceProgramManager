@@ -16,7 +16,8 @@ public sealed record RegionEntry(
     byte DominantBiomeCode,
     int HexCount,
     long Offset,
-    int Length);
+    int Length,
+    int OreGradeV1 = 20);
 
 /// <summary>
 /// Parsed <c>data/&lt;body&gt;/manifest.json</c> (format v1).
@@ -203,12 +204,14 @@ public sealed class BodyManifest
             if (entry.DominantBiome < 0 || entry.DominantBiome > byte.MaxValue)
                 throw new InvalidDataException($"{source}: region {index} has an invalid dominant biome code.");
 
+            if (entry.OreGradeV1 is < 1 or > 100)
+                throw new InvalidDataException($"{source}: region {index} has an invalid ore grade.");
             regions.Add(new RegionEntry(
                 index,
                 (byte)entry.DominantBiome,
                 entry.HexCount,
                 entry.Offset,
-                entry.Length));
+                entry.Length, entry.OreGradeV1));
         }
 
         return regions;
@@ -304,6 +307,8 @@ public sealed class BodyManifest
         public JsonElement Index { get; set; }
 
         public int DominantBiome { get; set; }
+
+        public int OreGradeV1 { get; set; } = 20;
 
         public int HexCount { get; set; }
 

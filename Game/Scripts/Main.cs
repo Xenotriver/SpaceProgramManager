@@ -392,6 +392,9 @@ public partial class Main : Node2D
             }
         }
 
+        if (HasArgument("--supply"))
+            OpenSupply();
+
         if (HasArgument("--map"))
             _shell.ToggleSystemMap();
 
@@ -2644,6 +2647,10 @@ public partial class Main : Node2D
 
         switch (key.Keycode)
         {
+            case Key.F4 when !_shell.IsOpen:
+                OpenSupply();
+                break;
+
             case Key.F12:
                 SaveScreenshot(DefaultScreenshotPath());
                 break;

@@ -110,7 +110,7 @@ public sealed partial class CampaignState
         }
 
         var cost = ToolingCost(preset);
-        if (!TryPay(new Dictionary<string, double> { ["credits"] = cost.Credits, ["metals"] = cost.Metals }, out message))
+        if (!TryPay(new Dictionary<string, double> { ["credits"] = cost.Credits, ["metals"] = cost.Metals }, out message, (ulong)building.ParentHex))
             return false;
 
         state ??= new EngineFactoryState();
@@ -132,6 +132,11 @@ public sealed partial class CampaignState
             return false;
         }
 
+        if (Meta.Economy is { Depot.Hex: not 0 } body && (ulong)factory.ParentHex != body.Depot.Hex)
+        {
+            message = "Engine assembly requires the local agency hangar at the primary depot.";
+            return false;
+        }
         var preset = Meta.ResolveEngine(presetId);
         if (preset is null)
         {
@@ -156,7 +161,7 @@ public sealed partial class CampaignState
             return false;
         }
 
-        if (!TryPay(new Dictionary<string, double> { ["credits"] = preset.Credits, ["metals"] = preset.Metals }, out message))
+        if (!TryPay(new Dictionary<string, double> { ["credits"] = preset.Credits, ["metals"] = preset.Metals }, out message, (ulong)factory.ParentHex))
             return false;
 
         state.Orders.Add(new EngineProductionOrder(preset.Id, ProductionHours(preset, state.CompletedWithTooling),
@@ -175,12 +180,15 @@ public sealed partial class CampaignState
         if (Factory(installationId) is not { Queue.Count: > 0 } state)
             return false;
 
-        foreach (var order in state.Orders)
+        var hex = (ulong)Buildings(regionIndex).First(b => b.Id == installationId).ParentHex;
+        var metals = state.Orders.Sum(o => o.Reservation?.Metals ?? 0);
+        if (Meta.Economy is { } body)
         {
-            if (order.Reservation is not { } unused) continue;
-            Meta.Credits += unused.Credits;
-            Meta.Stockpile["metals"] = Meta.Stockpile.GetValueOrDefault("metals") + unused.Metals;
+            if (metals > 0 && body.At(hex)?.TryChange(new Dictionary<string, double> { ["metals"] = metals }) != true)
+                return false;
         }
+        else if (metals > 0) Meta.Stockpile["metals"] = Meta.Stockpile.GetValueOrDefault("metals") + metals;
+        Meta.Credits += state.Orders.Sum(o => o.Reservation?.Credits ?? 0);
         state.Orders.Clear();
         if (state.ToolingPresetId is null)
             Meta.EngineFactories.Remove(installationId);

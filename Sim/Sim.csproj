@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Mission/EphemerisAssets/moon_de440_daily.bin" />
+    <EmbeddedResource Include="Mission/EphemerisAssets/cargo_de440_daily.bin" />
   </ItemGroup>
 
 </Project>

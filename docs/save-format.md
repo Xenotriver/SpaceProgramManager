@@ -1,8 +1,26 @@
-# Save format (v8/v9 agency, v6 body shards)
+# Save format (v10 agency, v7 body shards)
 
-## M7.C15 hydrology
+## M8 campaign boundary
 
-New agencies created with matching Earth river data use root v9. The
+Only new v10 roots are playable. v1 through v9 agency slots remain archived.
+The store checks existing roots before replacement and preserves generation,
+body bake fingerprints and the optional Earth river dataset identity.
+There is no conversion of historical pooled stock to physical locations.
+
+Each body in campaign.json owns its depot, outposts, warehouses, reservations,
+production buffers, recoveries, demand policies, power grid and surveyed
+deposits. Hex zero denotes an unplaced depot. Shipments, terminal upgrades,
+approved freight profiles and recent receipts live at agency level.
+Body shards keep vehicle cargo, installations and factory queues. Their
+legacy stockpile and engine inventory fields are empty for agency saves.
+The root remains authoritative on load. The slot browser rebuilds summaries.
+
+The following sections document historical layouts and the inherited
+hydrology, region and vehicle contracts.
+
+## Historical M7.C15 hydrology
+
+M7.C15 used root v9 when creating agencies with matching Earth river data. The
 `state.riverDataset` value is `1:` followed by the SHA-256 of rivers.bin.
 Before opening any body for play the game checks Earth tile SHA-256,
 timestamp and sidecar checksum. Missing or changed required data stops
@@ -17,7 +35,7 @@ while travelling. Other bodies retain their original rules.
 
 ## Legacy agency layout
 
-The playable campaign is a v8 agency slot. Its root `campaign.json` is
+Before M8, the default agency used v8. Its root `campaign.json` is
 authoritative for the shared UTC clock, treasury, research, contracts, events,
 per-body physical inventory, produced parts, launchers, satellites, guided
 orbital flights and lunar flight outcomes. `AgencyCampaignStore` and

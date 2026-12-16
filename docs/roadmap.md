@@ -5,7 +5,16 @@
 > This file is the status-and-milestones view. The plan document keeps the full
 > design spec (biomes, movement maths, construction rules, hardware outline).
 
-## Status snapshot
+## M8 in progress
+
+The [supply preview](m8-supply.md) spans C0 local inventories, C1 direct
+surface routes, C2 contracted freight, C3 power networks and C4 industrial
+batches. C5 integration remains open. See the guide for pending work in each
+stage. [M7.C14](https://github.com/Xenotriver/SpaceProgramManager/issues/21)
+and [M8.C0](https://github.com/Xenotriver/SpaceProgramManager/issues/37)
+remain acceptance references.
+
+## M7 status snapshot
 
 Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. Tooling adds per-factory learning; the benchmark/vehicle slice calibrates four sourced variants and introduces single-stage vertical rocket tests with save v6. D61–D62 reconcile TEST odds, edited burn summaries and the atmosphere model, and add graded benchmark penalties with uncertainty. The first production contract delivers two XLR11 engines through Missions.
 

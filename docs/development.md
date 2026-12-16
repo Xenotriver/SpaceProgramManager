@@ -63,7 +63,7 @@ installs.
 
 The inventory above predates the latest rocket, calendar, agency save, orbital
 budget, route grade, solar exposure, orbital assets, staged assembly, guided
-ascent, the DE440 lunar window tests, lunar outcomes and v7→v8 agency migration.
+ascent, the DE440 lunar window tests, lunar outcomes and v7–v9 archive protection.
 See [surface integration](#surface-integration) for the M6.5 checks.
 
 ## 3. Run the game
@@ -201,9 +201,9 @@ switch.
 & $godot --headless --path Game -- --body=earth "--save=$testSlot" --fresh --view=site --region=591169675262427135 --hex=0 --place=0,0,landing_pad --place=2,0,solar_array_small --advance=673 --grant-test-launcher=lunar-orbiter --smoke-lunar-click --frame-budget=20 --frames=30
 ```
 The persistent factory/reload/rocket CI smoke now starts on Earth region
-`590500691156402175`, fine hex ordinal `61`, because the v7 founding campaign
+`590500691156402175`, fine hex ordinal `61`, because the v10 founding campaign
 starts with physical materials on Earth only. This hex is buildable in the
-synthetic Earth fixture. The assertion checks v8 root metadata and the v6
+synthetic Earth fixture. The assertion checks v10 root metadata and the v7
 Earth body shard.
 | `--maintenance` | Open the failures and repairs screen after startup. |
 | `--test-resources` | Open the paged sandbox resource editor (`I` in gameplay). Its Ready test launchers page grants complete orbital or lunar vehicles with payloads and opens Flight Control; an operational pad remains required. |
@@ -593,3 +593,24 @@ hangs in automation; the frame-gate run is the smoke and exit-code check. No
 | `--place` warns "requires --view=site" | Region/colony views no longer place buildings | Add `--view=site --hex=<ordinal>` and pass `--place=<q>,<r>` |
 | Installation vanishes after reload | Local footprint could not be rebuilt (unknown def, invalid parent hex, outside the 37-cell disk, or local overlap) | Check the `campaign:` warnings printed on load |
 | Tests fail only on another machine | Real-bake tests assume `data/moon` and `data/mars` | They skip when absent; with `SPM_REQUIRE_DATA=1` they must run, so bake both bodies first |
+
+## M8 supply checks
+
+Use F4 on a site or run the CI smoke with
+`--body=earth --view=site --region=590500691156402175 --hex=61 --supply`.
+Run the supply tests and optional Release workload with the synthetic
+Earth bake available in SPM_DATA.
+
+```bash
+dotnet test Sim.Tests --filter FullyQualifiedName~SupplyTests
+SPM_SUPPLY_BENCHMARK=1 dotnet test Sim.Tests -c Release --filter FullyQualifiedName~SupplyScaleTests --logger 'console;verbosity=detailed'
+```
+
+The workload uses ten active installations per site, one miner and nine
+relays with a charged local battery, no random failures, one simulated
+warmup hour and 20 measured quarter-hour steps. It measures the complete
+agency step without rendering. During development, two Release runs on
+the cloud runner measured 0.40–0.65 ms per step at 1,000 installations,
+9.69–10.40 ms at 10,000 and 61.74–73.42 ms at 50,000. These measurements
+do not establish a performance gate. A large synchronous step can still
+stall a frame. Fleet and district workloads require separate benchmarks.

@@ -87,7 +87,7 @@ public sealed partial class CampaignState
 
         var enginePresetId = ContractCatalogue.EnginePresetId(counter);
         var stored = enginePresetId is null
-            ? Meta.Stockpile.GetValueOrDefault(counter)
+            ? Meta.Economy?.Depot.Available(counter) ?? Meta.Stockpile.GetValueOrDefault(counter)
             : Meta.EngineInventory.GetValueOrDefault(enginePresetId);
         if (stored <= 1e-9)
             return new ContractActionResult(
@@ -96,7 +96,7 @@ public sealed partial class CampaignState
 
         var amount = Math.Min(remaining, stored);
         if (enginePresetId is null)
-            Meta.Stockpile[counter] = Math.Max(0.0, stored - amount);
+            Meta.Stockpile[counter] -= amount;
         else
         {
             // Deliver exactly one finished engine per action, even if several are stocked.
@@ -213,10 +213,15 @@ public sealed partial class CampaignState
             return new EventActionResult(EventActionStatus.UnknownChoice, $"unknown choice: {choiceId}");
 
         var effect = choice.Effect;
+        if (Meta.Economy is { } body && effect.Stockpile.Count != 0 &&
+            !body.Depot.TryChange(effect.Stockpile.Select(p =>
+                KeyValuePair.Create(p.Key, Math.Max(-body.Depot.Available(p.Key), p.Value)))))
+            return new EventActionResult(EventActionStatus.StorageBlocked, "Local storage unavailable.");
         Meta.Credits = Math.Max(0.0, Meta.Credits + effect.Credits);
         Meta.SciencePoints = Math.Max(0.0, Meta.SciencePoints + effect.Science);
-        foreach (var (resource, delta) in effect.Stockpile)
-            Meta.Stockpile[resource] = Math.Max(0.0, Meta.Stockpile.GetValueOrDefault(resource) + delta);
+        if (Meta.Economy == null)
+            foreach (var (resource, delta) in effect.Stockpile)
+                Meta.Stockpile[resource] = Math.Max(0.0, Meta.Stockpile.GetValueOrDefault(resource) + delta);
 
         var damage = string.Empty;
         if (!string.IsNullOrWhiteSpace(effect.FailureCause))

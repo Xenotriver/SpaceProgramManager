@@ -104,6 +104,19 @@ public sealed partial class CampaignState
     private double Generation(BuildingInstance building, BuildingDef def, EnvironmentalEvent? hazard)
     {
         var output = -def.PowerKw * building.Capacity;
+        if (Meta.Economy is { Depot.Hex: not 0 } && def.Id.StartsWith("solar_array_", StringComparison.Ordinal))
+        {
+            var (lat, lon) = Sim.Hex.HexGrid.ToLatLon(building.ParentHex);
+            var (day, year, tilt) = _world.BodyKey switch
+            {
+                "moon" => (708.734, 8766.0, 1.54),
+                "mars" => (24.6597, 16488.0, 25.19),
+                _ => (24.0, 8766.0, 23.44)
+            };
+            var t = Meta.GameTimeHours;
+            var elevation = Sim.Site.SolarExposure.ElevationDeg(lat, tilt, 360 * t / year, 360 * t / day + lon);
+            output *= Math.Max(0, Math.Sin(elevation * Math.PI / 180));
+        }
         return hazard is not null && def.Id.StartsWith("solar_array_", StringComparison.Ordinal)
             ? output * (1 - hazard.SolarLoss * Vulnerability(hazard)) : output;
     }

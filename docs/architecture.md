@@ -3,6 +3,14 @@
 The pipeline bakes Moon, Mars and Earth. Earth is the launch default when its
 bake exists. See the [roadmap](roadmap.md) and [save contract](save-format.md).
 
+## M8 economy
+
+[Supply and industrial operations](m8-supply.md#accounting-and-simulation)
+describes the authoritative inventories, route ownership, power allocation
+and fixed-step integration. The F4 site window submits operations against
+the live agency and persists them through CampaignService. Earlier sections
+below describe the original milestone implementations.
+
 ## Hardware designer input audit (M7.C12)
 
 The following are game input bounds. `DesignLimits` owns the numeric
@@ -382,12 +390,12 @@ The XLR11 research order uses a typed `engine:<presetId>` contract counter:
 and updates the saved progress, never the resource stockpile. Missions also
 shows completed but unclaimed contracts so the player can collect the payout.
 
-`Sim/Time` defines scenario epochs and deterministic UTC conversion. The v7
+`Sim/Time` defines scenario epochs and deterministic UTC conversion. The v10
 `AgencyCampaign` root owns shared funds, research, contracts, events, clock and
-per-body physical inventories. `AgencySlotStore` lists playable v7/v8 slots and
-archived v1–v6 roots. `Main` loads a body-specific v6 shard through
-`CampaignService`; `AgencyMetaBridge` copies shared and local fields at the
-boundary. Body switching keeps the agency slot and its generation ID, while
+per-body physical inventories. `AgencySlotStore` lists playable v10 slots and
+archived v1–v9 roots. `Main` loads a body-specific v7 shard through
+`CampaignService`. `AgencyMetaBridge` synchronizes shared fields and binds
+the primary depot and finished engine dictionaries by reference. Body switching keeps the agency slot and its generation ID, while
 the bake fingerprint gate applies to every body. See
 [`save-format.md`](save-format.md) for ownership and layout.
 

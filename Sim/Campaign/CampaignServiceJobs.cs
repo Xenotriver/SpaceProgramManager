@@ -75,7 +75,7 @@ public sealed partial class CampaignState
                 ? ServiceKind.Repair : null;
         }
         if (building.Status is not (BuildingStatus.Operational or BuildingStatus.Idle)) return null;
-        if (policy.Restock && building.Office is { HeadquartersId: null }
+        if (Meta.Economy == null && policy.Restock && building.Office is { HeadquartersId: null }
             && ServiceReserves.Any(pair => Meta.Stockpile.GetValueOrDefault(pair.Key) < pair.Value))
             return ServiceKind.Restock;
         if (policy.Preventive && building.Service.ProtectedUntil <= Meta.GameTimeHours)
@@ -94,7 +94,7 @@ public sealed partial class CampaignState
                 Math.Max(0, pair.Value - Meta.Stockpile.GetValueOrDefault(pair.Key)))
         },
         _ when building.Failure is { } failure && FailureCatalogue.TryGet(failure.Cause, out var cause)
-            && cause != null => FailureCatalogue.RepairCost(cause, failure),
+            && cause != null => LocalRepairCost(building, cause, failure),
         _ => throw new InvalidOperationException("Missing repair definition.")
     };
 
@@ -123,7 +123,7 @@ public sealed partial class CampaignState
         if (kind == ServiceKind.Upgrade && !IsTechUnlocked("smelting"))
             return (false, "Requires smelting research.");
         var cost = ServiceCost(building, kind);
-        if (!TryPay(cost, out var error)) return (false, error);
+        if (!TryPay(cost, out var error, (ulong)building.ParentHex)) return (false, error);
         if (charge == null && building.Service.Pending?.Kind == kind)
             WithdrawServiceRequest(region, building, cost["credits"]);
         charge?.Invoke(cost["credits"]);

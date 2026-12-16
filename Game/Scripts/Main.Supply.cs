@@ -1,0 +1,248 @@
+using Godot;
+using Sim.Campaign;
+
+public partial class Main
+{
+    private void OpenSupply()
+    {
+        if (_agency is not { } agency || _mode != Mode.Site)
+        {
+            _shell.PushToast("Open a site to manage supply with F4.");
+            return;
+        }
+        var tile = _regionView.Tile;
+        var hex = (ulong)tile.Cells[_siteParentOrdinal];
+        var region = tile.Entry.Index;
+        var key = _world.BodyKey;
+        var body = agency.Body(key);
+        var store = body.At(hex);
+        var speed = _clock.Speed;
+        ApplyTimeSpeed(0);
+        SyncAgencyFromActiveBody(_campaign.Meta);
+        var window = new Window
+        {
+            Title = $"Supply  /  {key.ToUpperInvariant()}  /  {hex}",
+            Size = new Vector2I(820, 570), Exclusive = true, Transient = true
+        };
+        AddChild(window);
+        var frame = new MarginContainer();
+        window.AddChild(frame);
+        frame.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        foreach (var edge in new[] { "top", "bottom", "left", "right" })
+            frame.AddThemeConstantOverride("margin_" + edge, 18);
+        var layout = new VBoxContainer();
+        frame.AddChild(layout);
+        var summary = new Label { Text = $"AGENCY   {agency.Credits:N0} credits      /      {agency.CurrentDateUtc:dd MMM yyyy, HH:mm} UTC" };
+        layout.AddChild(summary);
+        var tabs = new TabContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        layout.AddChild(tabs);
+        VBoxContainer Page(string name)
+        {
+            var scroll = new ScrollContainer { Name = name };
+            tabs.AddChild(scroll);
+            var page = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            scroll.AddChild(page);
+            return page;
+        }
+        void Note(Container page, string text) => page.AddChild(new Label
+            { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        var row = new HBoxContainer();
+        layout.AddChild(row);
+        var resource = new OptionButton();
+        foreach (var id in Sim.Campaign.Resources.Catalogue.Keys.Order()) resource.AddItem(id);
+        resource.Select(Enumerable.Range(0, resource.ItemCount).First(i => resource.GetItemText(i) == "metals"));
+        var amount = new SpinBox { MinValue = 1, MaxValue = 50000, Value = 50 };
+        row.AddChild(new Label { Text = "Resource" });
+        row.AddChild(resource);
+        row.AddChild(new Label { Text = "Quantity" });
+        row.AddChild(amount);
+        string Item() => resource.GetItemText(resource.Selected);
+        var message = new Label { Text = "Changes are saved on success. Close this window to resume." };
+        layout.AddChild(message);
+        void Close()
+        {
+            window.Hide();
+            window.QueueFree();
+            ApplyTimeSpeed(speed);
+        }
+        window.CloseRequested += Close;
+        window.WindowInput += e =>
+        {
+            if (e is InputEventKey { Keycode: Key.Escape, Pressed: true }) Close();
+        };
+        void ActionButton(Container page, string title, Func<bool> execute)
+        {
+            var button = new Button { Text = title };
+            page.AddChild(button);
+            button.Pressed += () =>
+            {
+                if (!execute())
+                {
+                    message.Text = "Blocked. Check local stock, storage, route, power and credits.";
+                    return;
+                }
+                _campaign.Meta.Credits = agency.Credits;
+                var saved = _campaignService.SaveSimulation();
+                Close();
+                _shell.PushToast(saved ? "Supply updated" : "Supply changed. Save failed.");
+            };
+        }
+
+        SpinBox Number(Container page, string caption, double value, double maximum, double minimum = 0)
+        {
+            var fields = new HBoxContainer();
+            page.AddChild(fields);
+            fields.AddChild(new Label { Text = caption, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+            var box = new SpinBox { MinValue = minimum, MaxValue = maximum, Value = value, CustomMinimumSize = new Vector2(150, 0) };
+            fields.AddChild(box);
+            return box;
+        }
+
+        var inventory = Page("Inventory");
+        if (store != null)
+        {
+            Note(inventory, $"Site storage    {store.Occupied:N1} L occupied  /  {store.Reserved:N1} L reserved  /  {store.MaxLitres:N0} L total");
+            foreach (var (id, value) in store.Stock.OrderBy(p => p.Key))
+            {
+                var def = Sim.Campaign.Resources.Catalogue[id];
+                Note(inventory, $"{id}    {def.Format(value)}    ·    available {def.Format(store.Available(id))}    ·    district {def.Format(_campaign.DistrictQuantity(region, id))}    ·    planet {def.Format(body.Total(id))}");
+            }
+        }
+        else if (_campaign.CanFoundDepot(tile, _siteParentOrdinal))
+            ActionButton(inventory, "Found the agency depot here", () => _campaign.FoundDepot(tile, _siteParentOrdinal));
+        else Note(inventory, "No local depot. Deliver surface cargo or send a module from another body.");
+
+        foreach (var (id, warehouse) in body.Warehouses.Where(p => p.Value.Hex == hex))
+        {
+            Note(inventory, $"{warehouse.Storage}    {warehouse.Occupied:N1} L / {warehouse.MaxLitres * warehouse.CapacityFraction:N1} L    {(warehouse.Accessible ? "Online" : "Inaccessible")}");
+            foreach (var (name, value) in warehouse.Stock) Note(inventory, $"{name}    {value:N2}");
+            ActionButton(inventory, "Put away selected quantity", () => body.Transfer(id, Item(), amount.Value, true));
+            ActionButton(inventory, "Return to depot", () => body.Transfer(id, Item(), amount.Value, false));
+        }
+        foreach (var job in body.Recovery.Where(j => j.Hex == hex))
+            Note(inventory, $"Recovery    {Inventory.Mass(job.Materials):N1} kg    ready at hour {job.ReadyHour:N1}");
+        var logistics = Page("Logistics");
+        if (key == "earth" && store != null)
+            foreach (var terminal in Enum.GetValues<Terminal>())
+            {
+                var facility = agency.Terminals.Find(t => t.Hex == hex && t.Kind == terminal);
+                var level = facility?.Level ?? 0;
+                ActionButton(logistics, $"Order by {terminal} · every {agency.Throughput(hex, terminal).Hours} h",
+                    () => agency.Purchase(hex, terminal, Item(), amount.Value));
+                if (level < 3)
+                    ActionButton(logistics, $"Build {terminal} level {level + 1} · {250000 * (level + 1):N0} credits and {20 * (level + 1)} kg metals",
+                        () => agency.UpgradeTerminal(hex, terminal));
+                if (facility != null && facility.ServicedUntil <= agency.GameTimeHours)
+                    ActionButton(logistics, $"Service {terminal} · 5,000 credits", () => agency.ServiceTerminal(hex, terminal));
+            }
+        foreach (var rover in _campaign.Rovers.Where(r => r.LocationHex != hex && r.Status is RoverStatus.Idle or RoverStatus.Docked))
+            ActionButton(logistics, $"Deliver here with {rover.Name}", () =>
+                _campaign.Ship(rover.Id, region, hex, Item(), amount.Value).Success);
+        if (store != null)
+        {
+            Note(logistics, "Set the target using Quantity below. SOM applies the policy when the district is staffed and funded.");
+            var threshold = Number(logistics, "Reorder below (% of target)", 50, 100, 1);
+            var reserve = Number(logistics, "Protect from export (% of target)", 25, 100);
+            var priority = Number(logistics, "Priority (0 is highest)", 2, 4);
+            var buying = new CheckBox { Text = "Allow automatic rail purchases", Visible = key == "earth" };
+            logistics.AddChild(buying);
+            ActionButton(logistics, "Set SOM target", () =>
+            {
+                body.Demands.RemoveAll(d => d.Hex == hex && d.Resource == Item());
+                body.Demands.Add(new(hex, Item(), amount.Value * threshold.Value / 100, amount.Value, amount.Value,
+                    amount.Value * reserve.Value / 100, (int)priority.Value, key == "earth" && buying.ButtonPressed));
+                return true;
+            });
+            foreach (var d in body.Demands.Where(d => d.Hex == hex))
+            {
+                Note(logistics, $"P{d.Priority} · {d.Resource} · reorder below {d.Minimum:N1} · reserve {d.SafetyStock:N1} · purchases {(d.AllowPurchases ? "on" : "off")}");
+                ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => body.Demands.Remove(d));
+            }
+        }
+        foreach (var s in body.Surface) Note(logistics, $"Surface delivery   {s.Origin} → {s.Hex}");
+
+        var freight = Page("Freight");
+        Note(freight, "Destination is this site. A first landing consumes one module. Subsequent shipments use local free capacity.");
+        var ceiling = Number(freight, "SOM maximum credits per flight", 2000000, 100000000, 1);
+        var days = Number(freight, "SOM minimum days between departures", 30, 3650, 1);
+        var keep = Number(freight, "SOM safety stock at origin", 0, 50000);
+        foreach (var source in agency.Bodies.Keys.Where(k => k != key && agency.Body(k).Depot.Hex != 0))
+        {
+            if (Sim.Mission.CargoWindow.Find(source, key, agency.CurrentDateUtc) is not { } w) continue;
+            Note(freight, $"{source} → {key}    {w.Departure:dd MMM yyyy} – {w.Arrival:dd MMM yyyy}    {w.DeltaV:F1} km/s");
+            ActionButton(freight, $"Book from {source}", () =>
+            {
+                var items = new Dictionary<string, double> { [Item()] = amount.Value };
+                if (store == null) items.TryAdd("module", 1);
+                return agency.ScheduleCargo(source, key, hex, items);
+            });
+            if (store != null)
+                ActionButton(freight, $"Authorize SOM from {source} for selected cargo", () =>
+                {
+                    if (agency.FreightProfiles.Any(p => p.Source == source && p.Destination == key && p.Hex == hex && p.Resource == Item())) return false;
+                    agency.FreightProfiles.Add(new(source, key, hex, Item(), amount.Value, ceiling.Value, days.Value * 24, keep.Value));
+                    return true;
+                });
+        }
+        foreach (var p in agency.FreightProfiles.Where(p => p.Hex == hex && p.Destination == key))
+            ActionButton(freight, $"Revoke {p.Source} · {p.Quantity} {p.Resource} · {p.MaximumCost:N0} credits every {p.MinimumInterval / 24} days", () => agency.FreightProfiles.Remove(p));
+        foreach (var s in agency.Shipments)
+        {
+            Note(freight, $"{s.Source} → {s.Destination}   {s.Stage}   ETA {agency.EpochUtc.AddHours(s.Arrival):dd MMM yyyy HH:mm}   {s.Cost:N0} credits");
+            if (s.Stage == ShipmentStage.Scheduled)
+                ActionButton(freight, "Cancel and refund", () => agency.CancelShipment(s.Id));
+        }
+
+        foreach (var s in agency.Delivered.AsEnumerable().Reverse().Take(8))
+            Note(freight, $"Delivered   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
+        var energy = Page("Power");
+        var industry = Page("Industry");
+        var deposit = _campaign.Prospect(hex);
+        Note(industry, deposit.Survey switch
+        {
+            0 => $"Orbital estimate · modeled ore grade {deposit.OreGrade}% · {(deposit.IceKg > 0 ? "possible ice" : "no ice signature")}",
+            1 => $"Surface estimate · ore ≈ {Math.Round(deposit.OreKg / 1000):N0} t · ice ≈ {Math.Round(deposit.IceKg / 1000):N0} t",
+            _ => $"Modeled reserves · ore {deposit.OreKg:N0} kg · ice {deposit.IceKg:N0} kg · regolith {deposit.RegolithKg:N0} kg"
+        });
+        if (deposit.Survey < 2)
+            ActionButton(industry, deposit.Survey == 0 ? "Survey with a local rover or lab" : "Analyze with a local lab",
+                () => _campaign.Survey(hex));
+        if (store != null)
+        {
+            if (body.Grid.Batteries.TryGetValue(hex, out var battery))
+            {
+                Note(energy, $"Battery  {battery.EnergyKwh:N1} / {battery.CapacityKwh:N0} kWh  ·  {battery.MaxKw} kW");
+                ActionButton(energy, "Expand storage by 1,000 kWh · 50,000 credits", () => agency.InstallBattery(key, hex));
+            }
+            else ActionButton(energy, "Install 1,000 kWh battery · 50,000 credits", () => agency.InstallBattery(key, hex));
+            foreach (var neighbor in Sim.Hex.HexGrid.Neighbors(tile.Cells[_siteParentOrdinal]).Select(n => (ulong)n))
+                if (body.At(neighbor) != null && !body.Grid.Links.Any(l =>
+                    l.A == hex && l.B == neighbor || l.A == neighbor && l.B == hex))
+                    ActionButton(energy, $"Connect {neighbor} · 10,000 credits", () => agency.ConnectPower(key, hex, neighbor));
+            foreach (var link in body.Grid.Links.Where(l => l.A == hex || l.B == hex))
+                ActionButton(energy, $"{link.A} ↔ {link.B}   {link.FlowKw:F1} / {link.MaxKw} kW  ·  {(link.Offline ? "Reconnect" : "Disconnect")}",
+                    () => { link.Offline = !link.Offline; return true; });
+
+            Note(industry, "Build a miner or ice extractor for automatic collection. Select a batch at a smelter below.");
+            foreach (var building in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
+            {
+                Note(energy, $"{building.DefId}   {building.Status}   {building.StatusReason}");
+                int priority = body.Grid.Priorities.GetValueOrDefault(building.Id, 3);
+                ActionButton(energy, $"Power priority · {(body.Grid.Priorities.ContainsKey(building.Id) ? $"P{priority}" : "Auto")} · cycle",
+                    () => { body.Grid.Priorities[building.Id] = (priority + 1) % 5; return true; });
+                if (building.DefId != "smelter") continue;
+                if (body.Orders.TryGetValue(building.Id, out var job) && job.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled))
+                    ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(store, body));
+                else foreach (var recipe in Recipe.Catalogue)
+                    ActionButton(industry, $"Produce   {recipe.Name}   ·   {recipe.Hours} h", () =>
+                    {
+                        body.Orders[building.Id] = new(building.Id, Array.IndexOf(Recipe.Catalogue, recipe));
+                        return true;
+                    });
+            }
+        }
+        if (DisplayServer.GetName() == "headless") window.Show();
+        else window.PopupCentered();
+        GD.Print($"supply: {key} {hex}");
+    }
+}

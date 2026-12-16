@@ -4,9 +4,30 @@ using Sim.Mission;
 namespace Sim.Campaign;
 
 /// <summary>One body's physical inventory in a campaign shared by all three bodies.</summary>
-public sealed class AgencyBodyState
+public sealed partial class AgencyBodyState
 {
-    public Dictionary<string, double> Stockpile { get; init; } = new(StringComparer.Ordinal);
+    public List<Demand> Demands { get; init; } = [];
+    public List<SurfaceShipment> Surface { get; init; } = [];
+    public PowerGrid Grid { get; init; } = new();
+    public Dictionary<ulong, Deposit> Deposits { get; init; } = [];
+    public Dictionary<Guid, ProductionOrder> Orders { get; init; } = [];
+    [System.Text.Json.Serialization.JsonRequired]
+    public Inventory Depot { get; init; } = new();
+    public Dictionary<ulong, Inventory> Outposts { get; init; } = new();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Dictionary<string, double> Stockpile => Depot.Stock;
+
+    internal void Deploy(Inventory store, ulong hex)
+    {
+        store.Hex = hex;
+        if (store != Depot) Outposts.Add(hex, store);
+        Grid.Batteries.TryAdd(hex, new Battery { CapacityKwh = 1000, EnergyKwh = 100, MaxKw = 100 });
+    }
+
+    public Inventory? At(ulong hex) => Depot.Hex == hex ? Depot : Outposts.GetValueOrDefault(hex);
+
+    public IEnumerable<Inventory> Inventories() => Outposts.Values.Prepend(Depot).Concat(Warehouses.Values);
+    public double Total(string id) => Inventories().Sum(i => i.Stock.GetValueOrDefault(id));
     public Dictionary<string, long> EngineInventory { get; init; } = new(StringComparer.Ordinal);
     public Dictionary<string, long> TankInventory { get; init; } = new(StringComparer.Ordinal);
     public Dictionary<string, long> PayloadInventory { get; init; } = new(StringComparer.Ordinal);
@@ -18,7 +39,7 @@ public sealed class AgencyBodyState
 }
 
 /// <summary>
-/// Authoritative v8 and v9 agency metadata. Credits and research are shared; physical
+/// Authoritative v10 agency metadata. Credits and research are shared; physical
 /// inventory belongs to a body and must be moved by a mission.
 /// </summary>
 public sealed partial class AgencyCampaign

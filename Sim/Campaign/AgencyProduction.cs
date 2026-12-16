@@ -33,8 +33,8 @@ public sealed partial class AgencyCampaign
         var credits = (long)(tank?.CreditsCost ?? payload!.CreditsCost) * quantity;
         var metals = (long)(tank?.MetalsCost ?? payload!.MetalsCost) * quantity;
         var electronics = (long)(payload?.ElectronicsCost ?? 0) * quantity;
-        if (Credits < credits || body.Stockpile.GetValueOrDefault("metals") < metals
-            || body.Stockpile.GetValueOrDefault("electronics") < electronics)
+        if (Credits < credits || body.Depot.Available("metals") < metals
+            || body.Depot.Available("electronics") < electronics)
         {
             reason = "Insufficient local materials or agency credits.";
             return false;

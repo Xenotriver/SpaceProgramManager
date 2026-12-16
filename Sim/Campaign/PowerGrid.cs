@@ -1,0 +1,152 @@
+using H3;
+using Sim.Hex;
+
+namespace Sim.Campaign;
+
+public sealed record PowerLink(ulong A, ulong B, double MaxKw, double Loss)
+{
+    public bool Offline { get; set; }
+    public double FlowKw { get; internal set; }
+}
+
+public sealed class Battery
+{
+    public double CapacityKwh { get; init; }
+    public double MaxKw { get; init; }
+    public double EnergyKwh { get; set; }
+    public double Efficiency { get; init; } = .95;
+}
+
+public sealed class PowerGrid
+{
+    public Dictionary<ulong, Battery> Batteries { get; init; } = [];
+    public List<PowerLink> Links { get; init; } = [];
+    public Dictionary<Guid, int> Priorities { get; init; } = [];
+    private readonly Dictionary<ulong, List<PowerLink>> _adjacent = [];
+    private readonly Dictionary<ulong, double> _available = [];
+    private readonly Dictionary<ulong, double> _discharged = [];
+    private double _hours;
+
+    public bool Connect(ulong a, ulong b, double kw = 50, double loss = .04)
+    {
+        if (a == b || !double.IsFinite(kw) || kw <= 0 || !double.IsFinite(loss) || loss is < 0 or >= 1
+            || !HexGrid.Neighbors(new H3Index(a)).Any(n => (ulong)n == b)
+            || Links.Any(l => l.A == a && l.B == b || l.B == a && l.A == b)) return false;
+        Links.Add(new(a, b, kw, loss));
+        _adjacent.Clear();
+        return true;
+    }
+
+    public void Begin(double hours, IReadOnlyDictionary<ulong, double> generation)
+    {
+        if (hours <= 0 || !double.IsFinite(hours)) throw new ArgumentOutOfRangeException(nameof(hours));
+        _hours = hours;
+        _discharged.Clear();
+        _available.Clear();
+        foreach (var (hex, kw) in generation) _available.Add(hex, kw);
+        var rebuild = _adjacent.Count == 0;
+        foreach (var link in Links)
+        {
+            link.FlowKw = 0;
+            if (!rebuild) continue;
+            foreach (var h in new[] { link.A, link.B })
+            {
+                if (!_adjacent.TryGetValue(h, out var edges)) _adjacent[h] = edges = [];
+                edges.Add(link);
+            }
+        }
+    }
+
+    // Search outwards from the consumer. Commit only when the entire load can be served.
+    public bool Supply(ulong target, double kw)
+    {
+        if (!double.IsFinite(kw) || kw < 0 || _hours <= 0) return false;
+        if (_available.GetValueOrDefault(target) >= kw)
+        {
+            if (kw > 0) _available[target] -= kw;
+            return true;
+        }
+        // An isolated site needs no graph traversal or rollback allocations.
+        if (!_adjacent.ContainsKey(target))
+        {
+            var deficit = kw - _available.GetValueOrDefault(target);
+            if (!Batteries.TryGetValue(target, out var local) ||
+                deficit > local.MaxKw - _discharged.GetValueOrDefault(target)
+                || deficit * _hours > local.EnergyKwh * local.Efficiency) return false;
+            _available[target] = 0;
+            local.EnergyKwh = Math.Max(0, local.EnergyKwh - deficit * _hours / local.Efficiency);
+            _discharged[target] = _discharged.GetValueOrDefault(target) + deficit;
+            return true;
+        }
+        var parent = new Dictionary<ulong, (ulong Next, PowerLink Link)>();
+        var nodes = new List<ulong> { target };
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var h = nodes[i];
+            if (!_adjacent.TryGetValue(h, out var edges)) continue;
+            foreach (var edge in edges)
+            {
+                var other = h == edge.A ? edge.B : edge.A;
+                if (!edge.Offline && edge.FlowKw < edge.MaxKw && other != target && parent.TryAdd(other, (h, edge)))
+                    nodes.Add(other);
+            }
+        }
+        var flows = new Dictionary<PowerLink, double>();
+        var draws = new List<(ulong Hex, double Amount, bool Battery)>();
+        foreach (bool battery in new[] { false, true })
+        foreach (var source in nodes)
+        {
+            double amount;
+            if (battery)
+            {
+                if (!Batteries.TryGetValue(source, out var cell)) continue;
+                amount = Math.Min(cell.MaxKw - _discharged.GetValueOrDefault(source),
+                    cell.EnergyKwh * cell.Efficiency / _hours);
+            }
+            else amount = _available.GetValueOrDefault(source);
+            if (amount <= 0) continue;
+            double efficiency = 1;
+            for (var h = source; h != target; h = parent[h].Next)
+            {
+                var link = parent[h].Link;
+                amount = Math.Min(amount, (link.MaxKw - link.FlowKw - flows.GetValueOrDefault(link)) / efficiency);
+                efficiency *= 1 - link.Loss;
+            }
+            if (amount <= 0) continue;
+            amount = Math.Min(amount, kw / efficiency);
+            draws.Add((source, amount, battery));
+            kw -= amount * efficiency;
+            for (var h = source; h != target; h = parent[h].Next)
+            {
+                var link = parent[h].Link;
+                flows[link] = flows.GetValueOrDefault(link) + amount;
+                amount *= 1 - link.Loss;
+            }
+            if (kw > 1e-9) continue;
+            foreach (var (edge, flow) in flows) edge.FlowKw += flow;
+            foreach (var draw in draws)
+            {
+                if (!draw.Battery) _available[draw.Hex] -= draw.Amount;
+                else
+                {
+                    var cell = Batteries[draw.Hex];
+                    cell.EnergyKwh = Math.Max(0, cell.EnergyKwh - draw.Amount * _hours / cell.Efficiency);
+                    _discharged[draw.Hex] = _discharged.GetValueOrDefault(draw.Hex) + draw.Amount;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    public void Finish()
+    {
+        foreach (var (hex, cell) in Batteries)
+        {
+            if (_discharged.ContainsKey(hex)) continue;
+            var kw = Math.Min(cell.MaxKw, _available.GetValueOrDefault(hex));
+            cell.EnergyKwh = Math.Min(cell.CapacityKwh, cell.EnergyKwh + kw * _hours * cell.Efficiency);
+        }
+        _hours = 0;
+    }
+}

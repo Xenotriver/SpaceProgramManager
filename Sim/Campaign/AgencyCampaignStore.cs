@@ -9,11 +9,10 @@ using Sim.World;
 
 namespace Sim.Campaign;
 
-/// <summary>Version 8 and 9 agency metadata; v7 loads in memory and legacy body-keyed slots remain read-only.</summary>
+/// <summary>M8 agency metadata. Earlier generations are archived.</summary>
 public sealed class AgencyCampaignStore
 {
-    public const int Version = 8;
-    public const int RiverVersion = 9;
+    public const int Version = 10;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -44,9 +43,11 @@ public sealed class AgencyCampaignStore
             throw new InvalidDataException($"{MetaPath}: invalid JSON.", ex);
         }
         if (file is null || file.Format != CampaignStore.FormatId
-            || file.Version is not (7 or Version or RiverVersion) || file.State is null
-            || (file.Version == RiverVersion) != (file.State.RiverDataset != null))
+            || file.Version != Version || file.State is null)
             throw new InvalidDataException($"{MetaPath}: unsupported or archived campaign; it was not changed.");
+        if (file.State.RiverDataset is { } rivers && (rivers.Length != 66 ||
+            !rivers.StartsWith("1:", StringComparison.Ordinal) || !rivers.Skip(2).All(Uri.IsHexDigit)
+            || !expected.ContainsKey("earth"))) throw new InvalidDataException("Invalid Earth river identity.");
         Validate(file.State, expected);
         return file.State;
     }
@@ -67,7 +68,7 @@ public sealed class AgencyCampaignStore
         }
 
         Directory.CreateDirectory(SlotDirectory);
-        var json = JsonSerializer.Serialize(new CampaignFile(CampaignStore.FormatId, state.RiverDataset == null ? Version : RiverVersion, state), JsonOptions);
+        var json = JsonSerializer.Serialize(new CampaignFile(CampaignStore.FormatId, Version, state), JsonOptions);
         var temp = MetaPath + ".tmp";
         File.WriteAllText(temp, json, new UTF8Encoding(false));
         try
@@ -121,7 +122,9 @@ public sealed class AgencyCampaignStore
             if (!state.Fingerprints.TryGetValue(key, out var stored) || stored != fingerprint
                 || !state.Bodies.TryGetValue(key, out var body) || body is null)
                 throw new InvalidDataException($"Bake mismatch or missing body: {key}.");
-            if (body.Stockpile is null || body.EngineInventory is null
+            if (body.Depot is null || body.Outposts is null || !body.Depot.Valid()
+                || body.Outposts.Any(p => p.Key == 0 || p.Key == body.Depot.Hex || p.Value == null
+                    || p.Key != p.Value.Hex || !p.Value.Valid()) || body.EngineInventory is null
                 || body.TankInventory is null || body.PayloadInventory is null
                 || body.Launchers is null || body.PartOrders is null)
                 throw new InvalidDataException($"Missing inventory or vehicles on {key}.");
@@ -312,6 +315,7 @@ public sealed class AgencyCampaignStore
                     || flight.Outcome is LunarFlightOutcome.LaunchFailed or LunarFlightOutcome.NoTransfer))
                 throw new InvalidDataException("Invalid lunar injection burn record.");
         }
+        state.ValidateSupply();
     }
 
     private static bool ValidVector(Vector3d vector)

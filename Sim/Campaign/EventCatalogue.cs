@@ -58,6 +58,7 @@ public enum EventActionStatus
     NothingRaised,
     UnknownEvent,
     UnknownChoice,
+    StorageBlocked,
 }
 
 public sealed record EventActionResult(EventActionStatus Status, string Message)

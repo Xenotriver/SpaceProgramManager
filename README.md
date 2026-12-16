@@ -10,9 +10,15 @@ a per-region hex map, a region-scale isometric colony view, and a close-up per-h
 engine-free and saved as JSON. Moon, Mars and Earth are playable; Earth adds
 water placement rules, an offshore launch pad and barge/port logistics.
 
+## M8 supply preview
+
+Start a **new campaign** and press **F4** at an Earth land site to found a
+depot. The [supply guide](docs/m8-supply.md) covers local stock, orders,
+freight, energy, mining and current limitations. Earlier slots remain archived.
+
 ## Status at a glance
 
-Moon, Mars and Earth are playable in one v8 agency campaign, with a shared
+Moon, Mars and Earth are playable in one v10 agency campaign, with a shared
 1946 UTC clock and economy and local inventory per body. Flight Control
 supports local orbital launches, recovery capsules on Earth, and DE440 lunar
 missions through insertion and selected-hex landing. Flight records preserve
@@ -29,7 +35,7 @@ See the development guide for verification commands.
 | Sim core (engine-free) | **Done** — H3, biomes, water placement, movement, routing, tiles, site scoring, per-body building catalogues, sites, campaign, save store, slot catalogue |
 | Godot runtime | **Done** — main menu, slots, body selection, system map, seam-free H3-boundary globe, region/colony inspectors, site placement, save/load, CLI automation |
 | Campaign shell | **Done (M2, extended in M4)** — new/continue/load, manual save, toasts, pause, region search, settings, per-body last slots |
-| Campaign saves | **v8 agency** — shared root and local v6 body shards; v7 loads in memory, v1–v6 root slots archived and untouched |
+| Campaign saves | **v10 agency** with local v7 shards. Earlier agency campaigns are archived. |
 | Tech tree | **Done (M5 C1)** — science-point purchases, prerequisites, `T` screen and `--tech` automation |
 | Rover logistics | **Done (M5 C2, extended for Earth)** — garage/rover and port/barge purchases, terrain-aware cross-region routing, fleet and Move screens, `A`/`R`/`V` keys, area view; D39/D55 |
 | Missions and events | **Done (M5 C3)** — contract offers, partial-delivery payouts, deadlines, seeded events, `C`/`--missions` screen; D41 |
@@ -48,7 +54,7 @@ See the development guide for verification commands.
 | Area navigation | Globe and LOD clicks lock the focus. Enter or A opens a resizable area. G toggles the isometric diorama. |
 | Simulation loop | **Done (M1)** — deterministic clock, construction, economy, power/life support, tech enforcement |
 | Site view (per-hex grid) | **Done (M3)** — 37-cell radius-3 local grid; multiple installations per fine hex |
-| Multi-body | **v7 shared agency** — Moon + Mars + Earth in one slot, with local physical inventory and bake fingerprint checks |
+| Multi-body | **Shared agency** — Moon + Mars + Earth in one slot, with local physical inventory and bake fingerprint checks |
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** — real Moon/Mars/Earth colour sidecars in globe, region and colony views; Earth CI uses a synthetic fixture; biome fallback |
 | Water presentation | **Done (Earth)** — presentation-only fluid sidecar with flat water fills and river strokes; biome byte remains authoritative |
 | Hardware designer | **Done (M6 C0–C3)** — deterministic liquid/SRM test stand with an Earth-standard atmosphere, clipped live cutaway, exact `#` entry, seeded TEST runs and a transient curve editor |
@@ -429,6 +435,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--projection=flat\|iso` | Select the area projection (`iso` aliases `isometric`); `G` toggles it at runtime |
 | `--rot=<degrees>` | Colony or isometric-area camera angle, quantised to the nearest 60° |
 | `--relief=<scale>` | Colony or isometric-area relief exaggeration (default `1.0`) |
+| `--supply` | Open supply management at the selected site |
 | `--active=<defId>` | Select the building definition to place; site view only |
 | `--place=<q>,<r>[,<building-id>]` | Place at a local grid cell; optional building id selects the building; repeat the flag for more installations; requires `--view=site` |
 | `--route=<from>,<to>` | Plan a rover route between two fine-hex ordinals in the region view |
@@ -476,9 +483,9 @@ Construction, resource use, production, repairs, rover trips and factory manager
 continue while you view another body. Missions lists decisions by body. Pausing
 stops the whole campaign. Time spent outside the game adds no progress.
 
-`campaign.json` holds the v8 agency clock, shared economy, physical inventories,
+`campaign.json` holds the v10 agency clock, shared economy, physical inventories,
 decisions and scheduled operations. Each `bodies/<generationId>/<bodyKey>/`
-directory holds v6 metadata and region shards. The derived `slot.json` holds
+directory holds v7 metadata and region shards. The derived `slot.json` holds
 summary and camera information. Saves run on placement, removal, pause, every
 five seconds of play, F5 and exit.
 See [`docs/save-format.md`](docs/save-format.md).

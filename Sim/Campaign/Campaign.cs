@@ -217,7 +217,7 @@ public sealed partial class CampaignState
         if (stationed >= capacity)
             return new RoverActionResult(RoverActionStatus.NoCapacity, $"{facilityName} is full");
 
-        if (!TryPay(model.Cost, out var error))
+        if (!TryPay(model.Cost, out var error, (ulong)facilities[0].ParentHex))
             return new RoverActionResult(RoverActionStatus.CannotAfford, error);
 
         var speed = speedKmh ?? model.SpeedKmh;
@@ -261,6 +261,9 @@ public sealed partial class CampaignState
         var rover = Meta.Rovers.FirstOrDefault(item => item.Id == roverId);
         if (rover is null)
             return new RoverActionResult(RoverActionStatus.UnknownRover, "unknown rover");
+
+        if (Meta.Economy?.Surface.Any(s => s.RoverId == roverId && (s.Hex != toHex || s.Region != toRegion)) == true)
+            return new RoverActionResult(RoverActionStatus.NotAvailable, "Complete cargo delivery first.");
 
         if (rover.Status is not (RoverStatus.Idle or RoverStatus.Docked) || rover.Health <= 0.0)
             return new RoverActionResult(RoverActionStatus.NotAvailable, $"{rover.Name} is not available");
@@ -476,10 +479,15 @@ public sealed partial class CampaignState
         if (!result.Success)
             return result;
 
-        if (!TryPay(def.Cost, out var paymentError))
+        var hex = (ulong)tile.Cells[hexOrdinal];
+        if (Meta.Economy is { Depot.Hex: 0 } && _world.BodyKey == "earth" &&
+            !DepotLand(tile, hexOrdinal, localCenter))
+            return PlacementResult.FailLocal("Select a land site for the founding depot.", result.LocalFootprint);
+        if (!TryPay(def.Cost, out var paymentError, hex))
             return PlacementResult.FailLocal(paymentError, result.LocalFootprint);
 
         var regionIndex = tile.Entry.Index;
+        if (Meta.Economy is { Depot.Hex: 0 } economy) economy.Deploy(economy.Depot, hex);
         var operational = def.BuildTimeHours <= 0.0;
 
         GetRegion(regionIndex).Add(new BuildingInstance
@@ -504,8 +512,10 @@ public sealed partial class CampaignState
     /// Pays a building cost from credits and the stockpile. Nothing is deducted
     /// when any line is short, so a refused placement changes no state.
     /// </summary>
-    private bool TryPay(IReadOnlyDictionary<string, double> cost, out string error)
+    private bool TryPay(IReadOnlyDictionary<string, double> cost, out string error, ulong hex = 0)
     {
+        var body = Meta.Economy;
+        if (body != null && (hex == 0 || body.Depot.Hex == 0)) hex = body.Depot.Hex;
         foreach (var (resource, amount) in cost)
         {
             if (amount <= 0.0)
@@ -522,8 +532,9 @@ public sealed partial class CampaignState
                 continue;
             }
 
-            var stored = Meta.Stockpile.TryGetValue(resource, out var value) ? value : 0.0;
-            if (stored + 1e-9 < amount)
+            var stored = body == null ? Meta.Stockpile.GetValueOrDefault(resource)
+                : body.Local(hex).Sum(store => store.Available(resource));
+            if (stored < amount)
             {
                 error = $"not enough {resource}: {amount:N1} needed, {stored:N1} available";
                 return false;
@@ -541,14 +552,15 @@ public sealed partial class CampaignState
                 continue;
             }
 
-            Meta.Stockpile[resource] = Math.Max(0.0, Meta.Stockpile.GetValueOrDefault(resource) - amount);
+            if (body != null) body.Spend(hex, resource, amount);
+            else Meta.Stockpile[resource] -= amount;
         }
 
         error = string.Empty;
         return true;
     }
 
-    /// <summary>Removes the installation occupying a local cell and returns its construction cost.</summary>
+    /// <summary>Removes one installation and schedules local material recovery in an agency.</summary>
     public bool TryRemove(RegionTile tile, int hexOrdinal, LocalCell localCell, out BuildingInstance? removed)
     {
         ArgumentNullException.ThrowIfNull(tile);
@@ -563,12 +575,14 @@ public sealed partial class CampaignState
         if (!state.TryGetAt(tile.Cells[hexOrdinal], localCell, out removed) || removed is null)
             return false;
 
-        if (HasEngineOrders(removed) || HasLocalOffices(regionIndex, removed.Id))
+        if (HasPendingProduction(removed) || HasEngineOrders(removed) || HasLocalOffices(regionIndex, removed.Id))
         {
             removed = null;
             return false;
         }
 
+        Meta.Economy?.Orders.Remove(removed.Id);
+        Meta.Economy?.DismantleStorage(removed.Id, Meta.GameTimeHours);
         if (removed.Office != null) _officeCount--;
         state.Remove(removed);
         if (removed.DefId == EngineFactoryState.BuildingId)
@@ -576,7 +590,9 @@ public sealed partial class CampaignState
         if (_registry.TryGet(removed.DefId, out var definition) && definition is not null)
         {
             definition = removed.Span?.Scale(definition) ?? definition;
-            foreach (var (resource, amount) in definition.Cost)
+            if (Meta.Economy is { } body)
+                body.BeginSalvage(removed, definition, Meta.GameTimeHours);
+            else foreach (var (resource, amount) in definition.Cost)
             {
                 if (amount <= 0) continue;
                 if (resource == "credits") Meta.Credits += amount;
@@ -594,13 +610,18 @@ public sealed partial class CampaignState
 
         var regionIndex = tile.Entry.Index;
         var region = GetRegion(regionIndex);
-        if (region.Buildings.Any(HasEngineOrders) || Offices().Any(o =>
+        if (region.Buildings.Any(HasPendingProduction) || region.Buildings.Any(HasEngineOrders) || Offices().Any(o =>
             o.Region != regionIndex && o.Host.Office!.HeadquartersRegion == regionIndex))
             return 0;
 
         foreach (var building in region.Buildings)
-            if (building.DefId == EngineFactoryState.BuildingId)
-                Meta.EngineFactories.Remove(building.Id);
+        {
+            if (building.DefId == EngineFactoryState.BuildingId) Meta.EngineFactories.Remove(building.Id);
+            Meta.Economy?.Orders.Remove(building.Id);
+            Meta.Economy?.DismantleStorage(building.Id, Meta.GameTimeHours);
+            if (Meta.Economy is { } body && _registry.TryGet(building.DefId, out var def) && def != null)
+                body.BeginSalvage(building, building.Span?.Scale(def) ?? def, Meta.GameTimeHours);
+        }
         _officeCount -= region.Buildings.Count(b => b.Office != null);
         var removed = region.Clear();
 
@@ -844,6 +865,8 @@ public sealed partial class CampaignState
         var steps = 1;
 
         var technicalProbability = _developed.Count == 0 ? 0 : TechnicalHazardPerHour * hours;
+        _gridLoads.Clear();
+        _generation.Clear();
         // Sorted region order makes shared-stockpile updates reproducible.
         foreach (var regionIndex in _developed)
         {
@@ -854,10 +877,13 @@ public sealed partial class CampaignState
             AdvanceSpecialists(region, hours);
         }
 
+        if (Meta.Economy is { Depot.Hex: not 0 } body) RunGrid(body, hours, ref idled);
         AdvanceAdministration(hours);
         DelaySurfaceTraffic(hours);
         CheckRoutes();
         arrived += CompleteRoverArrivals();
+        UnloadCargo();
+        Meta.Economy?.Recover(Meta.GameTimeHours);
         if (settleAgency)
         {
             SettleExpiredContracts();
@@ -906,6 +932,8 @@ public sealed partial class CampaignState
                 continue;
 
             def = building.Span?.Scale(def) ?? def;
+            if (building.Status is not (BuildingStatus.Planned or BuildingStatus.UnderConstruction))
+                Meta.Economy?.UpdateStorage(building);
             if (building.Capacity == 0)
                 continue;
 
@@ -945,7 +973,7 @@ public sealed partial class CampaignState
             if (building.Paused)
                 continue;
 
-            if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _))
+            if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _, (ulong)building.ParentHex))
             {
                 building.Status = BuildingStatus.Idle;
                 building.StatusReason = "maintenance unpaid";
@@ -960,7 +988,19 @@ public sealed partial class CampaignState
         if (candidates.Count == 0)
             return;
 
-        var active = ApplyPowerBalance(candidates, ActiveEnvironment(region.RegionIndex), ref idled);
+        var hazard = ActiveEnvironment(region.RegionIndex);
+        if (Meta.Economy is { Depot.Hex: not 0 })
+        {
+            foreach (var c in candidates)
+            {
+                var hex = (ulong)c.Building.ParentHex;
+                if (c.Def.PowerKw < 0)
+                    _generation[hex] = _generation.GetValueOrDefault(hex) + Generation(c.Building, c.Def, hazard);
+                else _gridLoads.Add(c);
+            }
+            return;
+        }
+        var active = ApplyPowerBalance(candidates, hazard, ref idled);
         ApplyInputBalance(active, hours, ref idled);
         ApplyThroughput(active, hours);
         foreach (var candidate in active)

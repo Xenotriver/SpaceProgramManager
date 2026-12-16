@@ -1,6 +1,6 @@
 namespace Sim.Campaign;
 
-/// <summary>Mixed slot browser: v7–v8 agency slots are playable; v1–v6 are archived.</summary>
+/// <summary>Mixed slot browser: v10 agency slots are playable; v1–v9 are archived.</summary>
 public sealed class AgencySlotStore
 {
     public AgencySlotStore(string rootDirectory)
@@ -56,7 +56,7 @@ public sealed class AgencySlotStore
             var readableLegacy = cacheStore.TryReadHeader(out var header, out _);
             var incompatibleBake = ex.Message.Contains("Bake mismatch", StringComparison.Ordinal)
                 || ex.Message.Contains("body set differs", StringComparison.Ordinal);
-            var incompatible = readableLegacy || incompatibleBake;
+            var incompatible = readableLegacy || incompatibleBake || ex.Message.Contains("archived campaign", StringComparison.Ordinal);
             return new SlotSummary
             {
                 Id = id,

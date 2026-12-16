@@ -78,10 +78,16 @@ def write_tiles(
             fh.write(header)
             fh.write(body_bytes)
             length = len(header) + len(body_bytes)
+            # Gameplay proxy, independent of random seeds. Higher relief and
+            # exposed impact terrain increase the modeled ore fraction.
+            relief = float(np.ptp(elevation_m[start:end].astype(np.float64)))
+            impacts = np.count_nonzero(crater_kinds[start:end]) / hex_count
+            grade = min(40, 10 + int(relief / 250) + int(20 * impacts) + int(region_dominant[r]) % 5)
             region_entries.append(
                 {
                     "index": str(int(region)),
                     "dominantBiome": int(region_dominant[r]),
+                    "oreGradeV1": grade,
                     "hexCount": hex_count,
                     "offset": offset,
                     "length": length,

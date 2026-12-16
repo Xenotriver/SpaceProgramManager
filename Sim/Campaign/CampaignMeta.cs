@@ -25,11 +25,22 @@ public sealed class CampaignMeta
     /// <summary>Elapsed in-game time in hours.</summary>
     public double GameTimeHours { get; set; }
 
-    /// <summary>Player treasury in credits.</summary>
-    public double Credits { get; set; } = CampaignDefaults.StartingCredits;
+    internal AgencyCampaign? Agency { get; set; }
+    private double _credits = CampaignDefaults.StartingCredits;
+    /// <summary>Shared agency treasury, or the standalone simulation balance.</summary>
+    public double Credits
+    {
+        get => Agency?.Credits ?? _credits;
+        set
+        {
+            if (Agency == null) _credits = value;
+            else Agency.Credits = value;
+        }
+    }
 
-    /// <summary>Global stockpile (resource id → amount).</summary>
-    public Dictionary<string, double> Stockpile { get; } = new(StringComparer.Ordinal);
+    internal AgencyBodyState? Economy { get; set; }
+    /// <summary>Primary depot contents for the legacy control panels.</summary>
+    public Dictionary<string, double> Stockpile { get; internal set; } = new(StringComparer.Ordinal);
 
     /// <summary>Accumulated science points from operational laboratories.</summary>
     public double SciencePoints { get; set; }
@@ -53,7 +64,7 @@ public sealed class CampaignMeta
     public List<RoverState> Rovers { get; } = new();
 
     internal Dictionary<Guid, EngineFactoryState> EngineFactories { get; } = new();
-    internal Dictionary<string, long> EngineInventory { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, long> EngineInventory { get; set; } = new(StringComparer.Ordinal);
     internal List<EnginePreset> Designs { get; } = new();
     internal EnginePreset? ResolveEngine(string? id) =>
         EnginePresetCatalogue.Find(id) ?? Designs.FirstOrDefault(p => p.Id == id);

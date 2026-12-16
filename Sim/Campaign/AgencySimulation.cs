@@ -92,7 +92,7 @@ public sealed class AgencySimulation
                     foreach (var region in state.DevelopedRegions)
                     {
                         foreach (var b in state.Buildings(region))
-                            if (b.DefId == EngineFactoryState.BuildingId && b.Status == BuildingStatus.Operational && !b.Paused)
+                            if (b.DefId == EngineFactoryState.BuildingId && (body.Depot.Hex == 0 || (ulong)b.ParentHex == body.Depot.Hex) && b.Status == BuildingStatus.Operational && !b.Paused)
                                 capacity = Math.Max(capacity, b.Capacity);
                     }
                     body.PartFactoryOperational = capacity > 0;
@@ -100,6 +100,9 @@ public sealed class AgencySimulation
                 }
 
                 _agency.AdvanceProductionAtCapacity(step, key => partCapacity[key]);
+                _agency.AdvanceSupply();
+                if (Math.Floor(_agency.GameTimeHours) > Math.Floor(_agency.GameTimeHours - step))
+                    foreach (var state in _states.Values) state.PlanSupply(_agency);
                 foreach (var key in _states.Keys)
                     if (_agency.Body(key).Manager is not null) RunManager(key);
 

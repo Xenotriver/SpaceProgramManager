@@ -55,7 +55,17 @@ public sealed partial class CampaignState
         else if (id == "science")
             Meta.SciencePoints = amount;
         else if (id is not null && TestResourceIds().Contains(id, StringComparer.Ordinal))
-            Meta.Stockpile[id] = amount;
+        {
+            if (Meta.Economy is { } body)
+            {
+                if (!body.Depot.TryChange(new Dictionary<string, double> { [id] = amount - body.Stockpile.GetValueOrDefault(id) }))
+                {
+                    message = "Test amount conflicts with depot capacity, reservations or units.";
+                    return false;
+                }
+            }
+            else Meta.Stockpile[id] = amount;
+        }
         else
         {
             message = $"Unknown stockpile resource: {id}";

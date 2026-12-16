@@ -107,6 +107,7 @@ public sealed partial class CampaignState
             building.Status = destroyed ? BuildingStatus.Destroyed : BuildingStatus.Damaged;
             building.StatusReason = $"{cause.DisplayName} · severity {clamped:P0}";
         }
+        Meta.Economy?.DamageStorage(building, clamped);
         Touch(regionIndex);
         MaintenanceNotice?.Invoke($"{DisplayName(building)} · {cause.Kind} · {cause.DisplayName} · {clamped:P0} damage");
 
@@ -146,8 +147,8 @@ public sealed partial class CampaignState
             return new MaintenanceActionResult(
                 MaintenanceActionStatus.UnknownCause, $"unknown failure cause: {failure.Cause}");
 
-        var cost = FailureCatalogue.RepairCost(cause, failure);
-        if (!TryPay(cost, out var error))
+        var cost = LocalRepairCost(building, cause, failure);
+        if (!TryPay(cost, out var error, (ulong)building.ParentHex))
             return new MaintenanceActionResult(MaintenanceActionStatus.CannotAfford, error);
 
         if (recordCharge == null) WithdrawServiceRequest(regionIndex, building, cost["credits"]);

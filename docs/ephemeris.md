@@ -32,3 +32,26 @@ position. It uses a Hohmann flight-time estimate and angular approach risk.
 `MissionPlanner` provides an approximate delta-v budget. Neither is yet a
 numerical translunar trajectory, capture or landing calculation; their results
 must be checked by the later mission executor before any success is awarded.
+
+## M8 strategic freight
+
+The supply planner reads a separate embedded series of heliocentric Earth
+and Mars barycenter positions in ICRF km. Each UTC day is six little-endian
+float32 values in Earth XYZ, Mars XYZ order. It uses the same DE440 checksum,
+start date and final interpolation endpoint as the lunar export. To rebuild
+from the repository root with the pipeline dependencies installed, run
+
+```bash
+PYTHONPATH=pipeline python -m spm.cargo_ephemeris /path/to/de440.bsp Sim/Mission/EphemerisAssets/cargo_de440_daily.bin
+```
+
+The generated SHA-256 is
+`206bb7ad587c0a4ce8763d97176b961d32ab7670002f527a6f368947e377e55c`.
+The original kernel remains outside version control.
+
+The planner looks for daily departures with a destination direction within
+4 degrees of the opposite heliocentric radius vector after 259 days.
+Lunar endpoints include the geocentric Moon offset. Freight between Earth
+and the Moon uses the next UTC day with duration scaled by lunar distance.
+Delta-v values are gameplay allowances. These estimates are independent of
+the existing guided-flight records and have no navigation precision guarantee.

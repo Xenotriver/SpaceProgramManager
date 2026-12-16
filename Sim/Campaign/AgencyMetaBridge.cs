@@ -1,7 +1,7 @@
 namespace Sim.Campaign;
 
 /// <summary>
-/// Bridges the v8 agency state to one body's existing CampaignState while the
+/// Bridges the v10 agency state to one body's existing CampaignState while the
 /// region-shard format and building simulation remain body-local.
 /// </summary>
 public sealed partial class AgencyCampaign
@@ -10,7 +10,7 @@ public sealed partial class AgencyCampaign
     {
         ArgumentNullException.ThrowIfNull(meta);
         var body = Body(bodyKey);
-        meta.Credits = Credits;
+        meta.Agency = this;
         meta.SciencePoints = SciencePoints;
         meta.GameTimeHours = GameTimeHours;
         meta.RngSeed = RngSeed;
@@ -24,12 +24,9 @@ public sealed partial class AgencyCampaign
         meta.PendingEvents.AddRange(PendingEvents);
         meta.EventLog.Clear();
         meta.EventLog.AddRange(EventLog);
-        meta.Stockpile.Clear();
-        foreach (var (resource, amount) in body.Stockpile)
-            meta.Stockpile.Add(resource, amount);
-        meta.EngineInventory.Clear();
-        foreach (var (preset, count) in body.EngineInventory)
-            meta.EngineInventory.Add(preset, count);
+        meta.Economy = body;
+        meta.Stockpile = body.Stockpile;
+        meta.EngineInventory = body.EngineInventory;
     }
 
     public void CaptureFromBodyMeta(string bodyKey, CampaignMeta meta, bool updateClockAndView = true)
@@ -55,11 +52,12 @@ public sealed partial class AgencyCampaign
         PendingEvents.AddRange(meta.PendingEvents);
         EventLog.Clear();
         EventLog.AddRange(meta.EventLog);
-        body.Stockpile.Clear();
-        foreach (var (resource, amount) in meta.Stockpile)
-            body.Stockpile.Add(resource, amount);
-        body.EngineInventory.Clear();
-        foreach (var (preset, count) in meta.EngineInventory)
-            body.EngineInventory.Add(preset, count);
+        if (!ReferenceEquals(meta.Stockpile, body.Stockpile))
+        {
+            body.Stockpile.Clear();
+            foreach (var (resource, amount) in meta.Stockpile) body.Stockpile.Add(resource, amount);
+            body.EngineInventory.Clear();
+            foreach (var (preset, count) in meta.EngineInventory) body.EngineInventory.Add(preset, count);
+        }
     }
 }

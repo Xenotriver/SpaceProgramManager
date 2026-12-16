@@ -23,8 +23,8 @@ public sealed class CampaignStore
     /// <summary>Format id written into every save file.</summary>
     public const string FormatId = "spm-campaign";
 
-    /// <summary>Current save schema version (v6 adds assembled rockets and flight outcomes).</summary>
-    public const int Version = 6;
+    /// <summary>v7 agency shards defer inventory to the agency root.</summary>
+    public const int Version = 7;
 
     /// <summary>Oldest schema that can be read and migrated in place.</summary>
     public const int OldestSupportedVersion = 1;
@@ -114,7 +114,7 @@ public sealed class CampaignStore
             RngSeed = meta.RngSeed,
             RngState = meta.RngState,
             UnlockedTechs = meta.UnlockedTechs.OrderBy(tech => tech, StringComparer.Ordinal).ToList(),
-            Stockpile = new Dictionary<string, double>(meta.Stockpile, StringComparer.Ordinal),
+            Stockpile = meta.Economy == null ? new(meta.Stockpile, StringComparer.Ordinal) : new(),
             VisitedRegions = meta.VisitedRegions
                 .OrderBy(index => index)
                 .Select(HexString)
@@ -136,8 +136,8 @@ public sealed class CampaignStore
                     PresetId = pair.Value.ToolingPresetId!,
                     Completed = pair.Value.CompletedWithTooling,
                 }),
-            EngineInventory = meta.EngineInventory.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            EngineInventory = meta.Economy == null ? meta.EngineInventory.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) : new(),
             Designs = meta.Designs.Select(p => p.Design).ToList(),
             Rockets = meta.Rockets.OrderBy(rocket => rocket.Id).ToList(),
         };
