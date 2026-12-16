@@ -14,6 +14,10 @@ stage. [M7.C14](https://github.com/Xenotriver/SpaceProgramManager/issues/21)
 and [M8.C0](https://github.com/Xenotriver/SpaceProgramManager/issues/37)
 remain acceptance references.
 
+The [M7.C14 verification on M8](m7-validation.md) covers the automated
+scenarios and scale measurements. Keep #21 open for interactive large-district
+playtesting and assessment of the cost of rebuilding the area geometry.
+
 ## M7 status snapshot
 
 Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. Tooling adds per-factory learning; the benchmark/vehicle slice calibrates four sourced variants and introduces single-stage vertical rocket tests with save v6. D61–D62 reconcile TEST odds, edited burn summaries and the atmosphere model, and add graded benchmark penalties with uncertainty. The first production contract delivers two XLR11 engines through Missions.

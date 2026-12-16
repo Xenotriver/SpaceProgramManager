@@ -11,6 +11,13 @@ and fixed-step integration. The F4 site window submits operations against
 the live agency and persists them through CampaignService. Earlier sections
 below describe the original milestone implementations.
 
+District service uses the same simulation clock in observed and background
+regions. A staffed office needs a functioning habitat. Check local power and
+supplies before interpreting zero administrative capacity as a staffing issue.
+The office budget limits spending, the agency pays credits and the damaged
+site supplies parts. The [M7 integration checks](m7-validation.md) compare
+those balances across tier switches and a mid-response reload.
+
 ## Hardware designer input audit (M7.C12)
 
 The following are game input bounds. `DesignLimits` owns the numeric

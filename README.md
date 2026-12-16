@@ -12,6 +12,9 @@ water placement rules, an offshore launch pad and barge/port logistics.
 
 ## M8 supply preview
 
+See the [M7 integration checks on M8](docs/m7-validation.md) for district
+capacity, recovery, save compatibility and performance measurements.
+
 Start a **new campaign** and press **F4** at an Earth land site to found a
 depot. The [supply guide](docs/m8-supply.md) covers local stock, orders,
 freight, energy, mining and current limitations. Earlier slots remain archived.
