@@ -19,7 +19,8 @@ scenarios and scale measurements. Keep #21 open for interactive large-district
 playtesting and assessment of the cost of rebuilding the area geometry.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
-the local GLB kit and a three-building assembly. Campaign rendering is unchanged.
+complete models, individual parts, a three-building colony and assembled
+low and high bridges. Campaign rendering is unchanged.
 
 ## M7 status snapshot
 

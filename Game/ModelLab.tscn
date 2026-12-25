@@ -69,11 +69,13 @@ theme_override_constants/separation = 10
 theme_override_colors/font_color = Color(0.45, 0.88, 1, 1)
 text = "MODEL LAB   "
 
+[node name="Library" type="OptionButton" parent="Overlay/Bar"]
+
 [node name="Previous" type="Button" parent="Overlay/Bar"]
 text = " ◀ "
 
 [node name="Models" type="OptionButton" parent="Overlay/Bar"]
-custom_minimum_size = Vector2(250, 36)
+custom_minimum_size = Vector2(305, 36)
 fit_to_longest_item = false
 
 [node name="Next" type="Button" parent="Overlay/Bar"]

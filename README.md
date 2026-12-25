@@ -11,7 +11,7 @@ engine-free and saved as JSON. Moon, Mars and Earth are playable; Earth adds
 water placement rules, an offshore launch pad and barge/port logistics.
 
 Use the standalone [Model Lab](docs/development.md#model-lab) to inspect local
-colony models and their connections without starting a campaign.
+colony models, parts and bridge assemblies without starting a campaign.
 
 ## M8 supply preview
 

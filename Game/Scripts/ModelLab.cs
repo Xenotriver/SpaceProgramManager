@@ -3,7 +3,9 @@ using Godot;
 // Standalone development scene. Read the neighbouring asset repository at runtime.
 public partial class ModelLab : Node3D
 {
-    private readonly string _root = ProjectSettings.GlobalizePath("res://../Solar System Colonies/assets");
+    private readonly string _kit = ProjectSettings.GlobalizePath("res://../Solar System Colonies");
+    private OptionButton _library = null!;
+    private string Root => Path.Combine(_kit, _library.Selected == 1 ? "components" : "assets");
     private readonly List<string> _paths = new();
     private OptionButton _models = null!;
     private Camera3D _camera = null!;
@@ -20,6 +22,10 @@ public partial class ModelLab : Node3D
         var bar = GetNode("Overlay/Bar");
         foreach (var button in bar.GetChildren().OfType<BaseButton>())
             button.FocusMode = Control.FocusModeEnum.None;
+        _library = bar.GetNode<OptionButton>("Library");
+        _library.AddItem("Models");
+        _library.AddItem("Parts");
+        _library.ItemSelected += _ => Reload();
         _models = bar.GetNode<OptionButton>("Models");
         _models.ItemSelected += index => Display((int)index);
         bar.GetNode<Button>("Previous").Pressed += () => Step(-1);
@@ -35,16 +41,26 @@ public partial class ModelLab : Node3D
         string? selected = _models.Selected < 0 ? null : _paths[_models.Selected];
         _models.Clear();
         _paths.Clear();
-        if (Directory.Exists(_root))
+        if (Directory.Exists(Root))
         {
-            _paths.AddRange(Directory.EnumerateFiles(_root, "*.glb", SearchOption.AllDirectories)
-                .Select(file => Path.GetRelativePath(_root, file).Replace('\\', '/'))
+            _paths.AddRange(Directory.EnumerateFiles(Root, "*.glb", SearchOption.AllDirectories)
+                .Select(file => Path.GetRelativePath(Root, file).Replace('\\', '/'))
                 .Order(StringComparer.Ordinal));
         }
+        // Assembly entries have no extension, so they cannot collide with scanned GLBs.
+        foreach (string bridge in new[] { "bridge_high", "bridge_low" })
+            if (_paths.Contains($"colony/{bridge}_mid.glb") && _paths.Contains($"colony/{bridge}_end.glb"))
+                _paths.Insert(0, bridge);
         if (_paths.Contains("colony/junction-3.glb"))
-            _paths.Insert(0, "");
+            _paths.Insert(0, "colony");
         foreach (string path in _paths)
-            _models.AddItem(path == "" ? "Colony assembly" : path);
+            _models.AddItem(path switch
+            {
+                "colony" => "Colony assembly",
+                "bridge_low" => "Low bridge assembly",
+                "bridge_high" => "High bridge assembly",
+                _ => path
+            });
         Display(selected == null ? 0 : Math.Max(0, _paths.IndexOf(selected)));
     }
 
@@ -58,7 +74,7 @@ public partial class ModelLab : Node3D
     {
         using var document = new GltfDocument();
         using var state = new GltfState();
-        var error = document.AppendFromFile(Path.Combine(_root, path), state);
+        var error = document.AppendFromFile(Path.Combine(Root, path), state);
         if (error != Error.Ok || document.GenerateScene(state) is not Node3D model)
             throw new InvalidDataException($"Cannot load {path} ({error})");
         return model;
@@ -84,6 +100,20 @@ public partial class ModelLab : Node3D
         }
     }
 
+    private void AssembleBridge(string bridge)
+    {
+        var middle = LoadModel($"colony/{bridge}_mid.glb");
+        _preview.AddChild(middle);
+        foreach (int side in new[] { 1, -1 })
+        {
+            var end = LoadModel($"colony/{bridge}_end.glb");
+            _preview.AddChild(end);
+            if (side < 0) end.RotateY(Mathf.Pi);
+            var joint = Mount(middle, side > 0 ? "Deck_S" : "Deck_N");
+            end.Position = joint.GlobalPosition - Mount(end, "Deck_N").GlobalPosition;
+        }
+    }
+
     private void Display(int index)
     {
         _boxes = [];
@@ -94,9 +124,10 @@ public partial class ModelLab : Node3D
         try
         {
             if (_paths.Count == 0)
-                throw new InvalidDataException($"No GLB files found in {_root}");
+                throw new InvalidDataException($"No GLB files found in {Root}");
             _models.Select(index);
-            if (_paths[index] == "") Assemble();
+            if (_paths[index] == "colony") Assemble();
+            else if (_paths[index] is "bridge_low" or "bridge_high") AssembleBridge(_paths[index]);
             else _preview.AddChild(LoadModel(_paths[index]));
 
             var meshes = _preview.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>();
@@ -121,7 +152,7 @@ public partial class ModelLab : Node3D
     {
         if (_boxes.Length == 0) return;
         _target = _bounds.GetCenter();
-        _yaw = 0.45f;
+        _yaw = _paths[_models.Selected] is "bridge_low" or "bridge_high" ? 1.25f : 0.45f;
         _pitch = 0.55f;
         var viewport = GetViewport().GetVisibleRect().Size;
         float tanY = Mathf.Tan(Mathf.DegToRad(_camera.Fov / 2));

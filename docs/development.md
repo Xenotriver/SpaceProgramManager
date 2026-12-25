@@ -39,12 +39,14 @@ installs.
 
 After building, open `Game/ModelLab.tscn` in Godot .NET and press **F6**, or run
 `godot-mono --path Game res://ModelLab.tscn` from the repository root.
-Keep the separate `Solar System Colonies/assets/` directory beside `Game/`
-under the repository root. The scene reads GLBs recursively at runtime.
+Keep the separate `Solar System Colonies/` directory beside `Game/`.
+**Models** scans its `assets/` tree and **Parts** scans `components/`
+for standalone GLBs at runtime. Design copies are excluded.
 No bake or save is required.
 
 The first entry connects three buildings to a junction using the kit's dock
-and port markers. Select an individual model from the menu or use **← / →**.
+and port markers. The low and high bridge previews each join two ramps
+to a middle span at the deck markers. Select an individual model from the menu or use **← / →**.
 Drag with the left button to orbit, right to pan and scroll to zoom.
 **F** frames the selection and **R** rescans and reloads files after edits.
 The dimensions are axis-aligned mesh bounds in metres. Hide the 5 m grid
