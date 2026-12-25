@@ -35,6 +35,21 @@ explicit root as exclusive so a local bake cannot hide a missing CI fixture.
 Godot .NET SDK (`Godot.NET.Sdk/4.7.2`) to be resolvable, which the mono editor
 installs.
 
+### Model Lab
+
+After building, open `Game/ModelLab.tscn` in Godot .NET and press **F6**, or run
+`godot-mono --path Game res://ModelLab.tscn` from the repository root.
+Keep the separate `Solar System Colonies/assets/` directory beside `Game/`
+under the repository root. The scene reads GLBs recursively at runtime.
+No bake or save is required.
+
+The first entry connects three buildings to a junction using the kit's dock
+and port markers. Select an individual model from the menu or use **← / →**.
+Drag with the left button to orbit, right to pan and scroll to zoom.
+**F** frames the selection and **R** rescans and reloads files after edits.
+The dimensions are axis-aligned mesh bounds in metres. Hide the 5 m grid
+to inspect the underside.
+
 ### Historical test inventory
 
 | File | Tests | Covers |

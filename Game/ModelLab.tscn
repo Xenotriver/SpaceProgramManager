@@ -1,0 +1,105 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/ModelLab.cs" id="1_lab"]
+
+[sub_resource type="Environment" id="Studio"]
+background_mode = 1
+background_color = Color(0.082, 0.118, 0.164, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.81, 0.89, 1, 1)
+ambient_light_energy = 0.38
+tonemap_mode = 2
+
+[sub_resource type="Shader" id="Grid"]
+code = "shader_type spatial;
+render_mode cull_disabled;
+varying vec2 metres;
+void vertex() {
+    metres = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
+void fragment() {
+    vec2 p = metres / 5.0;
+    vec2 width = max(fwidth(p), vec2(0.00001));
+    vec2 line = abs(fract(p + 0.5) - 0.5) / width;
+    float grid = (1.0 - smoothstep(0.0, 1.0, min(line.x, line.y)))
+        * (1.0 - smoothstep(0.08, 0.4, max(width.x, width.y)));
+    ALBEDO = vec3(0.033, 0.052, 0.075) + grid * vec3(0.05, 0.09, 0.12);
+}"
+
+[sub_resource type="ShaderMaterial" id="Floor"]
+shader = SubResource("Grid")
+
+[sub_resource type="PlaneMesh" id="Plane"]
+material = SubResource("Floor")
+size = Vector2(2000, 2000)
+
+[node name="ModelLab" type="Node3D"]
+script = ExtResource("1_lab")
+
+[node name="World" type="WorldEnvironment" parent="."]
+environment = SubResource("Studio")
+
+[node name="Key" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-48, -32, 0)
+light_energy = 0.85
+shadow_enabled = true
+directional_shadow_max_distance = 300.0
+
+[node name="Rim" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-20, 140, 0)
+light_color = Color(0.65, 0.83, 1, 1)
+light_energy = 0.4
+
+[node name="Grid" type="MeshInstance3D" parent="."]
+mesh = SubResource("Plane")
+cast_shadow = 0
+
+[node name="Camera" type="Camera3D" parent="."]
+fov = 40.0
+near = 0.02
+
+[node name="Overlay" type="CanvasLayer" parent="."]
+
+[node name="Bar" type="HBoxContainer" parent="Overlay"]
+offset_left = 18.0
+offset_top = 16.0
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Overlay/Bar"]
+theme_override_colors/font_color = Color(0.45, 0.88, 1, 1)
+text = "MODEL LAB   "
+
+[node name="Previous" type="Button" parent="Overlay/Bar"]
+text = " ◀ "
+
+[node name="Models" type="OptionButton" parent="Overlay/Bar"]
+custom_minimum_size = Vector2(250, 36)
+fit_to_longest_item = false
+
+[node name="Next" type="Button" parent="Overlay/Bar"]
+text = " ▶ "
+
+[node name="Frame" type="Button" parent="Overlay/Bar"]
+text = " Frame (F) "
+
+[node name="Reload" type="Button" parent="Overlay/Bar"]
+text = " Reload (R) "
+
+[node name="Grid" type="CheckButton" parent="Overlay/Bar"]
+button_pressed = true
+text = "5 m grid"
+
+[node name="Info" type="Label" parent="Overlay"]
+offset_left = 18.0
+offset_top = 64.0
+theme_override_constants/outline_size = 5
+
+[node name="Help" type="Label" parent="Overlay"]
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -46.0
+theme_override_constants/outline_size = 5
+text = "Drag to orbit     •     Right drag to pan     •     Wheel to zoom     •     ← / →  switch models"
+horizontal_alignment = 1

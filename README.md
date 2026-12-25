@@ -10,6 +10,9 @@ a per-region hex map, a region-scale isometric colony view, and a close-up per-h
 engine-free and saved as JSON. Moon, Mars and Earth are playable; Earth adds
 water placement rules, an offshore launch pad and barge/port logistics.
 
+Use the standalone [Model Lab](docs/development.md#model-lab) to inspect local
+colony models and their connections without starting a campaign.
+
 ## M8 supply preview
 
 See the [M7 integration checks on M8](docs/m7-validation.md) for district
