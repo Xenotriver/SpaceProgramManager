@@ -349,7 +349,10 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Input | Action |
 |---|---|
 | Wheel / right drag | Zoom / pan |
-| Left click | Select hex |
+| Left click | Select a hex or place the chosen building in build mode |
+| `B` | Toggle construction using the same rules as Region View |
+| `,` / `.` | Cycle building types in build mode |
+| `Delete` | Remove the single central building under the cursor in build mode |
 | `Q` / `E` | Orbit the camera by 60° |
 | `[` / `]` | Decrease / increase relief exaggeration |
 | `Tab` | Cycle biome, terrain, site score, sites and surface imagery overlays |

@@ -42,7 +42,7 @@ and requests a save. Use F4 again to check the result.
 
 ## Region construction
 
-Press **B** in Region View, select a building and click an empty hex.
+Press **B** in Region View or its isometric Colony view (**G**), select a building and click an empty hex.
 Green and red outlines indicate placement validity. The panel shows cost,
 construction time and rejection reasons. A regional placement uses the
 centre of the local site. It checks technology, terrain and available

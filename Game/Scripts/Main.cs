@@ -40,7 +40,7 @@ public partial class Main : Node2D
     private const string RegionStatus =
         "Wheel zoom · right-drag pan · B build · Tab overlay · LMB or Enter opens site · G colony · Backspace back · Esc menu";
     private const string ManagementStatus =
-        "Wheel zoom · right-drag pan · Q/E rotate 60° · Tab overlay · [ ] relief · Enter site · Backspace back · Esc menu";
+        "B build · wheel zoom · right-drag pan · Q/E rotate 60° · Tab overlay · [ ] relief · Enter site · Backspace back · Esc menu";
     private const string SiteStatus =
         "Wheel zoom · right-drag pan · click cell to place · , / . building · Tab overlay · Del remove · Backspace back · Esc menu";
     private const string AreaStatus =
@@ -221,11 +221,7 @@ public partial class Main : Node2D
         _regionView.SetImagery(_imagery);
         _regionView.SetFluid(_fluid);
         _worldLayer.AddChild(_regionView);
-        _regionView.BuildFeedback += (ok, message) =>
-        {
-            if (ok) RefreshMarkers();
-            OnPlacementFeedback(ok, message);
-        };
+        _regionView.BuildFeedback += OnMapBuild;
         _regionView.HexHovered += OnHexHovered;
         _regionView.HexSelected += OnHexSelected;
         _regionView.SiteOpened += OnRegionSiteOpened;
@@ -254,6 +250,7 @@ public partial class Main : Node2D
         _managementView.SetImagery(_imagery);
         _managementView.SetFluid(_fluid);
         _worldLayer.AddChild(_managementView);
+        _managementView.BuildFeedback += OnMapBuild;
         _managementView.HexHovered += OnHexHovered;
         _managementView.HexSelected += OnHexSelected;
         _managementView.ViewModeChanged += OnViewModeChanged;
@@ -3545,6 +3542,12 @@ public partial class Main : Node2D
         _shell.PushToast(result.Message, error: !result.Success);
     }
 
+    private void OnMapBuild(bool ok, string message)
+    {
+        if (ok) RefreshMarkers();
+        OnPlacementFeedback(ok, message);
+    }
+
     private void OnHexHovered(int ordinal, string biomeId, int elevationM, int craterKind)
     {
         if (ordinal < 0)
@@ -3554,7 +3557,7 @@ public partial class Main : Node2D
             return;
         }
 
-        if (_mode == Mode.Region && _regionView.Tile is { } tile
+        if (_mode is Mode.Region or Mode.Management && _regionView.Tile is { } tile
             && _campaign.TryGetAt(tile, ordinal, LocalGrid.Center, out var building) && building != null)
         {
             var hex = (ulong)building.ParentHex;
@@ -3864,7 +3867,7 @@ public partial class Main : Node2D
         else
         {
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 116),
-                "click a hex to inspect it", HorizontalAlignment.Left, -1, 12, MutedText);
+                "B build · click a hex to inspect it", HorizontalAlignment.Left, -1, 12, MutedText);
         }
 
         if (_routeLegs > 0)
@@ -4234,7 +4237,7 @@ public partial class Main : Node2D
         else
         {
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 116),
-                "click a hex to inspect it", HorizontalAlignment.Left, -1, 12, MutedText);
+                "B build · click a hex to inspect it", HorizontalAlignment.Left, -1, 12, MutedText);
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 158),

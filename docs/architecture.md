@@ -14,7 +14,7 @@ topology. Eligibility follows the current state of both buildings.
 Automatic cables participate in grid allocation without entering the
 persisted manual link list. See [supply rules](m8-supply.md#region-construction).
 
-`MapModels` draws a transparent orthographic viewport over both maps,
+`MapModels` draws a transparent orthographic viewport over the Region, Colony and Area maps,
 anchored to projected cell centres. Scale is schematic. A multi-building
 site shows its central module or one representative with a count.
 The external GLB kit is optional. Simulation and status markers work
