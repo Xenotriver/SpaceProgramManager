@@ -20,7 +20,9 @@ playtesting and assessment of the cost of rebuilding the area geometry.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled
-low and high bridges. Campaign rendering is unchanged.
+low and high bridges. [Region construction](m8-supply.md#region-construction)
+now places central installations and displays the kit in Region and Area
+views. Adjacent modules share power and production storage after completion.
 
 ## M7 status snapshot
 

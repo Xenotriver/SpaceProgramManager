@@ -38,7 +38,7 @@ public partial class Main : Node2D
     private const string GlobeStatus =
         "Drag to rotate · wheel zoom · click to lock focus · Enter/A open area · Tab surface/biome · / search · M map · Esc pause";
     private const string RegionStatus =
-        "Wheel zoom · right-drag pan · Tab overlay · LMB or Enter opens site · G colony · Backspace back · Esc menu";
+        "Wheel zoom · right-drag pan · B build · Tab overlay · LMB or Enter opens site · G colony · Backspace back · Esc menu";
     private const string ManagementStatus =
         "Wheel zoom · right-drag pan · Q/E rotate 60° · Tab overlay · [ ] relief · Enter site · Backspace back · Esc menu";
     private const string SiteStatus =
@@ -221,6 +221,11 @@ public partial class Main : Node2D
         _regionView.SetImagery(_imagery);
         _regionView.SetFluid(_fluid);
         _worldLayer.AddChild(_regionView);
+        _regionView.BuildFeedback += (ok, message) =>
+        {
+            if (ok) RefreshMarkers();
+            OnPlacementFeedback(ok, message);
+        };
         _regionView.HexHovered += OnHexHovered;
         _regionView.HexSelected += OnHexSelected;
         _regionView.SiteOpened += OnRegionSiteOpened;
@@ -3549,6 +3554,16 @@ public partial class Main : Node2D
             return;
         }
 
+        if (_mode == Mode.Region && _regionView.Tile is { } tile
+            && _campaign.TryGetAt(tile, ordinal, LocalGrid.Center, out var building) && building != null)
+        {
+            var hex = (ulong)building.ParentHex;
+            var links = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
+            _status = $"{_registry[building.DefId].DisplayName} · {building.Status} · {building.Progress:P0} · "
+                + $"links {links.Count(c => c.Active)}/{links.Length} active · {building.StatusReason}";
+            QueueRedraw();
+            return;
+        }
         var water = WaterSuffix(biomeId);
         _status = $"hex {ordinal} · {DisplayName(biomeId)}{water} · {elevationM:N0} m · {CraterName((CraterKind)craterKind)}";
         QueueRedraw();
@@ -3864,7 +3879,7 @@ public partial class Main : Node2D
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 158),
                 mode == RegionViewMode.Buildings
                     ? "Enter opens the selected site"
-                    : "click two hexes for a route preview",
+                    : "B build · click to inspect site",
                 HorizontalAlignment.Left, -1, 12, MutedText);
         }
 

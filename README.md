@@ -264,6 +264,12 @@ operational local pad is still required to authorize a flight.
 
 **Region view**
 
+Press **B** to build on empty hexes. Place the first building on Earth land
+and expand next to its depot. [Automatic connections](docs/m8-supply.md#region-construction)
+carry power and give production access to storage after construction.
+Region and Area views use the local `Solar System Colonies/assets/colony/`
+GLBs when present and retain status markers without the kit.
+
 On the site score overlay, **annual usable sun** is the percentage of time
 the Sun clears the 5° threshold and any modelled lunar terrain. It averages
 the selected hex and its in-region neighbours. See the
@@ -277,7 +283,10 @@ near the limb. Cycle back to the overlay to refresh the network forecast.
 | Input | Action |
 |---|---|
 | Wheel / right drag | Zoom / pan |
-| Left click | Select the hex and open a buildable one as a site directly |
+| Left click | Open a buildable site, or place the chosen building in build mode |
+| `B` | Toggle region construction |
+| `,` / `.` | Cycle building types in build mode |
+| `Delete` | Remove the single central building under the cursor in build mode |
 | `Tab` | Cycle biome, terrain, site score, sites and surface imagery overlays |
 | `Enter` | Open the selected fine hex as a site (hex 0 when none is selected) |
 | `G` | Enter the colony view |

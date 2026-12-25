@@ -145,6 +145,73 @@ public partial class RegionView : Node2D
     private float _zoom = 1f;
 
     private int _hovered = -1;
+    private MapModels _models = null!;
+    private readonly Button _build = new() { Text = "Build (B)", ToggleMode = true, FocusMode = Control.FocusModeEnum.None };
+    private readonly OptionButton _picker = new() { FocusMode = Control.FocusModeEnum.None };
+    private readonly Label _price = new();
+    private BuildingDef[] _choices = [];
+    private bool _canPlace;
+    public event Action<bool, string>? BuildFeedback;
+
+    private void InitConstruction()
+    {
+        _models = new(this);
+        var panel = new PanelContainer { Position = new Vector2(335, 18) };
+        AddChild(panel);
+        var column = new VBoxContainer();
+        panel.AddChild(column);
+        var row = new HBoxContainer();
+        column.AddChild(row);
+        row.AddChild(_build);
+        row.AddChild(_picker);
+        column.AddChild(_price);
+        _picker.ItemSelected += _ => UpdateBuildPreview();
+        _build.Toggled += active =>
+        {
+            _build.Text = active ? "Done (B)" : "Build (B)";
+            _picker.Visible = _price.Visible = active;
+            panel.ResetSize();
+            UpdateBuildPreview();
+        };
+        _picker.Visible = _price.Visible = false;
+    }
+
+    private void UpdateBuildPreview()
+    {
+        QueueRedraw();
+        if (!_build.ButtonPressed || _campaign == null || _tile == null || _picker.Selected < 0) return;
+        var def = _choices[_picker.Selected];
+        var price = string.Join(" · ", def.Cost.Select(p => $"{p.Value:#,0.##} {p.Key}"));
+        _price.Text = $"  {price} · {def.BuildTimeHours} h  ";
+        if (_hovered < 0)
+        {
+            _price.Text += "\n  Click to build · Del removes hovered building";
+            return;
+        }
+        var result = _campaign.RegionPlacement(def, _tile, _hovered, preview: true);
+        _canPlace = result.Success;
+        _price.Text += "\n  " + (result.Success ? "Click to place" : result.Error);
+    }
+
+    private void FinishBuild(bool success, string message)
+    {
+        RefreshBuildings();
+        UpdateBuildPreview();
+        BuildFeedback?.Invoke(success, message);
+    }
+
+    private void RemoveHovered()
+    {
+        if (_tile == null || _campaign == null || _hovered < 0) return;
+        var site = _buildings.Where(b => (ulong)b.ParentHex == (ulong)_tile.Cells[_hovered]).ToArray();
+        if (site.Length != 1 || site[0].LocalCenter != LocalGrid.Center || site[0].Span != null)
+        {
+            FinishBuild(false, "Use Site View to remove individual installations");
+            return;
+        }
+        bool ok = _campaign.TryRemove(_tile, _hovered, LocalGrid.Center, out _);
+        FinishBuild(ok, ok ? $"Removed {site[0].DefId}" : "Removal blocked by active orders or offices");
+    }
     private int _selected = -1;
 
     private bool _dragging;
@@ -358,6 +425,13 @@ public partial class RegionView : Node2D
 
         _hovered = -1;
         _selected = -1;
+        _build.ButtonPressed = false;
+        _choices = _campaign?.Registry.All.Values.Where(d => !EarthBuildings.IsBridge(d.Id)
+                && (_campaign.Rivers != null || !EarthBuildings.RequiresRivers(d.Id)))
+            .OrderBy(d => d.Category).ThenBy(d => d.DisplayName, StringComparer.Ordinal).ToArray() ?? [];
+        _picker.Clear();
+        foreach (var def in _choices) _picker.AddItem(def.DisplayName);
+        _build.Disabled = _choices.Length == 0;
 
         if (ViewMode == RegionViewMode.SiteScore)
             RefreshSiteScores();
@@ -379,6 +453,7 @@ public partial class RegionView : Node2D
 
     public override void _Ready()
     {
+        InitConstruction();
         _font = ThemeDB.FallbackFont;
 
         var white = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
@@ -455,7 +530,8 @@ public partial class RegionView : Node2D
             for (var v = 0; v < screen.Length; v++)
                 screen[v] = ToScreen(_corners[_hovered][v], scale);
 
-            DrawPolyline(Close(screen), HoverColor, 2f, true);
+            DrawPolyline(Close(screen), !_build.ButtonPressed ? HoverColor :
+                _canPlace ? Colors.LightGreen : Colors.Salmon, _build.ButtonPressed ? 4f : 2f, true);
         }
 
         if (_selected >= 0 && _selected != _hovered)
@@ -520,7 +596,11 @@ public partial class RegionView : Node2D
     /// </summary>
     private void DrawSiteMarkers(float scale)
     {
-        foreach (var group in _buildings.GroupBy(building => (ulong)building.ParentHex))
+        var groups = _buildings.GroupBy(b => (ulong)b.ParentHex).Where(g => _ordinalByIndex.ContainsKey(g.Key)).ToArray();
+        if (_campaign != null)
+            _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g),
+                ToScreen(_centers[_ordinalByIndex[g.Key]], scale))), _cellRadius * scale);
+        foreach (var group in groups)
         {
             if (!_ordinalByIndex.TryGetValue(group.Key, out var ordinal))
                 continue;
@@ -530,6 +610,11 @@ public partial class RegionView : Node2D
             var center = ToScreen(_centers[ordinal], scale);
             var radius = Mathf.Max(3.5f, _cellRadius * scale * 0.28f);
 
+            if (_models.Shown(group.Key))
+            {
+                center += new Vector2(.53f, .52f) * _cellRadius * scale;
+                radius = Mathf.Clamp(radius * .46f, 2, 6);
+            }
             DrawCircle(center, radius + 1.5f, new Color(0f, 0f, 0f, 0.7f));
             DrawCircle(center, radius, color);
 
@@ -624,6 +709,17 @@ public partial class RegionView : Node2D
 
         switch (@event)
         {
+            case InputEventKey { Pressed: true, Echo: false } key when !_build.Disabled:
+                if (key.Keycode == Key.B) _build.ButtonPressed = !_build.ButtonPressed;
+                else if (_build.ButtonPressed && key.Keycode == Key.Delete) RemoveHovered();
+                else if (_build.ButtonPressed && key.Keycode is Key.Comma or Key.Period)
+                {
+                    _picker.Select((_picker.Selected + (key.Keycode == Key.Comma ? -1 : 1) + _choices.Length) % _choices.Length);
+                    UpdateBuildPreview();
+                }
+                else return;
+                GetViewport().SetInputAsHandled();
+                break;
             case InputEventMouseButton button:
                 HandleMouseButton(button);
                 break;
@@ -657,13 +753,17 @@ public partial class RegionView : Node2D
                 {
                     _dragging = false;
                     if (button.Position.DistanceTo(_dragStart) <= DragThresholdPixels)
+                    {
+                        UpdateHover(button.Position);
                         SelectHovered();
+                    }
                 }
 
                 break;
 
             case MouseButton.Right:
                 _panning = button.Pressed;
+                if (!_panning) UpdateHover(button.Position);
                 _lastMouse = button.Position;
                 break;
         }
@@ -700,6 +800,7 @@ public partial class RegionView : Node2D
 
         var origin = _center + _pan;
         _pan += (anchor - origin) * (1f - _zoom / before);
+        UpdateHover(anchor);
         QueueRedraw();
     }
 
@@ -710,7 +811,7 @@ public partial class RegionView : Node2D
             return;
 
         _hovered = hit;
-        QueueRedraw();
+        UpdateBuildPreview();
 
         if (hit < 0)
         {
@@ -734,6 +835,14 @@ public partial class RegionView : Node2D
         _selected = _hovered;
         EmitSignal(SignalName.HexSelected, _selected, _biomeIds[_selected],
             (int)_elevations[_selected], (int)_craters[_selected]);
+
+        if (_build.ButtonPressed && _campaign != null && _tile != null)
+        {
+            var def = _choices[_picker.Selected];
+            var result = _campaign.RegionPlacement(def, _tile, _selected);
+            FinishBuild(result.Success, result.Success ? $"Placed {def.DisplayName}" : result.Error);
+            return;
+        }
 
         // A plain click drills into the hex; route preview is an automation-only
         // hook (--route), so clicking no longer arms or advances a two-hex pair.

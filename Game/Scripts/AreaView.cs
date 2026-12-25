@@ -315,8 +315,11 @@ public partial class AreaView : Node2D
     /// <summary>True once a body/region has been loaded.</summary>
     public bool IsLoaded => _areas.Count > 0;
 
+    private MapModels _models = null!;
+
     public override void _Ready()
     {
+        _models = new(this);
         _font = ThemeDB.FallbackFont;
 
         var white = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
@@ -820,10 +823,9 @@ public partial class AreaView : Node2D
                 DrawMultiline(hoverBorder, HoverShade, 1.5f, false);
         }
 
+        DrawBuildingMarkers();
         DrawRoverTracks();
         DrawRoverMarkers();
-        if (_overlay is RegionViewMode.Buildings or RegionViewMode.Hydrology || _campaign.Rivers != null)
-            DrawBuildingMarkers();
     }
 
     internal static readonly Color Online = new("58f3ae");
@@ -1370,8 +1372,6 @@ public partial class AreaView : Node2D
         {
             foreach (var building in _campaign.Buildings(area.Index))
             {
-                if (_overlay != RegionViewMode.Buildings && building.Span == null
-                    && building.DefId is not ("barge_port" or "river_water_intake")) continue;
                 if (!_cellByKey.TryGetValue((area.Index, (ulong)building.ParentHex), out var cell))
                     continue;
 
@@ -1386,13 +1386,19 @@ public partial class AreaView : Node2D
         }
 
         var scale = CurrentScale;
-        var radius = UsesIsometric && _diorama is not null
-            ? Mathf.Max(5f, _diorama.CellRadius * scale * 0.42f)
-            : Mathf.Max(5f, 0.0006f * scale * 0.42f);
-
+        float cellRadius = _flatCellRadius * scale;
+        _models.Draw(_campaign, groups.Select(p => (MapModels.Representative(p.Value),
+            ScreenForCell(p.Key, scale, _centers[p.Key]))), cellRadius,
+            UsesIsometric ? _diorama?.CameraDegrees : null);
         foreach (var (cell, installations) in groups)
         {
+            float radius = Mathf.Clamp(cellRadius * .25f, 3, 7);
             var center = ScreenForCell(cell, scale, _centers[cell]);
+            if (_models.Shown((ulong)installations[0].ParentHex))
+            {
+                center += new Vector2(.54f, .48f) * cellRadius;
+                radius = Mathf.Clamp(cellRadius * .12f, 1.5f, 5);
+            }
             if (_campaign.Rivers != null)
             foreach (var building in installations)
             {

@@ -3,6 +3,23 @@
 The pipeline bakes Moon, Mars and Earth. Earth is the launch default when its
 bake exists. See the [roadmap](roadmap.md) and [save contract](save-format.md).
 
+## Regional modules
+
+`CampaignState.RegionPlacement` checks an empty parent hex and uses the
+existing placement transaction at local (0, 0). The regional and site
+interfaces share the same installations, region change events and saves.
+`CampaignState.Connections` derives edges from loaded central modules
+using H3 neighbours. Installing or editing a region invalidates the
+topology. Eligibility follows the current state of both buildings.
+Automatic cables participate in grid allocation without entering the
+persisted manual link list. See [supply rules](m8-supply.md#region-construction).
+
+`MapModels` draws a transparent orthographic viewport over both maps,
+anchored to projected cell centres. Scale is schematic. A multi-building
+site shows its central module or one representative with a count.
+The external GLB kit is optional. Simulation and status markers work
+without it. The renderer uses the same socket ordering as the simulation.
+
 ## M8 economy
 
 [Supply and industrial operations](m8-supply.md#accounting-and-simulation)

@@ -40,6 +40,34 @@ older versions of the game.
 The supply window pauses the clock. A successful command closes the window
 and requests a save. Use F4 again to check the result.
 
+## Region construction
+
+Press **B** in Region View, select a building and click an empty hex.
+Green and red outlines indicate placement validity. The panel shows cost,
+construction time and rejection reasons. A regional placement uses the
+centre of the local site. It checks technology, terrain and available
+materials before charging the treasury. It draws available stock locally
+first, then from adjacent H3 hexes in ascending index order, including
+across region boundaries. This construction allowance stops after one hop.
+Site View keeps its local payment rules, multi-building layouts and
+two-bank bridge placement. Use Site View for precise shoreline placement.
+
+Each pair of adjacent central modules gets a connector, except at the
+open south berth of a barge port. Connections appear immediately. Both
+ends must finish building, have positive capacity and be unpaused to carry
+power or supplies. Idle modules can receive power and restart. Each
+automatic power line carries 50 kW with 4% loss. A manually installed
+line between the same endpoints controls that power path, including
+when switched off. It does not interrupt access to production inventory.
+
+Production searches the connected network breadth first, starting locally.
+Miners and reclaimers can deposit output in reachable stores, smelters can
+combine inputs and reserve output space, and factories can source metals.
+If a reserved destination becomes disconnected, the batch waits for
+reconnection. F4 in Site View shows connections under Power and storage
+access under Industry. Removing a module cuts its automatic links.
+Only the underlying installations and existing inventory records are saved.
+
 ## Accounting and simulation
 
 The agency owns a primary depot, secondary receiving stores, installation

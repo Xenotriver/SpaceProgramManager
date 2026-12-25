@@ -75,8 +75,11 @@ public sealed partial class AgencyBodyState
     }
 
     internal void Spend(ulong hex, string id, double quantity)
+        => Spend(Local(hex), id, quantity);
+
+    internal static void Spend(IEnumerable<Inventory> stores, string id, double quantity)
     {
-        foreach (var store in Local(hex))
+        foreach (var store in stores)
         {
             var amount = Math.Min(quantity, store.Available(id));
             if (amount <= 0) continue;

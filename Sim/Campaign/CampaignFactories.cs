@@ -110,7 +110,8 @@ public sealed partial class CampaignState
         }
 
         var cost = ToolingCost(preset);
-        if (!TryPay(new Dictionary<string, double> { ["credits"] = cost.Credits, ["metals"] = cost.Metals }, out message, (ulong)building.ParentHex))
+        if (!TryPay(new Dictionary<string, double> { ["credits"] = cost.Credits, ["metals"] = cost.Metals }, out message, (ulong)building.ParentHex,
+            Meta.Economy == null ? null : ProductionStores((ulong)building.ParentHex).ToArray()))
             return false;
 
         state ??= new EngineFactoryState();
@@ -161,7 +162,8 @@ public sealed partial class CampaignState
             return false;
         }
 
-        if (!TryPay(new Dictionary<string, double> { ["credits"] = preset.Credits, ["metals"] = preset.Metals }, out message, (ulong)factory.ParentHex))
+        if (!TryPay(new Dictionary<string, double> { ["credits"] = preset.Credits, ["metals"] = preset.Metals }, out message, (ulong)factory.ParentHex,
+            Meta.Economy == null ? null : ProductionStores((ulong)factory.ParentHex).ToArray()))
             return false;
 
         state.Orders.Add(new EngineProductionOrder(preset.Id, ProductionHours(preset, state.CompletedWithTooling),
@@ -184,7 +186,7 @@ public sealed partial class CampaignState
         var metals = state.Orders.Sum(o => o.Reservation?.Metals ?? 0);
         if (Meta.Economy is { } body)
         {
-            if (metals > 0 && body.At(hex)?.TryChange(new Dictionary<string, double> { ["metals"] = metals }) != true)
+            if (metals > 0 && !ProductionStores(hex).Any(s => s.TryChange(new Dictionary<string, double> { ["metals"] = metals })))
                 return false;
         }
         else if (metals > 0) Meta.Stockpile["metals"] = Meta.Stockpile.GetValueOrDefault("metals") + metals;
