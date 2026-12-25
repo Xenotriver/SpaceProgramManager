@@ -17,6 +17,7 @@ public partial class ModelLab : Node3D
 
     public override void _Ready()
     {
+        PerformanceOverlay.Attach(this);
         GetViewport().Msaa3D = Viewport.Msaa.Msaa4X;
         _camera = GetNode<Camera3D>("Camera");
         var bar = GetNode("Overlay/Bar");

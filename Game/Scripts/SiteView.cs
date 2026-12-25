@@ -480,7 +480,7 @@ public partial class SiteView : Node2D
             }
             lines.Add($"B / Shift+B limit ±10k · {budget.MonthlyLimit:N0} cr/mo");
             lines.Add($"Available {budget.Remaining:N0} · extra {budget.Supplement:N0} cr");
-            lines.Add($"P technical {(budget.TechnicalRepairs ? "on" : "off")} · Shift+P hazards {(budget.EnvironmentalRepairs ? "on" : "off")}");
+            lines.Add($"P technical {(budget.TechnicalRepairs ? "on" : "off")} · Ctrl+Shift+P hazards {(budget.EnvironmentalRepairs ? "on" : "off")}");
             lines.Add($"F6 upkeep {budget.Preventive} · F7 upgrade {budget.Upgrades}");
             lines.Add($"F8 rebuild {budget.Rebuilds} · F9 restock {budget.Restock}");
             lines.Add("Shift + F6–F9 to perform once");

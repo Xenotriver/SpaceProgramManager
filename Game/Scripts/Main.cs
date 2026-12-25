@@ -276,6 +276,7 @@ public partial class Main : Node2D
             VisualLodEnabled = _settings.EnableVisualLod,
         };
         AddChild(_shell);
+        PerformanceOverlay.Attach(this);
         _shell.Command += OnShellCommand;
         _shell.TechViewProvider = CurrentTechView;
         _shell.FleetViewProvider = CurrentFleetView;
@@ -2822,7 +2823,9 @@ public partial class Main : Node2D
                 _siteView.CycleActiveBuilding(1);
                 break;
 
-            case Key.F10 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.U or Key.J or Key.K or Key.B or Key.N or Key.P or Key.L when _mode == Mode.Site && !_shell.IsOpen:
+            case Key.P when _mode == Mode.Site && !_shell.IsOpen && key.CtrlPressed == key.ShiftPressed
+                && !key.AltPressed && !key.MetaPressed:
+            case Key.F10 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.U or Key.J or Key.K or Key.B or Key.N or Key.L when _mode == Mode.Site && !_shell.IsOpen:
                 _siteView.ManageHabitat(key.Keycode, key.ShiftPressed);
                 break;
 

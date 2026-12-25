@@ -35,6 +35,16 @@ explicit root as exclusive so a local bake cannot hide a missing CI fixture.
 Godot .NET SDK (`Godot.NET.Sdk/4.7.2`) to be resolvable, which the mono editor
 installs.
 
+### Performance monitor
+
+Press **Shift+P** in the game or Model Lab to toggle the top-right panel.
+It refreshes four times per second using the last 120 frame intervals.
+The graph marks the 60 FPS target (16.67 ms). Amber bars exceed that
+target. Bars clip at 33.33 ms while mean, p95 and maximum use full timings.
+Draw calls, primitives, managed heap size and available GPU memory usage
+counters are sampled separately. Hiding the panel stops sampling. Opening
+it starts a new history. The CLI frame budget and `--fps` log remain independent.
+
 ### Free construction
 
 Run `godot-mono --path Game -- --body=earth --region=591169675262427135 --view=management --free-build`.

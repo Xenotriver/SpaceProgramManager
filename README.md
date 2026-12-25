@@ -115,6 +115,9 @@ the `SPM_DATA` environment variable (pointing at the folder that contains
 
 ### Controls
 
+**Shift+P** toggles the [performance monitor](docs/development.md#performance-monitor)
+in the game and Model Lab. It starts hidden.
+
 A launch without arguments opens the main menu. The menu and pause screens use
 `↑` `↓` (or `W` `S`) to select, `Enter` to choose, `Esc` to go back, and the
 mouse for the same actions.
@@ -374,7 +377,7 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | `J` | Hire the hovered office's Site Operations Manager or local administrator |
 | `L` | Give the hovered office direct responsibility for its region |
 | `B` / `Shift+B` | Raise or lower the SOM's monthly service limit by 10,000 credits |
-| `P` / `Shift+P` | Toggle automatic technical / environmental repairs for the whole district |
+| `P` / `Ctrl+Shift+P` | Toggle automatic technical / environmental repairs for the whole district |
 | `F10` | Appoint or recall the hovered isolated office’s administrator as a temporary SOM delegate |
 | `F6` / `F7` | Toggle preventive service / reliability upgrades over an office |
 | `F8` / `F9` | Toggle rebuilding / supply purchases over an office |
