@@ -74,6 +74,10 @@ public partial class Main : Node2D
     private string? _orbitalMapBodyKey;
     private FluidOverlay? _fluid;
     private BuildingRegistry _registry = null!;
+    private static bool FreeBuild => HasArgument("--free-build");
+    private static bool NoSave => FreeBuild || HasArgument("--nosave");
+    private static BuildingRegistry SessionRegistry(string body) => FreeBuild
+        ? BuildingCatalogue.FreeBuildRegistry(body) : BuildingCatalogue.RegistryFor(body);
     private IReadOnlyDictionary<string, string> _buildingNames =
         new Dictionary<string, string>(StringComparer.Ordinal);
     private CampaignState _campaign = null!;
@@ -240,7 +244,7 @@ public partial class Main : Node2D
         _areaView.DispatchRequested += OnAreaDispatchRequested;
         _areaView.AreaHovered += OnAreaHovered;
 
-        _registry = BuildingCatalogue.RegistryFor(_world.BodyKey);
+        _registry = SessionRegistry(_world.BodyKey);
         _buildingNames = _registry.All.ToDictionary(
             pair => pair.Key,
             pair => pair.Value.DisplayName,
@@ -643,7 +647,7 @@ public partial class Main : Node2D
         var saveOverride = ArgumentValue("--save");
         if (!string.IsNullOrWhiteSpace(saveOverride))
             return new DirectoryInfo(Path.GetFullPath(saveOverride)).Name;
-        if (HasArgument("--nosave")) return "volatile";
+        if (NoSave) return "volatile";
         var last = _settings.LastSlotFor(_world.BodyKey);
         if (last is not null && _catalogue.TryGet(last, _fingerprints)?.State == SlotState.Ok)
             return last;
@@ -685,7 +689,7 @@ public partial class Main : Node2D
                        ?? CampaignSlotStore.DefaultName(slotId);
         }
 
-        var saving = !HasArgument("--nosave");
+        var saving = !NoSave;
         _agencyStore = saving ? new AgencyCampaignStore(slotDirectory) : null;
         _agency = _agencyStore is not null && File.Exists(_agencyStore.MetaPath) && !fresh
             ? _agencyStore.Load(_fingerprints)
@@ -748,7 +752,7 @@ public partial class Main : Node2D
                 _backgroundWorlds.Add(world);
                 if (BakeFingerprint.From(world.Manifest) != _agency.Fingerprints[key])
                     throw new InvalidDataException($"Background bake mismatch: {key}");
-                state = new CampaignState(world, BuildingCatalogue.RegistryFor(key));
+                state = new CampaignState(world, SessionRegistry(key));
                 if (key == "earth" && _agency.RiverDataset is {} backgroundId)
                     state.EnableHydrology(backgroundId);
                 service = new CampaignService(world, state,
@@ -792,7 +796,12 @@ public partial class Main : Node2D
         _shell.Close();
         _areaView.Refresh();
 
-        if (string.IsNullOrWhiteSpace(saveOverride))
+        if (FreeBuild)
+        {
+            GD.Print("Free build · instant construction · saving disabled");
+            _shell.PushToast("Free build · instant construction · saving disabled");
+        }
+        else if (string.IsNullOrWhiteSpace(saveOverride))
         {
             foreach (var key in _fingerprints.Keys)
                 _settings.SetLastSlot(key, _campaignService.SlotId);
@@ -2130,7 +2139,7 @@ public partial class Main : Node2D
         if (_campaignService is not null)
         {
             _campaignService.SetViewState(CaptureView());
-            if (!HasArgument("--nosave") && !_campaignService.SaveSimulation())
+            if (!NoSave && !_campaignService.SaveSimulation())
             {
                 _shell.PushToast("Body switch cancelled because the campaign could not be saved.", error: true);
                 return;
@@ -2149,7 +2158,7 @@ public partial class Main : Node2D
             _settings.SetLastSlot(target, slotId);
             _pendingBody = target;
             _pendingSlot = slotId;
-            if (HasArgument("--nosave"))
+            if (NoSave)
             {
                 SyncAgencyFromActiveBody(_campaign.Meta);
                 _unsavedAgency = _agency;

@@ -35,6 +35,15 @@ explicit root as exclusive so a local bake cannot hide a missing CI fixture.
 Godot .NET SDK (`Godot.NET.Sdk/4.7.2`) to be resolvable, which the mono editor
 installs.
 
+### Free construction
+
+Run `godot-mono --path Game -- --body=earth --region=591169675262427135 --view=management --free-build`.
+Press **B** to place buildings. The session uses a separate building catalogue
+with zero costs, no construction time and no building research requirements.
+This also covers Region and Site views. The flag implies `--nosave` and
+does not load campaign progress. Terrain, occupancy, power and operating
+inputs still apply. Other purchases retain their usual costs.
+
 ### Model Lab
 
 After building, open `Game/ModelLab.tscn` in Godot .NET and press **F6**, or run

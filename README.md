@@ -264,6 +264,10 @@ operational local pad is still required to authorize a flight.
 
 **Region view**
 
+To test layouts, add `--free-build` after Godot’s `--` separator.
+This starts an unsaved session with instant construction, zero building
+costs and all building technologies unlocked. Terrain rules still apply.
+
 Press **B** to build on empty hexes. Place the first building on Earth land
 and expand next to its depot. [Automatic connections](docs/m8-supply.md#region-construction)
 carry power and give production access to storage after construction.

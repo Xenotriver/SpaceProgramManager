@@ -50,7 +50,9 @@ internal sealed class RegionBuildControls
         if (!_build.ButtonPressed || _campaign == null || _tile == null || _picker.Selected < 0) return;
         var def = _choices[_picker.Selected];
         var price = string.Join(" · ", def.Cost.Select(p => $"{p.Value:#,0.##} {p.Key}"));
-        _price.Text = $"  {price} · {def.BuildTimeHours} h  ";
+        _price.Text = def.BuildTimeHours == 0 && def.Cost.Values.All(value => value == 0)
+            ? "  Free build · instant · saving disabled  "
+            : $"  {price} · {def.BuildTimeHours} h  ";
         if (_hovered < 0)
         {
             _price.Text += "\n  Click to build · Del removes hovered building";
