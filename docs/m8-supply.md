@@ -9,11 +9,10 @@ older versions of the game.
 1. Open a land site on Earth. Press **F4** and found the depot, or place the
    first installation to anchor the founding inventory. Each new headquarters
    depot and expedition module includes 100 kWh of startup charge.
-2. Open **Logistics**, choose a resource and quantity, and book delivery.
-   The game debits the treasury and reserves space. A rail batch arrives at
-   the next daily boundary. Additional orders on that lane wait for later
-   batches. Port, rail and air have different limits. A player terminal
-   increases throughput until its service expires after 720 game hours.
+2. Open **Terminals**, choose a resource and quantity, and book delivery.
+   The game debits the treasury and reserves space at the receiving store.
+   The order button shows the total charge and arrival time or the reason
+   an order cannot be placed.
 3. Build a garage or barge port and purchase a vehicle. At a destination
    site, select a delivery from a vehicle carrying no cargo. The vehicle
    must be at the source depot. Its first delivery opens a local receiving
@@ -39,6 +38,40 @@ older versions of the game.
 
 The supply window pauses the clock. A successful command closes the window
 and requests a save. Use F4 again to check the result.
+
+## Earth market access
+
+On the Earth globe, press **/** and enter a city name. Try `Gdańsk`,
+`Gdansk` or `Warsaw`. Add a country code to distinguish names such as
+`London, CAN`. A shorter match defaults to the largest city with that name.
+The search opens the city site, preferring a waterfront for a port.
+Decimal H3 searches still focus the globe.
+
+The [Natural Earth catalogue](development.md#earth-terminal-directory)
+maps 4,539 settlements to the current bake. Civilian service is local to
+the city hex and the immediate ring of land hexes. A port also needs an
+adjacent ocean or lake, a navigable river within the hex, or an adjacent
+river cell on bakes without river geometry. Build a local receiving store
+through surface delivery to use another city. Distant outposts must arrange
+transport or build their own infrastructure.
+
+| Service | Interval | Maximum mass | Maximum volume | Freight per kg |
+|---|---:|---:|---:|---:|
+| Rail | 24 h | 8,000 kg | 12,000 L | 7 cr |
+| Port | 168 h | 50,000 kg | 80,000 L | 3 cr |
+| Air | 6 h | 500 kg | 1,500 L | 25 cr |
+
+Civilian orders cost 100 credits for access plus 10 per resource unit and
+the freight charge. Air excludes gases. The primary depot can receive a
+single paid founding batch at rail rates outside civilian rail coverage.
+Cancellation keeps this option open. Receiving a market delivery at the
+depot uses it up. SOM rail purchases follow the same rules.
+
+Each agency terminal level costs 250,000 credits and 20 kg of metals times
+the new level (1–3). While serviced, it waives the access fee, multiplies
+both limits by level + 1 and divides the interval and freight rate by
+the same factor. Service lasts 720 game hours and renewal costs 5,000
+credits. On expiry, only locally available civilian service remains.
 
 ## Accounting and simulation
 
@@ -76,7 +109,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 ## Scope still open
 
-- C0 needs civilian settlement services, separate unloading buffers,
+- C0 needs separate unloading buffers,
   crew assignments for salvage, modernization recovery and unified cargo
   handling for individually
   tracked equipment. Existing hardware inventories are tied to the primary
@@ -95,4 +128,3 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   The current smelter hosts multiple processes.
 - C5 needs campaign playthroughs and scaling tests with active fleets,
   thousands of simultaneous orders and multiple staffed jurisdictions.
-  The open M7 integration issue has not been closed by this work.

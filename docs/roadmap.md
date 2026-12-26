@@ -15,8 +15,12 @@ and [M8.C0](https://github.com/Xenotriver/SpaceProgramManager/issues/37)
 remain acceptance references.
 
 The [M7.C14 verification on M8](m7-validation.md) covers the automated
-scenarios and scale measurements. Keep #21 open for interactive large-district
-playtesting and assessment of the cost of rebuilding the area geometry.
+scenarios and scale measurements. GitHub issue #21 is closed.
+
+- [M8.C0.1 · Earth access](https://github.com/Xenotriver/SpaceProgramManager/issues/49)
+  implemented. Earth city search, local civilian services, coastal and
+  river checks, a founding delivery and F4 quotes are covered by the
+  [supply guide](m8-supply.md#earth-market-access).
 
 ## M7 status snapshot
 

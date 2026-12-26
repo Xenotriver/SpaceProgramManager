@@ -15,7 +15,7 @@ public sealed partial class AgencyCampaign
 
         if (Terminals == null || Terminals.Any(t => t == null || !ValidHex("earth", t.Hex)
                 || !Enum.IsDefined(t.Kind) || t.Level is < 1 or > 3 || !Valid(t.ServicedUntil))
-            || NextShipment < 0 || Shipments == null || Delivered == null || FreightProfiles == null
+            || NextShipment < 0 || Shipments == null || Delivered == null || Delivered.Any(s => s == null) || FreightProfiles == null
             || FreightProfiles.Any(p => p == null || p.Source == null || p.Destination == null || p.Resource == null
                 || !Bodies.ContainsKey(p.Source) || p.Source == p.Destination || !ValidHex(p.Destination, p.Hex)
                 || !Resources.Catalogue.TryGetValue(p.Resource, out var d) || !d.Valid(p.Quantity) || p.Quantity == 0

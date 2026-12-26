@@ -57,7 +57,10 @@ public partial class Main
         row.AddChild(new Label { Text = "Quantity" });
         row.AddChild(amount);
         string Item() => resource.GetItemText(resource.Selected);
-        var message = new Label { Text = "Changes are saved on success. Close this window to resume." };
+        var saving = _campaignService.Store != null;
+        var message = new Label { Text = saving
+            ? "Changes are saved on success. Close this window to resume."
+            : "Saving is disabled for this run. Close this window to resume." };
         layout.AddChild(message);
         void Close()
         {
@@ -70,7 +73,7 @@ public partial class Main
         {
             if (e is InputEventKey { Keycode: Key.Escape, Pressed: true }) Close();
         };
-        void ActionButton(Container page, string title, Func<bool> execute)
+        Button ActionButton(Container page, string title, Func<bool> execute)
         {
             var button = new Button { Text = title };
             page.AddChild(button);
@@ -82,10 +85,11 @@ public partial class Main
                     return;
                 }
                 _campaign.Meta.Credits = agency.Credits;
-                var saved = _campaignService.SaveSimulation();
+                var saved = !saving || _campaignService.SaveSimulation();
                 Close();
                 _shell.PushToast(saved ? "Supply updated" : "Supply changed. Save failed.");
             };
+            return button;
         }
 
         SpinBox Number(Container page, string caption, double value, double maximum, double minimum = 0)
@@ -109,7 +113,10 @@ public partial class Main
             }
         }
         else if (_campaign.CanFoundDepot(tile, _siteParentOrdinal))
+        {
+            Note(inventory, "Check Terminals before founding. Outside rail coverage your first depot gets one paid rail delivery.");
             ActionButton(inventory, "Found the agency depot here", () => _campaign.FoundDepot(tile, _siteParentOrdinal));
+        }
         else Note(inventory, "No local depot. Deliver surface cargo or send a module from another body.");
 
         foreach (var (id, warehouse) in body.Warehouses.Where(p => p.Value.Hex == hex))
@@ -121,20 +128,52 @@ public partial class Main
         }
         foreach (var job in body.Recovery.Where(j => j.Hex == hex))
             Note(inventory, $"Recovery    {Inventory.Mass(job.Materials):N1} kg    ready at hour {job.ReadyHour:N1}");
-        var logistics = Page("Logistics");
-        if (key == "earth" && store != null)
+        if (key == "earth")
+        {
+            var terminals = Page("Terminals");
+            Note(terminals, "Civilian service covers the city and adjacent land. Search by city with / on the globe.");
             foreach (var terminal in Enum.GetValues<Terminal>())
             {
+                terminals.AddChild(new HSeparator());
                 var facility = agency.Terminals.Find(t => t.Hex == hex && t.Kind == terminal);
                 var level = facility?.Level ?? 0;
-                ActionButton(logistics, $"Order by {terminal} · every {agency.Throughput(hex, terminal).Hours} h",
-                    () => agency.Purchase(hex, terminal, Item(), amount.Value));
-                if (level < 3)
-                    ActionButton(logistics, $"Build {terminal} level {level + 1} · {250000 * (level + 1):N0} credits and {20 * (level + 1)} kg metals",
-                        () => agency.UpgradeTerminal(hex, terminal));
+                var (hours, kg, litres, rate) = agency.Throughput(hex, terminal);
+                var offer = agency.QuotePurchase(hex, terminal, Item(), amount.Value);
+                var provider = offer.Access switch
+                {
+                    TerminalAccess.Agency => $"Agency L{level}   ·   service until {agency.EpochUtc.AddHours(facility!.ServicedUntil):dd MMM yyyy HH:mm}",
+                    TerminalAccess.Civilian => $"Civilian   ·   {offer.City!.Name}, {offer.City.Country}",
+                    TerminalAccess.Founding => "One-time founding delivery   ·   build a terminal for repeat orders",
+                    _ => "Unavailable"
+                };
+                var heading = new Label { Text = $"{terminal.ToString().ToUpperInvariant()}     {provider}" };
+                heading.AddThemeColorOverride("font_color", new Color("9cd7f7"));
+                terminals.AddChild(heading);
+                if (offer.Access != TerminalAccess.Unavailable)
+                {
+                    Note(terminals, $"Every {hours:N1} h   ·   {kg:N0} kg / {litres:N0} L   ·   {offer.Fee:N0} cr access + 10 cr/unit + {rate:0.##} cr/kg");
+                    var order = ActionButton(terminals, "", () => agency.Purchase(hex, terminal, Item(), amount.Value));
+                    void RefreshQuote()
+                    {
+                        var quote = agency.QuotePurchase(hex, terminal, Item(), amount.Value);
+                        order.Disabled = !quote.Allowed;
+                        order.Text = quote.Blocked ??
+                            $"Order by {terminal}   ·   {quote.Price:N2} cr   ·   arrives {agency.EpochUtc.AddHours(quote.Arrival):dd MMM yyyy HH:mm}";
+                    }
+                    resource.ItemSelected += _ => RefreshQuote();
+                    amount.ValueChanged += _ => RefreshQuote();
+                    RefreshQuote();
+                }
+                else Note(terminals, offer.Blocked!);
+                if (store == null || !agency.TerminalAllowed(hex, terminal)) continue;
+                if (agency.TerminalUpgrade(hex, terminal) is { } upgrade)
+                    ActionButton(terminals, $"Build {terminal} level {upgrade.Level} · {upgrade.Credits:N0} cr + {upgrade.Metals} kg metals",
+                        () => agency.UpgradeTerminal(hex, terminal)).Disabled = !upgrade.Affordable;
                 if (facility != null && facility.ServicedUntil <= agency.GameTimeHours)
-                    ActionButton(logistics, $"Service {terminal} · 5,000 credits", () => agency.ServiceTerminal(hex, terminal));
+                    ActionButton(terminals, $"Service {terminal} · 5,000 credits", () => agency.ServiceTerminal(hex, terminal));
             }
+        }
+        var logistics = Page("Logistics");
         foreach (var rover in _campaign.Rovers.Where(r => r.LocationHex != hex && r.Status is RoverStatus.Idle or RoverStatus.Docked))
             ActionButton(logistics, $"Deliver here with {rover.Name}", () =>
                 _campaign.Ship(rover.Id, region, hex, Item(), amount.Value).Success);

@@ -44,24 +44,14 @@ public sealed partial class AgencyCampaign
 
     public bool Purchase(ulong hex, Terminal terminal, string resource, double quantity, double limit = double.MaxValue)
     {
-        if (!double.IsFinite(limit) || !Bodies.TryGetValue("earth", out var earth) || hex == 0 || !Enum.IsDefined(terminal)
-            || earth.At(hex) is not { } target || !Resources.Catalogue.TryGetValue(resource, out var def)
-            || !def.Valid(quantity) || quantity <= 0 || terminal == Terminal.Air && def.Storage.HasFlag(StorageKind.Gas))
-            return false;
-        var (hours, kg, litres, rate) = Throughput(hex, terminal);
-        var price = 100 + quantity * (10 + def.Kg * rate);
-        if (quantity * def.Kg > kg || quantity * def.Litres > litres || price > Credits || price > limit)
-            return false;
-        var due = (Math.Floor(GameTimeHours / hours) + 1) * hours;
-        var previous = Shipments.Where(s => s.Terminal == terminal && s.Hex == hex)
-            .Select(s => s.Arrival).DefaultIfEmpty(due - hours).Max();
-        due = Math.Max(due, previous + hours);
+        var quote = QuotePurchase(hex, terminal, resource, quantity, limit);
+        if (!quote.Allowed || Body("earth").At(hex) is not { } target) return false;
         var items = new Dictionary<string, double> { [resource] = quantity };
         var id = NextId();
         if (!target.Reserve(id, [], items)) return false;
         NextShipment++;
-        Credits -= price;
-        Shipments.Add(new(id, "market", 0, "earth", hex, items, GameTimeHours, due, price, Terminal: terminal));
+        Credits -= quote.Price;
+        Shipments.Add(new(id, "market", 0, "earth", hex, items, GameTimeHours, quote.Arrival, quote.Price, Terminal: terminal));
         return true;
     }
 
@@ -138,6 +128,7 @@ public sealed partial class AgencyCampaign
                     || !target.Reserve(s.Id, [], s.Manifest))) continue;
                 if (!target.Receive(s.Id)) continue;
             }
+            if (s.Terminal != null && s.Hex == body.Depot.Hex) FoundingDeliveryUsed = true;
             Shipments.Remove(s);
             s.Stage = ShipmentStage.Delivered;
             Delivered.Add(s);

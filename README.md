@@ -15,8 +15,10 @@ water placement rules, an offshore launch pad and barge/port logistics.
 See the [M7 integration checks on M8](docs/m7-validation.md) for district
 capacity, recovery, save compatibility and performance measurements.
 
-Start a **new campaign** and press **F4** at an Earth land site to found a
-depot. The [supply guide](docs/m8-supply.md) covers local stock, orders,
+On the Earth globe press **/**, type a city such as `Gdansk` and press Enter.
+Open **F4 → Terminals** to preview access, then found a depot in **Inventory**.
+Civilian terminals serve the city hex and neighbouring land. A remote start
+has one paid founding delivery. The [supply guide](docs/m8-supply.md) covers local stock, orders,
 freight, energy, mining and current limitations. Earlier slots remain archived.
 
 ## Status at a glance
@@ -125,7 +127,7 @@ mouse for the same actions.
 | Load campaign | Pick a slot; `×` deletes after confirmation |
 | Settings | Save root, keybind reference, open save folder |
 | Pause (`Esc` in game) | Resume, time speed (`1`–`5`), save now (`F5`), tech, missions, maintenance, fleet, move, hardware, load, settings, main menu, quit |
-| `/` on the globe | Search a region or fine-hex H3 index |
+| `/` on the globe | Search a region or fine-hex H3 index, or an Earth city by name |
 | `M` | Open/close the schematic Solar System Map (Moon, Mars and Earth are ready) |
 | `T` | Open/close the tech tree |
 | `C` | Open/close missions (contracts and events) |

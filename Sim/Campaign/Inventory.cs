@@ -90,10 +90,13 @@ public sealed class Inventory
         && !(Occupied + Reserved > MaxLitres)
         && !(Mass(Stock) + Holds.Values.Sum(r => Mass(r.Outputs)) > MaxKg);
 
+    internal bool CanReserveCapacity(Dictionary<string, double> outputs) =>
+        Accessible && Compatible(outputs) && Fits(outputs);
+
     public bool Reserve(Guid order, Dictionary<string, double> inputs, Dictionary<string, double> outputs)
     {
-        if (!Accessible || order == Guid.Empty || !Compatible(inputs) || !Compatible(outputs)
-            || inputs.Any(p => p.Value <= 0 || Available(p.Key) < p.Value) || !Fits(outputs)) return false;
+        if (order == Guid.Empty || !Compatible(inputs) || !CanReserveCapacity(outputs)
+            || inputs.Any(p => p.Value <= 0 || Available(p.Key) < p.Value)) return false;
         return Holds.TryAdd(order, new(new(inputs), new(outputs)));
     }
 

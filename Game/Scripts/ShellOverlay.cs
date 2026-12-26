@@ -1213,7 +1213,8 @@ public partial class ShellOverlay : Node2D
             }
 
             var unicode = key.Unicode;
-            if (unicode >= 32 && unicode < 127 && !key.CtrlPressed)
+            if (unicode is >= 32 and <= char.MaxValue && !char.IsControl((char)unicode)
+                && !key.CtrlPressed && _search.Length < 48)
             {
                 _search += (char)unicode;
                 QueueRedraw();
@@ -2084,8 +2085,8 @@ public partial class ShellOverlay : Node2D
                 break;
 
             case Screen.Search:
-                title = "GO TO REGION";
-                subtitle = "Region or fine-hex H3 index (decimal)";
+                title = BodyKey == "earth" ? "FIND CITY OR REGION" : "GO TO REGION";
+                subtitle = BodyKey == "earth" ? "City name or decimal H3 index" : "Region or fine-hex H3 index (decimal)";
                 hint = "Enter jump · Esc cancel";
                 break;
 
@@ -3143,7 +3144,7 @@ public partial class ShellOverlay : Node2D
         DrawRect(rect, RowColor);
         DrawRect(rect, InfoColor, filled: false, width: 1f);
 
-        var text = _search.Length == 0 ? "type an H3 index…" : _search;
+        var text = _search.Length == 0 ? (BodyKey == "earth" ? "e.g. Warsaw or London, CAN" : "type an H3 index…") : _search;
         DrawString(_font, new Vector2(rect.Position.X + 14f, rect.Position.Y + 29f), text,
             HorizontalAlignment.Left, -1, 16, _search.Length == 0 ? DisabledText : AccentText);
 

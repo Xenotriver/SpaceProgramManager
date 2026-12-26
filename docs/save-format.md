@@ -15,6 +15,20 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C0.1 Earth access (additive v10)
+
+The settlement directory ships with Sim. City names, linked cells and terrain
+checks are derived from coordinates and the campaign's existing Earth bake.
+They add no slot files or new bake requirements. The optional agency flag
+`foundingDeliveryUsed` records a completed market delivery at the Earth
+primary depot independently of the 100-entry receipt limit. An active order
+at that depot blocks the one-off offer until cancellation or receipt.
+When loading a v10 root without this field, infer it from retained receipts.
+If the history has already rolled over, assume the offer has been used.
+Grandfather paid orders even at sites that no longer qualify for new ones.
+Write the flag on the next normal save. Earlier versions and incompatible
+fingerprints keep their existing rejection path.
+
 The following sections document historical layouts and the inherited
 hydrology, region and vehicle contracts.
 

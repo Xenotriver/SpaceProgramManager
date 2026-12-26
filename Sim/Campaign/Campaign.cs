@@ -25,6 +25,7 @@ public sealed partial class CampaignState
         if (_world.RiverData is not {} network || network.Id != id)
             throw new InvalidDataException("Required Earth river data is missing or changed");
         Rivers = network;
+        _terminalTerrain.Clear();
     }
 
     private readonly BodyWorld _world;

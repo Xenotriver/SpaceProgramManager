@@ -342,6 +342,26 @@ fails the gate.
 
 ## 5. Data pipeline
 
+### Earth terminal directory
+
+Sim embeds `Sim/World/earth-terminals.tsv`, so a new campaign runs offline
+with existing tiles. To regenerate it after installing the pipeline
+dependencies, run `python pipeline/bake_terminals.py`. Use `--cache DIR` to
+reuse downloaded archives and `--output FILE` for a comparison build.
+The generator pins SHA-256 hashes for the [Natural Earth 1:10m cultural
+layers](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/)
+under their [public domain terms](https://www.naturalearthdata.com/about/terms-of-use/).
+
+Populated places with rail lines within about 5 km, ports within 15 km or
+civilian airports within 30 km receive the corresponding R/P/A flags.
+The script uses local scale corrections in Web Mercator and excludes historic
+places, stations, rail ferries and exclusively military airports. These
+thresholds and modern source layers approximate game services in every era.
+The runtime resolves coordinates at the active fine H3 resolution and
+checks the actual campaign shoreline and river data again for ports.
+
+### Bake the planetary tiles
+
 First-time setup:
 
 ```powershell

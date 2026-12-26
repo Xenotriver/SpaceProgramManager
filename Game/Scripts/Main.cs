@@ -2441,7 +2441,19 @@ public partial class Main : Node2D
         if (!ulong.TryParse(text, System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out var value))
         {
-            _shell.PushToast("not a decimal H3 index", error: true);
+            if (_world.BodyKey != KnownBodies.Earth)
+                _shell.PushToast("not a decimal H3 index", error: true);
+            else if (SettlementDirectory.ForResolution(_world.FineResolution).Find(text) is not { } city)
+                _shell.PushToast("No match. Try a city name, e.g. Gdansk, POL, or a decimal H3 index.", error: true);
+            else if (_campaign.SettlementSite(city) is not { } site)
+                _shell.PushToast($"No land site near {city.Name} in this bake.", error: true);
+            else
+            {
+                var location = _world.Geography.Resolve(new H3Index(site));
+                ShowRegion(location.Region);
+                ShowSite(location.Ordinal);
+                _shell.PushToast($"{city.Name}, {city.Country}   ·   F4 for terminal access");
+            }
             return;
         }
 

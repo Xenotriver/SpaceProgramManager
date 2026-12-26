@@ -8,7 +8,8 @@ namespace Sim.Tests;
 
 public class SupplyTests
 {
-    private static readonly ulong Home = (ulong)HexGrid.FromLatLon(28, -80, 6);
+    // Warsaw has both civilian rail and air service.
+    private static readonly ulong Home = (ulong)HexGrid.FromLatLon(52.230872, 21.005347, 6);
     private static readonly ulong Remote = (ulong)HexGrid.Neighbors(new H3.H3Index(Home))[0];
     private static AgencyCampaign Create()
     {
