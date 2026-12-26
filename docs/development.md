@@ -71,6 +71,22 @@ Drag with the left button to orbit, right to pan and scroll to zoom.
 The dimensions are axis-aligned mesh bounds in metres. Hide the 5 m grid
 to inspect the underside.
 
+### Map model LOD
+
+Region, Colony and Area views share `ColonyModelCatalog` and `ModelLodPolicy`.
+Models are resolved from `res://Models` (`<id>.glb`, optional `_LOD1`–`_LOD3`)
+before the optional external `Solar System Colonies/assets/colony/` kit;
+`habitat_module_large` aliases `living-quarters`. Missing tiers fall back to the
+nearest available tier, preferring finer detail, and missing models keep the 2D
+status pins. Instances are
+batched with `MultiMesh` per model and tier in a transparent no-MSAA
+`SubViewport`. Screen-space LOD uses projected extents of 160/64/24/10 px with
+0.8 hysteresis; below 10 px the pin is the lowest detail tier. The cached
+viewport texture is reused until viewport size, camera, zoom/pan or model
+transforms change, and no 3D pass runs when no site is visible above the pin
+cutoff. The catalog merges GLB surfaces by material once and caches socket
+markers, so adding a tier only needs the `_LODn.glb` beside the base model.
+
 ### Historical test inventory
 
 | File | Tests | Covers |

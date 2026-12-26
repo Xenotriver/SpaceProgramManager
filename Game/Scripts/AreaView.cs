@@ -316,6 +316,8 @@ public partial class AreaView : Node2D
     public bool IsLoaded => _areas.Count > 0;
 
     private MapModels _models = null!;
+    private CampaignState? _siteGroupsCampaign;
+    private List<(int Cell, BuildingInstance Representative, List<BuildingInstance> Installations)>? _siteGroups;
 
     public override void _Ready()
     {
@@ -328,6 +330,16 @@ public partial class AreaView : Node2D
 
         GetViewport().SizeChanged += OnViewportResized;
         SetProcessUnhandledInput(true);
+    }
+
+    public override void _ExitTree()
+    {
+        if (_siteGroupsCampaign is not null)
+        {
+            _siteGroupsCampaign.RegionChanged -= OnRegionBuildingsChanged;
+            _siteGroupsCampaign = null;
+        }
+        _siteGroups = null;
     }
 
     /// <summary>Render the same geography window that the campaign installed.</summary>
@@ -347,6 +359,14 @@ public partial class AreaView : Node2D
         var centerRegion = regionIndices[0];
         _world = world;
         _campaign = campaign;
+        if (!ReferenceEquals(_siteGroupsCampaign, campaign))
+        {
+            if (_siteGroupsCampaign is not null)
+                _siteGroupsCampaign.RegionChanged -= OnRegionBuildingsChanged;
+            _siteGroupsCampaign = campaign;
+            campaign.RegionChanged += OnRegionBuildingsChanged;
+        }
+        _siteGroups = null;
         _centerRegion = centerRegion;
         _radiusKm = world.Manifest.Body.RadiusKm;
         _siteConfig = campaign.SiteConfig with { BodyRadiusKm = _radiusKm };
@@ -597,7 +617,14 @@ public partial class AreaView : Node2D
     }
 
     /// <summary>Refreshes rover markers after a tick or an action.</summary>
-    public void Refresh() => QueueRedraw();
+    public void Refresh()
+    {
+        // InstallRegion mutates building lists without raising RegionChanged.
+        _siteGroups = null;
+        QueueRedraw();
+    }
+
+    private void OnRegionBuildingsChanged(ulong _) => _siteGroups = null;
 
     /// <summary>
     /// Switches the area overlay. Site scores are measured area-wide on first
@@ -1367,34 +1394,17 @@ public partial class AreaView : Node2D
     /// <summary>One aggregate pin per occupied hex across the two-ring window.</summary>
     private void DrawBuildingMarkers()
     {
-        var groups = new Dictionary<int, List<BuildingInstance>>();
-        foreach (var area in _areas)
-        {
-            foreach (var building in _campaign.Buildings(area.Index))
-            {
-                if (!_cellByKey.TryGetValue((area.Index, (ulong)building.ParentHex), out var cell))
-                    continue;
-
-                if (!groups.TryGetValue(cell, out var list))
-                {
-                    list = new List<BuildingInstance>();
-                    groups[cell] = list;
-                }
-
-                list.Add(building);
-            }
-        }
-
+        var groups = SiteGroups();
         var scale = CurrentScale;
-        float cellRadius = _flatCellRadius * scale;
-        _models.Draw(_campaign, groups.Select(p => (MapModels.Representative(p.Value),
-            ScreenForCell(p.Key, scale, _centers[p.Key]))), cellRadius,
+        float cellRadius = (UsesIsometric && _diorama != null ? _diorama.CellRadius : _flatCellRadius) * scale;
+        _models.Draw(_campaign, groups.Select(p => (p.Representative,
+            ScreenForCell(p.Cell, scale, _centers[p.Cell]))), cellRadius,
             UsesIsometric ? _diorama?.CameraDegrees : null);
-        foreach (var (cell, installations) in groups)
+        foreach (var (cell, representative, installations) in groups)
         {
             float radius = Mathf.Clamp(cellRadius * .25f, 3, 7);
             var center = ScreenForCell(cell, scale, _centers[cell]);
-            if (_models.Shown((ulong)installations[0].ParentHex))
+            if (_models.Shown((ulong)representative.ParentHex))
             {
                 center += new Vector2(.54f, .48f) * cellRadius;
                 radius = Mathf.Clamp(cellRadius * .12f, 1.5f, 5);
@@ -1430,6 +1440,35 @@ public partial class AreaView : Node2D
                     new Color(0.98f, 0.98f, 1f));
             }
         }
+    }
+
+    private List<(int Cell, BuildingInstance Representative, List<BuildingInstance> Installations)> SiteGroups()
+    {
+        if (_siteGroups is not null)
+            return _siteGroups;
+
+        var byCell = new Dictionary<int, List<BuildingInstance>>();
+        foreach (var area in _areas)
+        {
+            foreach (var building in _campaign.Buildings(area.Index))
+            {
+                if (!_cellByKey.TryGetValue((area.Index, (ulong)building.ParentHex), out var cell))
+                    continue;
+
+                if (!byCell.TryGetValue(cell, out var list))
+                {
+                    list = new List<BuildingInstance>();
+                    byCell[cell] = list;
+                }
+
+                list.Add(building);
+            }
+        }
+
+        _siteGroups = new List<(int, BuildingInstance, List<BuildingInstance>)>(byCell.Count);
+        foreach (var (cell, installations) in byCell)
+            _siteGroups.Add((cell, MapModels.Representative(installations), installations));
+        return _siteGroups;
     }
 
     private static BuildingStatus AggregateStatus(IReadOnlyList<BuildingInstance> installations)
