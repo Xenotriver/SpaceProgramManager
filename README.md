@@ -10,6 +10,9 @@ a per-region hex map, a region-scale isometric colony view, and a close-up per-h
 engine-free and saved as JSON. Moon, Mars and Earth are playable; Earth adds
 water placement rules, an offshore launch pad and barge/port logistics.
 
+Use the standalone [Model Lab](docs/development.md#model-lab) to inspect local
+colony models, parts and bridge assemblies without starting a campaign.
+
 ## M8 supply preview
 
 See the [M7 integration checks on M8](docs/m7-validation.md) for district
@@ -114,6 +117,9 @@ the `SPM_DATA` environment variable (pointing at the folder that contains
 `moon/`, `mars/` and `earth/`).
 
 ### Controls
+
+**Shift+P** toggles the [performance monitor](docs/development.md#performance-monitor)
+in the game and Model Lab. It starts hidden.
 
 A launch without arguments opens the main menu. The menu and pause screens use
 `↑` `↓` (or `W` `S`) to select, `Enter` to choose, `Esc` to go back, and the
@@ -264,6 +270,16 @@ operational local pad is still required to authorize a flight.
 
 **Region view**
 
+To test layouts, add `--free-build` after Godot’s `--` separator.
+This starts an unsaved session with instant construction, zero building
+costs and all building technologies unlocked. Terrain rules still apply.
+
+Press **B** to build on empty hexes. Place the first building on Earth land
+and expand next to its depot. [Automatic connections](docs/m8-supply.md#region-construction)
+carry power and give production access to storage after construction.
+Region and Area views use the local `Solar System Colonies/assets/colony/`
+GLBs when present and retain status markers without the kit.
+
 On the site score overlay, **annual usable sun** is the percentage of time
 the Sun clears the 5° threshold and any modelled lunar terrain. It averages
 the selected hex and its in-region neighbours. See the
@@ -277,7 +293,10 @@ near the limb. Cycle back to the overlay to refresh the network forecast.
 | Input | Action |
 |---|---|
 | Wheel / right drag | Zoom / pan |
-| Left click | Select the hex and open a buildable one as a site directly |
+| Left click | Open a buildable site, or place the chosen building in build mode |
+| `B` | Toggle region construction |
+| `,` / `.` | Cycle building types in build mode |
+| `Delete` | Remove the single central building under the cursor in build mode |
 | `Tab` | Cycle biome, terrain, site score, sites and surface imagery overlays |
 | `Enter` | Open the selected fine hex as a site (hex 0 when none is selected) |
 | `G` | Enter the colony view |
@@ -340,7 +359,10 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Input | Action |
 |---|---|
 | Wheel / right drag | Zoom / pan |
-| Left click | Select hex |
+| Left click | Select a hex or place the chosen building in build mode |
+| `B` | Toggle construction using the same rules as Region View |
+| `,` / `.` | Cycle building types in build mode |
+| `Delete` | Remove the single central building under the cursor in build mode |
 | `Q` / `E` | Orbit the camera by 60° |
 | `[` / `]` | Decrease / increase relief exaggeration |
 | `Tab` | Cycle biome, terrain, site score, sites and surface imagery overlays |
@@ -358,7 +380,7 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | `J` | Hire the hovered office's Site Operations Manager or local administrator |
 | `L` | Give the hovered office direct responsibility for its region |
 | `B` / `Shift+B` | Raise or lower the SOM's monthly service limit by 10,000 credits |
-| `P` / `Shift+P` | Toggle automatic technical / environmental repairs for the whole district |
+| `P` / `Ctrl+Shift+P` | Toggle automatic technical / environmental repairs for the whole district |
 | `F10` | Appoint or recall the hovered isolated office’s administrator as a temporary SOM delegate |
 | `F6` / `F7` | Toggle preventive service / reliability upgrades over an office |
 | `F8` / `F9` | Toggle rebuilding / supply purchases over an office |

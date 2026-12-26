@@ -24,6 +24,31 @@ namespace Sim.Tests;
 /// </summary>
 public class BuildingTests
 {
+    [Theory]
+    [InlineData("earth")]
+    [InlineData("moon")]
+    [InlineData("mars")]
+    public void FreeBuildOnlyChangesConstructionTermsInItsOwnRegistry(string body)
+    {
+        var free = BuildingCatalogue.FreeBuildRegistry(body);
+        var normal = BuildingCatalogue.RegistryFor(body);
+        Assert.True(normal["solar_array_small"].Cost["credits"] > 0);
+        Assert.True(normal["solar_array_small"].BuildTimeHours > 0);
+        Assert.NotEmpty(normal["habitat_module_large"].RequiredTech);
+        foreach (var (id, original) in normal.All)
+        {
+            var def = free[id];
+            Assert.Empty(def.RequiredTech);
+            Assert.Equal(0, def.BuildTimeHours);
+            Assert.Equal(original.Cost.Keys, def.Cost.Keys);
+            Assert.All(def.Cost.Values, cost => Assert.Equal(0, cost));
+            Assert.Equal(original, def with
+            {
+                Cost = original.Cost, BuildTimeHours = original.BuildTimeHours, RequiredTech = original.RequiredTech
+            });
+        }
+    }
+
     private const int FineResolution = 6;
     private const int RegionResolution = 3;
 

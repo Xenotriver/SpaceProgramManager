@@ -145,6 +145,9 @@ public partial class RegionView : Node2D
     private float _zoom = 1f;
 
     private int _hovered = -1;
+    private MapModels _models = null!;
+    private RegionBuildControls _construction = null!;
+    public event Action<bool, string>? BuildFeedback;
     private int _selected = -1;
 
     private bool _dragging;
@@ -358,6 +361,7 @@ public partial class RegionView : Node2D
 
         _hovered = -1;
         _selected = -1;
+        _construction.Load(_campaign, _tile);
 
         if (ViewMode == RegionViewMode.SiteScore)
             RefreshSiteScores();
@@ -379,6 +383,12 @@ public partial class RegionView : Node2D
 
     public override void _Ready()
     {
+        _models = new(this);
+        _construction = new(this, (ok, message) =>
+        {
+            RefreshBuildings();
+            BuildFeedback?.Invoke(ok, message);
+        });
         _font = ThemeDB.FallbackFont;
 
         var white = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
@@ -455,7 +465,7 @@ public partial class RegionView : Node2D
             for (var v = 0; v < screen.Length; v++)
                 screen[v] = ToScreen(_corners[_hovered][v], scale);
 
-            DrawPolyline(Close(screen), HoverColor, 2f, true);
+            DrawPolyline(Close(screen), _construction.Outline(HoverColor), _construction.Active ? 4f : 2f, true);
         }
 
         if (_selected >= 0 && _selected != _hovered)
@@ -520,7 +530,11 @@ public partial class RegionView : Node2D
     /// </summary>
     private void DrawSiteMarkers(float scale)
     {
-        foreach (var group in _buildings.GroupBy(building => (ulong)building.ParentHex))
+        var groups = _buildings.GroupBy(b => (ulong)b.ParentHex).Where(g => _ordinalByIndex.ContainsKey(g.Key)).ToArray();
+        if (_campaign != null)
+            _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g),
+                ToScreen(_centers[_ordinalByIndex[g.Key]], scale))), _cellRadius * scale);
+        foreach (var group in groups)
         {
             if (!_ordinalByIndex.TryGetValue(group.Key, out var ordinal))
                 continue;
@@ -530,6 +544,11 @@ public partial class RegionView : Node2D
             var center = ToScreen(_centers[ordinal], scale);
             var radius = Mathf.Max(3.5f, _cellRadius * scale * 0.28f);
 
+            if (_models.Shown(group.Key))
+            {
+                center += new Vector2(.53f, .52f) * _cellRadius * scale;
+                radius = Mathf.Clamp(radius * .46f, 2, 6);
+            }
             DrawCircle(center, radius + 1.5f, new Color(0f, 0f, 0f, 0.7f));
             DrawCircle(center, radius, color);
 
@@ -624,6 +643,9 @@ public partial class RegionView : Node2D
 
         switch (@event)
         {
+            case InputEventKey { Pressed: true, Echo: false } key when _construction.HandleKey(key.Keycode):
+                GetViewport().SetInputAsHandled();
+                break;
             case InputEventMouseButton button:
                 HandleMouseButton(button);
                 break;
@@ -657,13 +679,17 @@ public partial class RegionView : Node2D
                 {
                     _dragging = false;
                     if (button.Position.DistanceTo(_dragStart) <= DragThresholdPixels)
+                    {
+                        UpdateHover(button.Position);
                         SelectHovered();
+                    }
                 }
 
                 break;
 
             case MouseButton.Right:
                 _panning = button.Pressed;
+                if (!_panning) UpdateHover(button.Position);
                 _lastMouse = button.Position;
                 break;
         }
@@ -684,7 +710,7 @@ public partial class RegionView : Node2D
             _pan += motion.Position - _lastMouse;
             _lastMouse = motion.Position;
             _hovered = -1;
-            QueueRedraw();
+            _construction.Hover(-1);
             return;
         }
 
@@ -700,6 +726,7 @@ public partial class RegionView : Node2D
 
         var origin = _center + _pan;
         _pan += (anchor - origin) * (1f - _zoom / before);
+        UpdateHover(anchor);
         QueueRedraw();
     }
 
@@ -710,7 +737,7 @@ public partial class RegionView : Node2D
             return;
 
         _hovered = hit;
-        QueueRedraw();
+        _construction.Hover(hit);
 
         if (hit < 0)
         {
@@ -734,6 +761,12 @@ public partial class RegionView : Node2D
         _selected = _hovered;
         EmitSignal(SignalName.HexSelected, _selected, _biomeIds[_selected],
             (int)_elevations[_selected], (int)_craters[_selected]);
+
+        if (_construction.Active)
+        {
+            _construction.Place();
+            return;
+        }
 
         // A plain click drills into the hex; route preview is an automation-only
         // hook (--route), so clicking no longer arms or advances a two-hex pair.

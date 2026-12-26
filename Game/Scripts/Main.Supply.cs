@@ -317,13 +317,22 @@ public partial class Main
             }
             else ActionButton(energy, "Install 1,000 kWh battery · 50,000 credits", () => agency.InstallBattery(key, hex));
             foreach (var neighbor in Sim.Hex.HexGrid.Neighbors(tile.Cells[_siteParentOrdinal]).Select(n => (ulong)n))
-                if (body.At(neighbor) != null && !body.Grid.Links.Any(l =>
+                if (body.At(neighbor) != null && !_campaign.Connections.Any(c => c.Active &&
+                    (c.A == hex && c.B == neighbor || c.B == hex && c.A == neighbor)) && !body.Grid.Links.Any(l =>
                     l.A == hex && l.B == neighbor || l.A == neighbor && l.B == hex))
                     ActionButton(energy, $"Connect {neighbor} · 10,000 credits", () => agency.ConnectPower(key, hex, neighbor));
             foreach (var link in body.Grid.Links.Where(l => l.A == hex || l.B == hex))
                 ActionButton(energy, $"{link.A} ↔ {link.B}   {link.FlowKw:F1} / {link.MaxKw} kW  ·  {(link.Offline ? "Reconnect" : "Disconnect")}",
                     () => { link.Offline = !link.Offline; return true; });
 
+        }
+        var connectors = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
+        foreach (var c in connectors)
+            Note(energy, $"Module → {(c.A == hex ? c.B : c.A)} · {(c.Active ? $"production connected · auto power {c.FlowKw:F1} kW" : "inactive")}");
+        var stores = _campaign.ProductionStores(hex).ToArray();
+        Note(industry, $"Production access · {stores.Length} storage locations");
+        if (stores.Length > 0 || connectors.Length > 0 || store != null)
+        {
             Note(industry, "Build a miner or ice extractor for automatic collection. Select a batch at a smelter below.");
             foreach (var building in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
             {
@@ -333,7 +342,7 @@ public partial class Main
                     () => { body.Grid.Priorities[building.Id] = (priority + 1) % 5; return true; });
                 if (building.DefId != "smelter") continue;
                 if (body.Orders.TryGetValue(building.Id, out var job) && job.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled))
-                    ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(store, body));
+                    ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(stores, body));
                 else foreach (var recipe in Recipe.Catalogue)
                     ActionButton(industry, $"Produce   {recipe.Name}   ·   {recipe.Hours} h", () =>
                     {

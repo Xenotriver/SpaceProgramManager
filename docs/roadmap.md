@@ -26,6 +26,18 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   and save/resume are covered by the [queue guide](m8-supply.md#unloading-and-queues)
   and `TerminalQueueTests`.
 
+The standalone [Model Lab](development.md#model-lab) supports visual checks of
+complete models, individual parts, a three-building colony and assembled
+low and high bridges. [Region construction](m8-supply.md#region-construction)
+now places central installations and displays the kit in Region, isometric Colony and Area
+views. Adjacent modules share power and production storage after completion.
+
+[Free construction](development.md#free-construction) is available for
+testing layouts in temporary sessions with `--free-build`.
+
+The [performance monitor](development.md#performance-monitor) is available
+in the game and Model Lab with Shift+P.
+
 ## M7 status snapshot
 
 Anchor: **2026-12-06**. M5 and Earth are complete; M6 C0–C3 shipped the transient hardware test stand and C4b adds ready-made 1940s presets, engine factories and save v5. Tooling adds per-factory learning; the benchmark/vehicle slice calibrates four sourced variants and introduces single-stage vertical rocket tests with save v6. D61–D62 reconcile TEST odds, edited burn summaries and the atmosphere model, and add graded benchmark penalties with uncertainty. The first production contract delivers two XLR11 engines through Missions.

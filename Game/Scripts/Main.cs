@@ -38,9 +38,9 @@ public partial class Main : Node2D
     private const string GlobeStatus =
         "Drag to rotate · wheel zoom · click to lock focus · Enter/A open area · Tab surface/biome · / search · M map · Esc pause";
     private const string RegionStatus =
-        "Wheel zoom · right-drag pan · Tab overlay · LMB or Enter opens site · G colony · Backspace back · Esc menu";
+        "Wheel zoom · right-drag pan · B build · Tab overlay · LMB or Enter opens site · G colony · Backspace back · Esc menu";
     private const string ManagementStatus =
-        "Wheel zoom · right-drag pan · Q/E rotate 60° · Tab overlay · [ ] relief · Enter site · Backspace back · Esc menu";
+        "B build · wheel zoom · right-drag pan · Q/E rotate 60° · Tab overlay · [ ] relief · Enter site · Backspace back · Esc menu";
     private const string SiteStatus =
         "Wheel zoom · right-drag pan · click cell to place · , / . building · Tab overlay · Del remove · Backspace back · Esc menu";
     private const string AreaStatus =
@@ -74,6 +74,10 @@ public partial class Main : Node2D
     private string? _orbitalMapBodyKey;
     private FluidOverlay? _fluid;
     private BuildingRegistry _registry = null!;
+    private static bool FreeBuild => HasArgument("--free-build");
+    private static bool NoSave => FreeBuild || HasArgument("--nosave");
+    private static BuildingRegistry SessionRegistry(string body) => FreeBuild
+        ? BuildingCatalogue.FreeBuildRegistry(body) : BuildingCatalogue.RegistryFor(body);
     private IReadOnlyDictionary<string, string> _buildingNames =
         new Dictionary<string, string>(StringComparer.Ordinal);
     private CampaignState _campaign = null!;
@@ -221,6 +225,7 @@ public partial class Main : Node2D
         _regionView.SetImagery(_imagery);
         _regionView.SetFluid(_fluid);
         _worldLayer.AddChild(_regionView);
+        _regionView.BuildFeedback += OnMapBuild;
         _regionView.HexHovered += OnHexHovered;
         _regionView.HexSelected += OnHexSelected;
         _regionView.SiteOpened += OnRegionSiteOpened;
@@ -239,7 +244,7 @@ public partial class Main : Node2D
         _areaView.DispatchRequested += OnAreaDispatchRequested;
         _areaView.AreaHovered += OnAreaHovered;
 
-        _registry = BuildingCatalogue.RegistryFor(_world.BodyKey);
+        _registry = SessionRegistry(_world.BodyKey);
         _buildingNames = _registry.All.ToDictionary(
             pair => pair.Key,
             pair => pair.Value.DisplayName,
@@ -249,6 +254,7 @@ public partial class Main : Node2D
         _managementView.SetImagery(_imagery);
         _managementView.SetFluid(_fluid);
         _worldLayer.AddChild(_managementView);
+        _managementView.BuildFeedback += OnMapBuild;
         _managementView.HexHovered += OnHexHovered;
         _managementView.HexSelected += OnHexSelected;
         _managementView.ViewModeChanged += OnViewModeChanged;
@@ -270,6 +276,7 @@ public partial class Main : Node2D
             VisualLodEnabled = _settings.EnableVisualLod,
         };
         AddChild(_shell);
+        PerformanceOverlay.Attach(this);
         _shell.Command += OnShellCommand;
         _shell.TechViewProvider = CurrentTechView;
         _shell.FleetViewProvider = CurrentFleetView;
@@ -641,7 +648,7 @@ public partial class Main : Node2D
         var saveOverride = ArgumentValue("--save");
         if (!string.IsNullOrWhiteSpace(saveOverride))
             return new DirectoryInfo(Path.GetFullPath(saveOverride)).Name;
-        if (HasArgument("--nosave")) return "volatile";
+        if (NoSave) return "volatile";
         var last = _settings.LastSlotFor(_world.BodyKey);
         if (last is not null && _catalogue.TryGet(last, _fingerprints)?.State == SlotState.Ok)
             return last;
@@ -683,7 +690,7 @@ public partial class Main : Node2D
                        ?? CampaignSlotStore.DefaultName(slotId);
         }
 
-        var saving = !HasArgument("--nosave");
+        var saving = !NoSave;
         _agencyStore = saving ? new AgencyCampaignStore(slotDirectory) : null;
         _agency = _agencyStore is not null && File.Exists(_agencyStore.MetaPath) && !fresh
             ? _agencyStore.Load(_fingerprints)
@@ -746,7 +753,7 @@ public partial class Main : Node2D
                 _backgroundWorlds.Add(world);
                 if (BakeFingerprint.From(world.Manifest) != _agency.Fingerprints[key])
                     throw new InvalidDataException($"Background bake mismatch: {key}");
-                state = new CampaignState(world, BuildingCatalogue.RegistryFor(key));
+                state = new CampaignState(world, SessionRegistry(key));
                 if (key == "earth" && _agency.RiverDataset is {} backgroundId)
                     state.EnableHydrology(backgroundId);
                 service = new CampaignService(world, state,
@@ -790,7 +797,12 @@ public partial class Main : Node2D
         _shell.Close();
         _areaView.Refresh();
 
-        if (string.IsNullOrWhiteSpace(saveOverride))
+        if (FreeBuild)
+        {
+            GD.Print("Free build · instant construction · saving disabled");
+            _shell.PushToast("Free build · instant construction · saving disabled");
+        }
+        else if (string.IsNullOrWhiteSpace(saveOverride))
         {
             foreach (var key in _fingerprints.Keys)
                 _settings.SetLastSlot(key, _campaignService.SlotId);
@@ -2128,7 +2140,7 @@ public partial class Main : Node2D
         if (_campaignService is not null)
         {
             _campaignService.SetViewState(CaptureView());
-            if (!HasArgument("--nosave") && !_campaignService.SaveSimulation())
+            if (!NoSave && !_campaignService.SaveSimulation())
             {
                 _shell.PushToast("Body switch cancelled because the campaign could not be saved.", error: true);
                 return;
@@ -2147,7 +2159,7 @@ public partial class Main : Node2D
             _settings.SetLastSlot(target, slotId);
             _pendingBody = target;
             _pendingSlot = slotId;
-            if (HasArgument("--nosave"))
+            if (NoSave)
             {
                 SyncAgencyFromActiveBody(_campaign.Meta);
                 _unsavedAgency = _agency;
@@ -2823,7 +2835,9 @@ public partial class Main : Node2D
                 _siteView.CycleActiveBuilding(1);
                 break;
 
-            case Key.F10 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.U or Key.J or Key.K or Key.B or Key.N or Key.P or Key.L when _mode == Mode.Site && !_shell.IsOpen:
+            case Key.P when _mode == Mode.Site && !_shell.IsOpen && key.CtrlPressed == key.ShiftPressed
+                && !key.AltPressed && !key.MetaPressed:
+            case Key.F10 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.U or Key.J or Key.K or Key.B or Key.N or Key.L when _mode == Mode.Site && !_shell.IsOpen:
                 _siteView.ManageHabitat(key.Keycode, key.ShiftPressed);
                 break;
 
@@ -3552,6 +3566,12 @@ public partial class Main : Node2D
         _shell.PushToast(result.Message, error: !result.Success);
     }
 
+    private void OnMapBuild(bool ok, string message)
+    {
+        if (ok) RefreshMarkers();
+        OnPlacementFeedback(ok, message);
+    }
+
     private void OnHexHovered(int ordinal, string biomeId, int elevationM, int craterKind)
     {
         if (ordinal < 0)
@@ -3561,6 +3581,16 @@ public partial class Main : Node2D
             return;
         }
 
+        if (_mode is Mode.Region or Mode.Management && _regionView.Tile is { } tile
+            && _campaign.TryGetAt(tile, ordinal, LocalGrid.Center, out var building) && building != null)
+        {
+            var hex = (ulong)building.ParentHex;
+            var links = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
+            _status = $"{_registry[building.DefId].DisplayName} · {building.Status} · {building.Progress:P0} · "
+                + $"links {links.Count(c => c.Active)}/{links.Length} active · {building.StatusReason}";
+            QueueRedraw();
+            return;
+        }
         var water = WaterSuffix(biomeId);
         _status = $"hex {ordinal} · {DisplayName(biomeId)}{water} · {elevationM:N0} m · {CraterName((CraterKind)craterKind)}";
         QueueRedraw();
@@ -3861,7 +3891,7 @@ public partial class Main : Node2D
         else
         {
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 116),
-                "click a hex to inspect it", HorizontalAlignment.Left, -1, 12, MutedText);
+                "B build · click a hex to inspect it", HorizontalAlignment.Left, -1, 12, MutedText);
         }
 
         if (_routeLegs > 0)
@@ -3876,7 +3906,7 @@ public partial class Main : Node2D
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 158),
                 mode == RegionViewMode.Buildings
                     ? "Enter opens the selected site"
-                    : "click two hexes for a route preview",
+                    : "B build · click to inspect site",
                 HorizontalAlignment.Left, -1, 12, MutedText);
         }
 
@@ -4231,7 +4261,7 @@ public partial class Main : Node2D
         else
         {
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 116),
-                "click a hex to inspect it", HorizontalAlignment.Left, -1, 12, MutedText);
+                "B build · click a hex to inspect it", HorizontalAlignment.Left, -1, 12, MutedText);
         }
 
         DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 158),

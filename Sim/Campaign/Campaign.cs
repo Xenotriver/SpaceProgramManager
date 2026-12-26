@@ -474,7 +474,8 @@ public sealed partial class CampaignState
         return Place(def, tile, hexOrdinal, localCenter, null);
     }
 
-    private PlacementResult Place(BuildingDef def, RegionTile tile, int hexOrdinal, LocalCell localCenter, BridgeSpan? span)
+    private PlacementResult Place(BuildingDef def, RegionTile tile, int hexOrdinal, LocalCell localCenter, BridgeSpan? span,
+        bool regional = false, bool preview = false)
     {
         var result = Preview(def, tile, hexOrdinal, localCenter);
         if (!result.Success)
@@ -484,8 +485,10 @@ public sealed partial class CampaignState
         if (Meta.Economy is { Depot.Hex: 0 } && _world.BodyKey == "earth" &&
             !DepotLand(tile, hexOrdinal, localCenter))
             return PlacementResult.FailLocal("Select a land site for the founding depot.", result.LocalFootprint);
-        if (!TryPay(def.Cost, out var paymentError, hex))
+        var stores = regional && Meta.Economy is { } body ? ConstructionStores(body, hex).ToArray() : null;
+        if (!TryPay(def.Cost, out var paymentError, hex, stores, preview))
             return PlacementResult.FailLocal(paymentError, result.LocalFootprint);
+        if (preview) return result;
 
         var regionIndex = tile.Entry.Index;
         if (Meta.Economy is { Depot.Hex: 0 } economy) economy.Deploy(economy.Depot, hex);
@@ -513,7 +516,8 @@ public sealed partial class CampaignState
     /// Pays a building cost from credits and the stockpile. Nothing is deducted
     /// when any line is short, so a refused placement changes no state.
     /// </summary>
-    private bool TryPay(IReadOnlyDictionary<string, double> cost, out string error, ulong hex = 0)
+    private bool TryPay(IReadOnlyDictionary<string, double> cost, out string error, ulong hex = 0,
+        Inventory[]? stores = null, bool preview = false)
     {
         var body = Meta.Economy;
         if (body != null && (hex == 0 || body.Depot.Hex == 0)) hex = body.Depot.Hex;
@@ -534,7 +538,7 @@ public sealed partial class CampaignState
             }
 
             var stored = body == null ? Meta.Stockpile.GetValueOrDefault(resource)
-                : body.Local(hex).Sum(store => store.Available(resource));
+                : (stores ?? body.Local(hex)).Sum(store => store.Available(resource));
             if (stored < amount)
             {
                 error = $"not enough {resource}: {amount:N1} needed, {stored:N1} available";
@@ -542,6 +546,8 @@ public sealed partial class CampaignState
             }
         }
 
+        error = string.Empty;
+        if (preview) return true;
         foreach (var (resource, amount) in cost)
         {
             if (amount <= 0.0)
@@ -553,11 +559,11 @@ public sealed partial class CampaignState
                 continue;
             }
 
-            if (body != null) body.Spend(hex, resource, amount);
+            if (stores != null) AgencyBodyState.Spend(stores, resource, amount);
+            else if (body != null) body.Spend(hex, resource, amount);
             else Meta.Stockpile[resource] -= amount;
         }
 
-        error = string.Empty;
         return true;
     }
 
@@ -1136,6 +1142,7 @@ public sealed partial class CampaignState
 
     private void TrackRegion(ulong regionIndex)
     {
+        _connections = null;
         _loaded.Add(regionIndex);
         if (BuildingCount(regionIndex) == 0) _developed.Remove(regionIndex);
         else if (!_developed.Contains(regionIndex)) _developed.Add(regionIndex);

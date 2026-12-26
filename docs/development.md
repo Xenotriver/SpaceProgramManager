@@ -35,6 +35,42 @@ explicit root as exclusive so a local bake cannot hide a missing CI fixture.
 Godot .NET SDK (`Godot.NET.Sdk/4.7.2`) to be resolvable, which the mono editor
 installs.
 
+### Performance monitor
+
+Press **Shift+P** in the game or Model Lab to toggle the top-right panel.
+It refreshes four times per second using the last 120 frame intervals.
+The graph marks the 60 FPS target (16.67 ms). Amber bars exceed that
+target. Bars clip at 33.33 ms while mean, p95 and maximum use full timings.
+Draw calls, primitives, managed heap size and available GPU memory usage
+counters are sampled separately. Hiding the panel stops sampling. Opening
+it starts a new history. The CLI frame budget and `--fps` log remain independent.
+
+### Free construction
+
+Run `godot-mono --path Game -- --body=earth --region=591169675262427135 --view=management --free-build`.
+Press **B** to place buildings. The session uses a separate building catalogue
+with zero costs, no construction time and no building research requirements.
+This also covers Region and Site views. The flag implies `--nosave` and
+does not load campaign progress. Terrain, occupancy, power and operating
+inputs still apply. Other purchases retain their usual costs.
+
+### Model Lab
+
+After building, open `Game/ModelLab.tscn` in Godot .NET and press **F6**, or run
+`godot-mono --path Game res://ModelLab.tscn` from the repository root.
+Keep the separate `Solar System Colonies/` directory beside `Game/`.
+**Models** scans its `assets/` tree and **Parts** scans `components/`
+for standalone GLBs at runtime. Design copies are excluded.
+No bake or save is required.
+
+The first entry connects three buildings to a junction using the kit's dock
+and port markers. The low and high bridge previews each join two ramps
+to a middle span at the deck markers. Select an individual model from the menu or use **← / →**.
+Drag with the left button to orbit, right to pan and scroll to zoom.
+**F** frames the selection and **R** rescans and reloads files after edits.
+The dimensions are axis-aligned mesh bounds in metres. Hide the 5 m grid
+to inspect the underside.
+
 ### Historical test inventory
 
 | File | Tests | Covers |

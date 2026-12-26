@@ -32,6 +32,14 @@ public static class BuildingCatalogue
     /// <summary>Convenience factory for the registry used by a body.</summary>
     public static BuildingRegistry RegistryFor(string bodyKey) => new(For(bodyKey));
 
+    /// <summary>Session-only catalogue for testing placement. Keep resource keys for bridge scaling.</summary>
+    public static BuildingRegistry FreeBuildRegistry(string bodyKey) => new(For(bodyKey).Select(def => def with
+    {
+        Cost = def.Cost.ToDictionary(p => p.Key, _ => 0.0),
+        BuildTimeHours = 0,
+        RequiredTech = string.Empty
+    }));
+
     private static IReadOnlyList<BuildingDef> BuildMarsDefinitions()
         => MoonBuildings.All
             .Select(def => def with
