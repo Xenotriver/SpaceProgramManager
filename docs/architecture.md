@@ -31,6 +31,12 @@ runs when every site is at pin detail. Status pins return to their centred norma
 model is not shown. Simulation and status markers work without either model source, and the
 renderer uses the same socket ordering as the simulation.
 
+`CityMarkers` marks visible Earth settlement sites in the Region, Management and Area
+maps with `res://Models/City.glb`. It renders the model once into a transparent 384×384
+`SubViewport` texture and reuses that texture as a 2D overlay, so cities add no per-site
+3D passes. Non-Earth bodies and headless runs skip it, and a missing model leaves the rest
+of the map unchanged.
+
 ## M8 economy
 
 [Supply and industrial operations](m8-supply.md#accounting-and-simulation)

@@ -44,6 +44,7 @@ public enum RegionViewMode
 /// </summary>
 public partial class RegionView : Node2D
 {
+    private readonly CityMarkers _cities = new();
     /// <summary>Hovered hex, or -1 when the cursor is off the region.</summary>
     [Signal]
     public delegate void HexHoveredEventHandler(int ordinal, string biomeId, int elevationM, int craterKind);
@@ -346,6 +347,7 @@ public partial class RegionView : Node2D
         _ordinalByIndex.Clear();
         for (var i = 0; i < cells.Count; i++)
             _ordinalByIndex[(ulong)cells[i]] = i;
+        _cities.Load(this, _world, _campaign, [_ordinalByIndex]);
         ClearRoute();
         _cellRadius = EstimateCellRadius();
 
@@ -451,6 +453,7 @@ public partial class RegionView : Node2D
             }
         }
 
+        _cities.Draw(this, _cellRadius * scale, i => ToScreen(_centers[i], scale));
         DrawSiteMarkers(scale);
 
         if (_routeFrom >= 0 && _route is null)

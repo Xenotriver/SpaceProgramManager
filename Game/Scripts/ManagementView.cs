@@ -27,6 +27,7 @@ using Sim.World;
 /// </summary>
 public partial class ManagementView : Node2D
 {
+    private readonly CityMarkers _cities = new();
     /// <summary>Hovered hex, or -1 when the cursor is off the region.</summary>
     [Signal]
     public delegate void HexHoveredEventHandler(int ordinal, string biomeId, int elevationM, int craterKind);
@@ -398,6 +399,7 @@ public partial class ManagementView : Node2D
             _buildingFills[i] = new Color(biomeFill.R * 0.32f, biomeFill.G * 0.32f, biomeFill.B * 0.32f, 1f);
         }
 
+        _cities.Load(this, _world, _campaign, [_ordinalByIndex]);
         // The plane-space region centre is the orbit pivot until the player pans.
         _pivot = _homePivot;
 
@@ -539,6 +541,7 @@ public partial class ManagementView : Node2D
         DrawFluid(scale);
         DrawGridOutlines(scale);
 
+        _cities.Draw(this, _cellRadius * scale, i => ToScreen(_isoCenters[i], scale));
         if (_campaign is not null && _tile is not null)
             DrawBuildingMarkers(scale);
 

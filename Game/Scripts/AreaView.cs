@@ -36,6 +36,7 @@ public enum AreaProjectionMode
 /// </summary>
 public partial class AreaView : Node2D
 {
+    private readonly CityMarkers _cities = new();
     /// <summary>A region was left-clicked with no mover awaiting a destination.</summary>
     [Signal]
     public delegate void RegionOpenedEventHandler(ulong regionIndex);
@@ -496,6 +497,7 @@ public partial class AreaView : Node2D
             _regionBorders[regionIndex] = regionBorder.ToArray();
         }
 
+        _cities.Load(this, _world, _campaign, _centerIndexByCellByRegion.Values);
         _centers = centers.ToArray();
         _corners = corners.ToArray();
         _flatCellRadius = _corners.Length == 0 || _corners[0].Length == 0
@@ -850,6 +852,8 @@ public partial class AreaView : Node2D
                 DrawMultiline(hoverBorder, HoverShade, 1.5f, false);
         }
 
+        _cities.Draw(this, (UsesIsometric ? _diorama!.CellRadius : _flatCellRadius) * CurrentScale,
+            i => ScreenForCell(i, CurrentScale, _centers[i]));
         DrawBuildingMarkers();
         DrawRoverTracks();
         DrawRoverMarkers();
