@@ -18,7 +18,8 @@ capacity, recovery, save compatibility and performance measurements.
 On the Earth globe press **/**, type a city such as `Gdansk` and press Enter.
 Open **F4 → Terminals** to preview access, then found a depot in **Inventory**.
 Civilian terminals serve the city hex and neighbouring land. A remote start
-has one paid founding delivery. The [supply guide](docs/m8-supply.md) covers local stock, orders,
+has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
+dock and the progress of unloading. The [supply guide](docs/m8-supply.md) covers local stock, orders,
 freight, energy, mining and current limitations. Earlier slots remain archived.
 
 ## Status at a glance

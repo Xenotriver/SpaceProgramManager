@@ -1,8 +1,8 @@
 # M8 supply and industrial operations
 
 This is an incremental implementation of [the inventory specification](https://github.com/Xenotriver/SpaceProgramManager/issues/37).
-It changes the agency save format. Use a new campaign. Keep previous slots for
-older versions of the game.
+Existing v10 campaigns can resume with their paid orders. Agency slots
+from v1 through v9 remain archived for use with earlier versions.
 
 ## Playing the current build
 
@@ -12,7 +12,7 @@ older versions of the game.
 2. Open **Terminals**, choose a resource and quantity, and book delivery.
    The game debits the treasury and reserves space at the receiving store.
    The order button shows the total charge and arrival time or the reason
-   an order cannot be placed.
+   an order cannot be placed. **Queue** shows pending orders and dock contents.
 3. Build a garage or barge port and purchase a vehicle. At a destination
    site, select a delivery from a vehicle carrying no cargo. The vehicle
    must be at the source depot. Its first delivery opens a local receiving
@@ -73,6 +73,28 @@ both limits by level + 1 and divides the interval and freight rate by
 the same factor. Service lasts 720 game hours and renewal costs 5,000
 credits. On expiry, only locally available civilian service remains.
 
+## Unloading and queues
+
+Each Earth site has one dock per transport mode. Orders on a dock use
+the next available interval boundary, in booking order. Each booking
+retains its provider, limits and price through subsequent upgrades.
+At arrival the entire batch enters the dock buffer if it is free.
+A blocked dock holds up later arrivals on that service only.
+
+Unloading uses the slower of the mass and volume rates. Each rate is
+three times the booked batch limit divided by the booking interval.
+For example, civilian rail unloads up to 1,000 kg and 1,500 L per hour.
+The simulation runs in 15-minute steps. Indivisible units accumulate
+handling time and enter stock only when complete. Each transfer reduces
+the corresponding space reservation by the same quantity.
+
+Use **F4 → Queue** to pause or resume a batch. Cancellation refunds the
+order until its cargo enters the buffer. After that, restore storage
+access, make room or renew an expired agency terminal in **Terminals**.
+Unloading resumes without another purchase. Saving preserves partially
+handled units, buffer stock, reservations and the rest of the queue.
+Space freight remains under **Freight**.
+
 ## Accounting and simulation
 
 The agency owns a primary depot, secondary receiving stores, installation
@@ -109,8 +131,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 ## Scope still open
 
-- C0 needs separate unloading buffers,
-  crew assignments for salvage, modernization recovery and unified cargo
+- C0 needs crew assignments for salvage, modernization recovery and unified cargo
   handling for individually
   tracked equipment. Existing hardware inventories are tied to the primary
   depot. Terminal service and recipe balancing are provisional.

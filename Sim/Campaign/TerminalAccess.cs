@@ -55,7 +55,7 @@ public sealed partial class CampaignState
     }
 }
 
-public enum TerminalAccess { Unavailable, Civilian, Agency, Founding }
+public enum TerminalAccess { Unavailable, Civilian, Agency, Founding, Legacy }
 
 public sealed record PurchaseQuote(TerminalAccess Access, Settlement? City, double Fee,
     double Price, double Arrival, string? Blocked)
@@ -102,7 +102,8 @@ public sealed partial class AgencyCampaign
         var fee = access == TerminalAccess.Agency ? 0 : 100;
         if (!Resources.Catalogue.TryGetValue(resource, out var def) || !def.Valid(quantity) || quantity <= 0)
             return new(access, city, fee, 0, 0, blocked ?? "Select a valid quantity.");
-        var (hours, kg, litres, rate) = Throughput(hex, kind);
+        var capacity = Throughput(hex, kind);
+        var (hours, kg, litres, rate) = capacity;
         var price = fee + quantity * (10 + def.Kg * rate);
         var previous = Shipments.Where(s => s.Terminal == kind && s.Hex == hex)
             .Select(s => s.Arrival).DefaultIfEmpty(0).Max();
@@ -111,7 +112,7 @@ public sealed partial class AgencyCampaign
         {
             if (target == null) blocked = "A local depot or receiving store is required.";
             else if (!target.Accessible) blocked = "Storage offline.";
-            else if (kind == Terminal.Air && def.Storage.HasFlag(StorageKind.Gas)) blocked = "No gases by air.";
+            else if ((capacity.Storage & def.Storage) == 0) blocked = "No gases by air.";
             else if (quantity * def.Kg > kg || quantity * def.Litres > litres) blocked = "Exceeds batch limits.";
             else if (!double.IsFinite(limit) || price > Credits || price > limit) blocked = "Insufficient budget.";
             else if (!target.CanReserveCapacity(new() { [resource] = quantity }))

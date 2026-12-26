@@ -21,6 +21,10 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented. Earth city search, local civilian services, coastal and
   river checks, a founding delivery and F4 quotes are covered by the
   [supply guide](m8-supply.md#earth-market-access).
+- [M8.C0.2 · Terminal queues](https://github.com/Xenotriver/SpaceProgramManager/issues/50)
+  implemented. Physical buffers, partial unloading, cancellation, outages
+  and save/resume are covered by the [queue guide](m8-supply.md#unloading-and-queues)
+  and `TerminalQueueTests`.
 
 ## M7 status snapshot
 

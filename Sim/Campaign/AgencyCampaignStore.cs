@@ -49,6 +49,7 @@ public sealed class AgencyCampaignStore
             !rivers.StartsWith("1:", StringComparison.Ordinal) || !rivers.Skip(2).All(Uri.IsHexDigit)
             || !expected.ContainsKey("earth"))) throw new InvalidDataException("Invalid Earth river identity.");
         Validate(file.State, expected);
+        file.State.UpgradeTerminalQueues();
         file.State.FoundingDeliveryUsed ??= file.State.Delivered.Count >= 100
             || file.State.Bodies.TryGetValue("earth", out var earth) &&
                 file.State.Delivered.Any(s => s.Terminal != null && s.Hex == earth.Depot.Hex);

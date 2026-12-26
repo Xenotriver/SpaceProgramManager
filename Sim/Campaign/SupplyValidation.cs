@@ -13,15 +13,19 @@ public sealed partial class AgencyCampaign
         static bool Equal(Dictionary<string, double> a, Dictionary<string, double> b) =>
             a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var v) && v == p.Value);
 
-        if (Terminals == null || Terminals.Any(t => t == null || !ValidHex("earth", t.Hex)
+        if (TerminalQueueVersion is not (0 or 1)
+            || Terminals == null || Terminals.Any(t => t == null || !ValidHex("earth", t.Hex)
                 || !Enum.IsDefined(t.Kind) || t.Level is < 1 or > 3 || !Valid(t.ServicedUntil))
-            || NextShipment < 0 || Shipments == null || Delivered == null || Delivered.Any(s => s == null) || FreightProfiles == null
+            || Terminals.DistinctBy(t => (t.Hex, t.Kind)).Count() != Terminals.Count
+            || NextShipment < 0 || Shipments == null || Delivered == null
+            || Delivered.Any(s => s == null || s.Handling != null) || FreightProfiles == null
             || FreightProfiles.Any(p => p == null || p.Source == null || p.Destination == null || p.Resource == null
                 || !Bodies.ContainsKey(p.Source) || p.Source == p.Destination || !ValidHex(p.Destination, p.Hex)
                 || !Resources.Catalogue.TryGetValue(p.Resource, out var d) || !d.Valid(p.Quantity) || p.Quantity == 0
                 || !Valid(p.MaximumCost) || !Valid(p.MinimumInterval) || !Valid(p.SafetyStock)))
             throw new InvalidDataException("Invalid freight configuration.");
         var ids = new HashSet<Guid>();
+        var arrivals = new Dictionary<(ulong, Terminal), double>();
         foreach (var s in Shipments)
         {
             if (s == null || s.Source == null || s.Destination == null || s.Id == Guid.Empty || !ids.Add(s.Id)
@@ -30,18 +34,26 @@ public sealed partial class AgencyCampaign
                 || s.Manifest == null || s.Manifest.Count == 0 || s.Manifest.Any(p =>
                     !Resources.Catalogue.TryGetValue(p.Key, out var def) || !def.Valid(p.Value) || p.Value <= 0))
                 throw new InvalidDataException("Invalid cargo manifest.");
+            var expected = s.Manifest;
             if (s.Terminal is { } terminal)
             {
-                if (!Enum.IsDefined(terminal) || s.Source != "market" || s.Destination != "earth")
+                var lane = (s.Hex, terminal);
+                var first = !arrivals.TryGetValue(lane, out var previous);
+                if (!Enum.IsDefined(terminal) || s.Source != "market" || s.Destination != "earth"
+                    || s.Origin != 0 || s.Manifest.Count != 1 || !first && s.Arrival <= previous)
                     throw new InvalidDataException("Invalid market delivery.");
+                arrivals[lane] = s.Arrival;
+                expected = ValidateTerminalOrder(s, terminal, first);
             }
-            else if (!Bodies.TryGetValue(s.Source, out var source) || s.Source == s.Destination
+            else if (s.Handling != null || s.Stage > ShipmentStage.AwaitingStorage
+                || !Bodies.TryGetValue(s.Source, out var source) || s.Source == s.Destination
                 || s.Origin != source.Depot.Hex || s.Stage == ShipmentStage.Scheduled &&
                     (!source.Depot.Holds.TryGetValue(s.Id, out var hold) || !Equal(hold.Inputs, s.Manifest)))
                 throw new InvalidDataException("Missing reserved freight.");
             var target = Body(s.Destination).At(s.Hex);
             if (target != null && target.Holds.TryGetValue(s.Id, out var incoming)
-                ? !Equal(incoming.Outputs, s.Manifest) : s.Terminal != null || s.Manifest.GetValueOrDefault("module") < 1)
+                ? incoming.Inputs.Count != 0 || !Equal(incoming.Outputs, expected)
+                : s.Terminal != null || s.Manifest.GetValueOrDefault("module") < 1)
                 throw new InvalidDataException("Missing reserved cargo capacity.");
         }
 
@@ -80,5 +92,46 @@ public sealed partial class AgencyCampaign
                     || !Valid(d.SafetyStock)))
                 throw new InvalidDataException($"Invalid supply infrastructure on {key}.");
         }
+    }
+
+    private Dictionary<string, double> ValidateTerminalOrder(Shipment s, Terminal kind, bool first)
+    {
+        var (resource, amount) = s.Manifest.Single();
+        var def = Resources.Catalogue[resource];
+        if (TerminalQueueVersion == 0)
+        {
+            if (s.Handling != null || s.Stage > ShipmentStage.AwaitingStorage || !Limits(kind, 3).Fits(def, amount))
+                throw new InvalidDataException("Invalid legacy terminal queue.");
+            return s.Manifest;
+        }
+        if (s.Handling is not { } h || h.Level is < 0 or > 3 || !Enum.IsDefined(h.Access)
+            || h.Access == TerminalAccess.Unavailable || !double.IsFinite(h.LastHour)
+            || h.LastHour < s.Departure || h.LastHour > GameTimeHours
+            || !(h.Fraction >= 0 && h.Fraction < 1) || h.Fraction != 0 && def.Unit != "units"
+            || h.Access is TerminalAccess.Civilian or TerminalAccess.Founding && h.Level != 0
+            || h.Access == TerminalAccess.Founding && (kind != Terminal.Rail || s.Hex != Body("earth").Depot.Hex)
+            || h.Access == TerminalAccess.Agency && (h.Level == 0 ||
+                !Terminals.Any(t => t.Kind == kind && t.Hex == s.Hex && t.Level >= h.Level)))
+            throw new InvalidDataException("Invalid terminal handling terms.");
+        var capacity = Limits(kind, h.Level);
+        if (!capacity.Fits(def, amount)) throw new InvalidDataException("Incompatible terminal load.");
+        if (h.Buffer is not { } buffer)
+        {
+            if (h.Fraction != 0 || s.Stage != ShipmentStage.Scheduled &&
+                (s.Stage != ShipmentStage.WaitingForBuffer || first || h.LastHour < s.Arrival))
+                throw new InvalidDataException("Invalid terminal waiting order.");
+            return s.Manifest;
+        }
+        if (!first || h.LastHour < s.Arrival
+            || s.Stage is not (ShipmentStage.Unloading or ShipmentStage.AwaitingStorage or ShipmentStage.AwaitingService)
+            || s.Stage == ShipmentStage.AwaitingService && h.Access != TerminalAccess.Agency
+            || !buffer.Valid() || buffer.Hex != s.Hex || buffer.MaxKg != capacity.Kg
+            || buffer.MaxLitres != capacity.Litres || buffer.Storage != capacity.Storage
+            || !buffer.Accessible || buffer.CapacityFraction != 1 || buffer.Holds.Count != 0
+            || buffer.Stock.Count != 1 || !buffer.Stock.TryGetValue(resource, out var left)
+            || left <= 0 || left > amount
+            || amount - left + h.Fraction > (h.LastHour - s.Arrival) * capacity.UnitsPerHour(def) + 1e-7)
+            throw new InvalidDataException("Invalid terminal buffer or unloading progress.");
+        return buffer.Stock;
     }
 }

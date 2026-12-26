@@ -137,7 +137,8 @@ public partial class Main
                 terminals.AddChild(new HSeparator());
                 var facility = agency.Terminals.Find(t => t.Hex == hex && t.Kind == terminal);
                 var level = facility?.Level ?? 0;
-                var (hours, kg, litres, rate) = agency.Throughput(hex, terminal);
+                var capacity = agency.Throughput(hex, terminal);
+                var (hours, kg, litres, rate) = capacity;
                 var offer = agency.QuotePurchase(hex, terminal, Item(), amount.Value);
                 var provider = offer.Access switch
                 {
@@ -152,13 +153,20 @@ public partial class Main
                 if (offer.Access != TerminalAccess.Unavailable)
                 {
                     Note(terminals, $"Every {hours:N1} h   ·   {kg:N0} kg / {litres:N0} L   ·   {offer.Fee:N0} cr access + 10 cr/unit + {rate:0.##} cr/kg");
+                    var handling = new Label();
+                    terminals.AddChild(handling);
                     var order = ActionButton(terminals, "", () => agency.Purchase(hex, terminal, Item(), amount.Value));
                     void RefreshQuote()
                     {
                         var quote = agency.QuotePurchase(hex, terminal, Item(), amount.Value);
+                        var def = Sim.Campaign.Resources.Catalogue[Item()];
+                        const double step = Sim.Time.SimulationClock.FixedStepHours;
+                        var minutes = 60 * step * Math.Ceiling(amount.Value / capacity.UnitsPerHour(def) / step);
+                        handling.Text = $"Unload   {capacity.KgPerHour:N0} kg/h   ·   {capacity.LitresPerHour:N0} L/h" +
+                            (quote.Allowed ? $"   ·   {minutes:N0} min for this load if clear" : "");
                         order.Disabled = !quote.Allowed;
                         order.Text = quote.Blocked ??
-                            $"Order by {terminal}   ·   {quote.Price:N2} cr   ·   arrives {agency.EpochUtc.AddHours(quote.Arrival):dd MMM yyyy HH:mm}";
+                            $"Order by {terminal}   ·   {quote.Price:N2} cr   ·   due {agency.EpochUtc.AddHours(quote.Arrival):dd MMM yyyy HH:mm}";
                     }
                     resource.ItemSelected += _ => RefreshQuote();
                     amount.ValueChanged += _ => RefreshQuote();
@@ -171,6 +179,60 @@ public partial class Main
                         () => agency.UpgradeTerminal(hex, terminal)).Disabled = !upgrade.Affordable;
                 if (facility != null && facility.ServicedUntil <= agency.GameTimeHours)
                     ActionButton(terminals, $"Service {terminal} · 5,000 credits", () => agency.ServiceTerminal(hex, terminal));
+            }
+
+            var market = agency.Shipments.Where(s => s.Terminal != null).ToList();
+            var queue = Page($"Queue ({market.Count})");
+            Note(queue, market.Count == 0 ? "No incoming Earth orders. Book a delivery in Terminals."
+                : "Earth deliveries   ·   one dock per site and service   ·   refunds available until buffer admission");
+            foreach (var lane in market.GroupBy(s => (s.Hex, Kind: s.Terminal!.Value))
+                         .OrderByDescending(group => group.Key.Hex == hex))
+            {
+                var (site, kind) = lane.Key;
+                var location = site == hex ? "This site" : $"H3 {site}";
+                queue.AddChild(new HSeparator());
+                var title = new Label { Text = $"{kind.ToString().ToUpperInvariant()}     {location}    ·    {lane.Count()} in queue" };
+                title.AddThemeColorOverride("font_color", new Color("9cd7f7"));
+                queue.AddChild(title);
+                var position = 0;
+                foreach (var shipment in lane)
+                {
+                    var h = shipment.Handling!;
+                    var (item, total) = shipment.Manifest.Single();
+                    var def = Sim.Campaign.Resources.Catalogue[item];
+                    var state = shipment.Stage switch
+                    {
+                        ShipmentStage.AwaitingStorage => body.At(site)?.Accessible == false
+                            ? "Storage offline" : "Free storage space to continue",
+                        ShipmentStage.AwaitingService => "Service required in Terminals",
+                        ShipmentStage.WaitingForBuffer => "Waiting for dock",
+                        ShipmentStage.Unloading => "Unloading",
+                        _ => "Scheduled"
+                    };
+                    var status = h.Paused ? "Paused" : state;
+                    Note(queue, $"{++position}.   {item}   ·   {def.Format(total)}   ·   {h.Access}   ·   {status}");
+                    Note(queue, $"Due {agency.EpochUtc.AddHours(shipment.Arrival):dd MMM yyyy HH:mm}   ·   paid {shipment.Cost:N2} cr");
+                    if (h.Buffer is { } buffer)
+                    {
+                        var remaining = buffer.Stock[item];
+                        var progress = new ProgressBar { MaxValue = total, Step = 0, Value = total - remaining };
+                        progress.AddThemeStyleboxOverride("fill", new StyleBoxFlat { BgColor = new Color("246480") });
+                        queue.AddChild(progress);
+                        Note(queue, $"Received {def.Format(total - remaining)}   ·   in buffer {def.Format(remaining)}   ·   {Inventory.Mass(buffer.Stock):N1} kg / {buffer.Occupied:N1} L");
+                    }
+                    var controls = new HBoxContainer();
+                    queue.AddChild(controls);
+                    ActionButton(controls, h.Paused ? "Resume" : "Pause",
+                        () => agency.SetShipmentPaused(shipment.Id, !h.Paused));
+                    if (shipment.CanCancel)
+                        ActionButton(controls, "Cancel and refund", () => agency.CancelShipment(shipment.Id));
+                }
+            }
+            foreach (var shipment in agency.Delivered.Where(s => s.Terminal != null && s.Hex == hex)
+                         .Reverse().Take(8))
+            {
+                var (item, total) = shipment.Manifest.Single();
+                Note(queue, $"Received here   ·   {shipment.Terminal}   ·   {item}   ·   {Sim.Campaign.Resources.Catalogue[item].Format(total)}");
             }
         }
         var logistics = Page("Logistics");
@@ -225,14 +287,14 @@ public partial class Main
         }
         foreach (var p in agency.FreightProfiles.Where(p => p.Hex == hex && p.Destination == key))
             ActionButton(freight, $"Revoke {p.Source} · {p.Quantity} {p.Resource} · {p.MaximumCost:N0} credits every {p.MinimumInterval / 24} days", () => agency.FreightProfiles.Remove(p));
-        foreach (var s in agency.Shipments)
+        foreach (var s in agency.Shipments.Where(s => s.Terminal == null))
         {
             Note(freight, $"{s.Source} → {s.Destination}   {s.Stage}   ETA {agency.EpochUtc.AddHours(s.Arrival):dd MMM yyyy HH:mm}   {s.Cost:N0} credits");
-            if (s.Stage == ShipmentStage.Scheduled)
+            if (s.CanCancel)
                 ActionButton(freight, "Cancel and refund", () => agency.CancelShipment(s.Id));
         }
 
-        foreach (var s in agency.Delivered.AsEnumerable().Reverse().Take(8))
+        foreach (var s in agency.Delivered.Where(s => s.Terminal == null).Reverse().Take(8))
             Note(freight, $"Delivered   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
         var energy = Page("Power");
         var industry = Page("Industry");

@@ -149,11 +149,20 @@ public class SupplyTests
         agency.GameTimeHours = 24;
         agency.AdvanceSupply();
         Assert.Equal(250, depot.Stock["metals"]);
+        Assert.Equal(ShipmentStage.AwaitingStorage, agency.Shipments[0].Stage);
+        Assert.Equal(100, agency.Shipments[0].Handling!.Buffer!.Stock["metals"]);
         depot.Accessible = true;
+        agency.AdvanceSupply();
+        Assert.Equal(250, depot.Stock["metals"]);
+        agency.GameTimeHours += .25;
         agency.AdvanceSupply();
         Assert.Equal(350, depot.Stock["metals"]);
         Assert.Equal(20, depot.Reserved);
         agency.GameTimeHours = 48;
+        agency.AdvanceSupply();
+        Assert.Equal(350, depot.Stock["metals"]);
+        Assert.Equal(ShipmentStage.Unloading, Assert.Single(agency.Shipments).Stage);
+        agency.GameTimeHours += .25;
         agency.AdvanceSupply();
         Assert.Equal(450, depot.Stock["metals"]);
     }
@@ -350,6 +359,9 @@ public class SupplyTests
         Assert.True(agency.Purchase(origin, Terminal.Rail, "module", 1));
         double afterPurchase = agency.Credits;
         sim.Advance(24);
+        Assert.Equal(0, agency.Body("earth").Depot.Available("module"));
+        Assert.Equal(ShipmentStage.Unloading, Assert.Single(agency.Shipments).Stage);
+        sim.Advance(.75);
         Assert.Equal(afterPurchase, agency.Credits);
         Assert.True(agency.ScheduleCargo("earth", "moon", landing, new() { ["metals"] = 50, ["module"] = 1 }));
         var eta = Assert.Single(agency.Shipments).Arrival;

@@ -43,13 +43,10 @@ public sealed partial class AgencyCampaign
         return true;
     }
 
-    public (double Hours, double Kg, double Litres, double Rate) Throughput(ulong hex, Terminal kind)
-    {
-        var (hours, kg, litres, rate) = Limits(kind);
-        int multiplier = 1 + (Terminals.Find(t => t.Hex == hex && t.Kind == kind &&
-            t.ServicedUntil > GameTimeHours)?.Level ?? 0);
-        return (hours / multiplier, kg * multiplier, litres * multiplier, rate / multiplier);
-    }
+    private int ActiveLevel(ulong hex, Terminal kind) =>
+        Terminals.Find(t => t.Hex == hex && t.Kind == kind && t.ServicedUntil > GameTimeHours)?.Level ?? 0;
+
+    public TerminalCapacity Throughput(ulong hex, Terminal kind) => Limits(kind, ActiveLevel(hex, kind));
 }
 
 public sealed partial class CampaignState
