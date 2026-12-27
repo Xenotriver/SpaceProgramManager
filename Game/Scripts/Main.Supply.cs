@@ -57,7 +57,10 @@ public partial class Main
         row.AddChild(new Label { Text = "Quantity" });
         row.AddChild(amount);
         string Item() => resource.GetItemText(resource.Selected);
-        var message = new Label { Text = "Changes are saved on success. Close this window to resume." };
+        var saving = _campaignService.Store != null;
+        var message = new Label { Text = saving
+            ? "Changes are saved on success. Close this window to resume."
+            : "Saving is disabled for this run. Close this window to resume." };
         layout.AddChild(message);
         void Close()
         {
@@ -70,7 +73,7 @@ public partial class Main
         {
             if (e is InputEventKey { Keycode: Key.Escape, Pressed: true }) Close();
         };
-        void ActionButton(Container page, string title, Func<bool> execute)
+        Button ActionButton(Container page, string title, Func<bool> execute)
         {
             var button = new Button { Text = title };
             page.AddChild(button);
@@ -82,10 +85,11 @@ public partial class Main
                     return;
                 }
                 _campaign.Meta.Credits = agency.Credits;
-                var saved = _campaignService.SaveSimulation();
+                var saved = !saving || _campaignService.SaveSimulation();
                 Close();
                 _shell.PushToast(saved ? "Supply updated" : "Supply changed. Save failed.");
             };
+            return button;
         }
 
         SpinBox Number(Container page, string caption, double value, double maximum, double minimum = 0)
@@ -109,7 +113,10 @@ public partial class Main
             }
         }
         else if (_campaign.CanFoundDepot(tile, _siteParentOrdinal))
+        {
+            Note(inventory, "Check Terminals before founding. Outside rail coverage your first depot gets one paid rail delivery.");
             ActionButton(inventory, "Found the agency depot here", () => _campaign.FoundDepot(tile, _siteParentOrdinal));
+        }
         else Note(inventory, "No local depot. Deliver surface cargo or send a module from another body.");
 
         foreach (var (id, warehouse) in body.Warehouses.Where(p => p.Value.Hex == hex))
@@ -121,20 +128,114 @@ public partial class Main
         }
         foreach (var job in body.Recovery.Where(j => j.Hex == hex))
             Note(inventory, $"Recovery    {Inventory.Mass(job.Materials):N1} kg    ready at hour {job.ReadyHour:N1}");
-        var logistics = Page("Logistics");
-        if (key == "earth" && store != null)
+        if (key == "earth")
+        {
+            var terminals = Page("Terminals");
+            Note(terminals, "Civilian service covers the city and adjacent land. Search by city with / on the globe.");
             foreach (var terminal in Enum.GetValues<Terminal>())
             {
+                terminals.AddChild(new HSeparator());
                 var facility = agency.Terminals.Find(t => t.Hex == hex && t.Kind == terminal);
                 var level = facility?.Level ?? 0;
-                ActionButton(logistics, $"Order by {terminal} · every {agency.Throughput(hex, terminal).Hours} h",
-                    () => agency.Purchase(hex, terminal, Item(), amount.Value));
-                if (level < 3)
-                    ActionButton(logistics, $"Build {terminal} level {level + 1} · {250000 * (level + 1):N0} credits and {20 * (level + 1)} kg metals",
-                        () => agency.UpgradeTerminal(hex, terminal));
+                var capacity = agency.Throughput(hex, terminal);
+                var (hours, kg, litres, rate) = capacity;
+                var offer = agency.QuotePurchase(hex, terminal, Item(), amount.Value);
+                var provider = offer.Access switch
+                {
+                    TerminalAccess.Agency => $"Agency L{level}   ·   service until {agency.EpochUtc.AddHours(facility!.ServicedUntil):dd MMM yyyy HH:mm}",
+                    TerminalAccess.Civilian => $"Civilian   ·   {offer.City!.Name}, {offer.City.Country}",
+                    TerminalAccess.Founding => "One-time founding delivery   ·   build a terminal for repeat orders",
+                    _ => "Unavailable"
+                };
+                var heading = new Label { Text = $"{terminal.ToString().ToUpperInvariant()}     {provider}" };
+                heading.AddThemeColorOverride("font_color", new Color("9cd7f7"));
+                terminals.AddChild(heading);
+                if (offer.Access != TerminalAccess.Unavailable)
+                {
+                    Note(terminals, $"Every {hours:N1} h   ·   {kg:N0} kg / {litres:N0} L   ·   {offer.Fee:N0} cr access + 10 cr/unit + {rate:0.##} cr/kg");
+                    var handling = new Label();
+                    terminals.AddChild(handling);
+                    var order = ActionButton(terminals, "", () => agency.Purchase(hex, terminal, Item(), amount.Value));
+                    void RefreshQuote()
+                    {
+                        var quote = agency.QuotePurchase(hex, terminal, Item(), amount.Value);
+                        var def = Sim.Campaign.Resources.Catalogue[Item()];
+                        const double step = Sim.Time.SimulationClock.FixedStepHours;
+                        var minutes = 60 * step * Math.Ceiling(amount.Value / capacity.UnitsPerHour(def) / step);
+                        handling.Text = $"Unload   {capacity.KgPerHour:N0} kg/h   ·   {capacity.LitresPerHour:N0} L/h" +
+                            (quote.Allowed ? $"   ·   {minutes:N0} min for this load if clear" : "");
+                        order.Disabled = !quote.Allowed;
+                        order.Text = quote.Blocked ??
+                            $"Order by {terminal}   ·   {quote.Price:N2} cr   ·   due {agency.EpochUtc.AddHours(quote.Arrival):dd MMM yyyy HH:mm}";
+                    }
+                    resource.ItemSelected += _ => RefreshQuote();
+                    amount.ValueChanged += _ => RefreshQuote();
+                    RefreshQuote();
+                }
+                else Note(terminals, offer.Blocked!);
+                if (store == null || !agency.TerminalAllowed(hex, terminal)) continue;
+                if (agency.TerminalUpgrade(hex, terminal) is { } upgrade)
+                    ActionButton(terminals, $"Build {terminal} level {upgrade.Level} · {upgrade.Credits:N0} cr + {upgrade.Metals} kg metals",
+                        () => agency.UpgradeTerminal(hex, terminal)).Disabled = !upgrade.Affordable;
                 if (facility != null && facility.ServicedUntil <= agency.GameTimeHours)
-                    ActionButton(logistics, $"Service {terminal} · 5,000 credits", () => agency.ServiceTerminal(hex, terminal));
+                    ActionButton(terminals, $"Service {terminal} · 5,000 credits", () => agency.ServiceTerminal(hex, terminal));
             }
+
+            var market = agency.Shipments.Where(s => s.Terminal != null).ToList();
+            var queue = Page($"Queue ({market.Count})");
+            Note(queue, market.Count == 0 ? "No incoming Earth orders. Book a delivery in Terminals."
+                : "Earth deliveries   ·   one dock per site and service   ·   refunds available until buffer admission");
+            foreach (var lane in market.GroupBy(s => (s.Hex, Kind: s.Terminal!.Value))
+                         .OrderByDescending(group => group.Key.Hex == hex))
+            {
+                var (site, kind) = lane.Key;
+                var location = site == hex ? "This site" : $"H3 {site}";
+                queue.AddChild(new HSeparator());
+                var title = new Label { Text = $"{kind.ToString().ToUpperInvariant()}     {location}    ·    {lane.Count()} in queue" };
+                title.AddThemeColorOverride("font_color", new Color("9cd7f7"));
+                queue.AddChild(title);
+                var position = 0;
+                foreach (var shipment in lane)
+                {
+                    var h = shipment.Handling!;
+                    var (item, total) = shipment.Manifest.Single();
+                    var def = Sim.Campaign.Resources.Catalogue[item];
+                    var state = shipment.Stage switch
+                    {
+                        ShipmentStage.AwaitingStorage => body.At(site)?.Accessible == false
+                            ? "Storage offline" : "Free storage space to continue",
+                        ShipmentStage.AwaitingService => "Service required in Terminals",
+                        ShipmentStage.WaitingForBuffer => "Waiting for dock",
+                        ShipmentStage.Unloading => "Unloading",
+                        _ => "Scheduled"
+                    };
+                    var status = h.Paused ? "Paused" : state;
+                    Note(queue, $"{++position}.   {item}   ·   {def.Format(total)}   ·   {h.Access}   ·   {status}");
+                    Note(queue, $"Due {agency.EpochUtc.AddHours(shipment.Arrival):dd MMM yyyy HH:mm}   ·   paid {shipment.Cost:N2} cr");
+                    if (h.Buffer is { } buffer)
+                    {
+                        var remaining = buffer.Stock[item];
+                        var progress = new ProgressBar { MaxValue = total, Step = 0, Value = total - remaining };
+                        progress.AddThemeStyleboxOverride("fill", new StyleBoxFlat { BgColor = new Color("246480") });
+                        queue.AddChild(progress);
+                        Note(queue, $"Received {def.Format(total - remaining)}   ·   in buffer {def.Format(remaining)}   ·   {Inventory.Mass(buffer.Stock):N1} kg / {buffer.Occupied:N1} L");
+                    }
+                    var controls = new HBoxContainer();
+                    queue.AddChild(controls);
+                    ActionButton(controls, h.Paused ? "Resume" : "Pause",
+                        () => agency.SetShipmentPaused(shipment.Id, !h.Paused));
+                    if (shipment.CanCancel)
+                        ActionButton(controls, "Cancel and refund", () => agency.CancelShipment(shipment.Id));
+                }
+            }
+            foreach (var shipment in agency.Delivered.Where(s => s.Terminal != null && s.Hex == hex)
+                         .Reverse().Take(8))
+            {
+                var (item, total) = shipment.Manifest.Single();
+                Note(queue, $"Received here   ·   {shipment.Terminal}   ·   {item}   ·   {Sim.Campaign.Resources.Catalogue[item].Format(total)}");
+            }
+        }
+        var logistics = Page("Logistics");
         foreach (var rover in _campaign.Rovers.Where(r => r.LocationHex != hex && r.Status is RoverStatus.Idle or RoverStatus.Docked))
             ActionButton(logistics, $"Deliver here with {rover.Name}", () =>
                 _campaign.Ship(rover.Id, region, hex, Item(), amount.Value).Success);
@@ -186,14 +287,14 @@ public partial class Main
         }
         foreach (var p in agency.FreightProfiles.Where(p => p.Hex == hex && p.Destination == key))
             ActionButton(freight, $"Revoke {p.Source} · {p.Quantity} {p.Resource} · {p.MaximumCost:N0} credits every {p.MinimumInterval / 24} days", () => agency.FreightProfiles.Remove(p));
-        foreach (var s in agency.Shipments)
+        foreach (var s in agency.Shipments.Where(s => s.Terminal == null))
         {
             Note(freight, $"{s.Source} → {s.Destination}   {s.Stage}   ETA {agency.EpochUtc.AddHours(s.Arrival):dd MMM yyyy HH:mm}   {s.Cost:N0} credits");
-            if (s.Stage == ShipmentStage.Scheduled)
+            if (s.CanCancel)
                 ActionButton(freight, "Cancel and refund", () => agency.CancelShipment(s.Id));
         }
 
-        foreach (var s in agency.Delivered.AsEnumerable().Reverse().Take(8))
+        foreach (var s in agency.Delivered.Where(s => s.Terminal == null).Reverse().Take(8))
             Note(freight, $"Delivered   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
         var energy = Page("Power");
         var industry = Page("Industry");
@@ -216,13 +317,22 @@ public partial class Main
             }
             else ActionButton(energy, "Install 1,000 kWh battery · 50,000 credits", () => agency.InstallBattery(key, hex));
             foreach (var neighbor in Sim.Hex.HexGrid.Neighbors(tile.Cells[_siteParentOrdinal]).Select(n => (ulong)n))
-                if (body.At(neighbor) != null && !body.Grid.Links.Any(l =>
+                if (body.At(neighbor) != null && !_campaign.Connections.Any(c => c.Active &&
+                    (c.A == hex && c.B == neighbor || c.B == hex && c.A == neighbor)) && !body.Grid.Links.Any(l =>
                     l.A == hex && l.B == neighbor || l.A == neighbor && l.B == hex))
                     ActionButton(energy, $"Connect {neighbor} · 10,000 credits", () => agency.ConnectPower(key, hex, neighbor));
             foreach (var link in body.Grid.Links.Where(l => l.A == hex || l.B == hex))
                 ActionButton(energy, $"{link.A} ↔ {link.B}   {link.FlowKw:F1} / {link.MaxKw} kW  ·  {(link.Offline ? "Reconnect" : "Disconnect")}",
                     () => { link.Offline = !link.Offline; return true; });
 
+        }
+        var connectors = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
+        foreach (var c in connectors)
+            Note(energy, $"Module → {(c.A == hex ? c.B : c.A)} · {(c.Active ? $"production connected · auto power {c.FlowKw:F1} kW" : "inactive")}");
+        var stores = _campaign.ProductionStores(hex).ToArray();
+        Note(industry, $"Production access · {stores.Length} storage locations");
+        if (stores.Length > 0 || connectors.Length > 0 || store != null)
+        {
             Note(industry, "Build a miner or ice extractor for automatic collection. Select a batch at a smelter below.");
             foreach (var building in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
             {
@@ -232,7 +342,7 @@ public partial class Main
                     () => { body.Grid.Priorities[building.Id] = (priority + 1) % 5; return true; });
                 if (building.DefId != "smelter") continue;
                 if (body.Orders.TryGetValue(building.Id, out var job) && job.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled))
-                    ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(store, body));
+                    ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(stores, body));
                 else foreach (var recipe in Recipe.Catalogue)
                     ActionButton(industry, $"Produce   {recipe.Name}   ·   {recipe.Hours} h", () =>
                     {

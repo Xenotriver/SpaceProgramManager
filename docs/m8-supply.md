@@ -1,19 +1,18 @@
 # M8 supply and industrial operations
 
 This is an incremental implementation of [the inventory specification](https://github.com/Xenotriver/SpaceProgramManager/issues/37).
-It changes the agency save format. Use a new campaign. Keep previous slots for
-older versions of the game.
+Existing v10 campaigns can resume with their paid orders. Agency slots
+from v1 through v9 remain archived for use with earlier versions.
 
 ## Playing the current build
 
 1. Open a land site on Earth. Press **F4** and found the depot, or place the
    first installation to anchor the founding inventory. Each new headquarters
    depot and expedition module includes 100 kWh of startup charge.
-2. Open **Logistics**, choose a resource and quantity, and book delivery.
-   The game debits the treasury and reserves space. A rail batch arrives at
-   the next daily boundary. Additional orders on that lane wait for later
-   batches. Port, rail and air have different limits. A player terminal
-   increases throughput until its service expires after 720 game hours.
+2. Open **Terminals**, choose a resource and quantity, and book delivery.
+   The game debits the treasury and reserves space at the receiving store.
+   The order button shows the total charge and arrival time or the reason
+   an order cannot be placed. **Queue** shows pending orders and dock contents.
 3. Build a garage or barge port and purchase a vehicle. At a destination
    site, select a delivery from a vehicle carrying no cargo. The vehicle
    must be at the source depot. Its first delivery opens a local receiving
@@ -39,6 +38,90 @@ older versions of the game.
 
 The supply window pauses the clock. A successful command closes the window
 and requests a save. Use F4 again to check the result.
+
+## Earth market access
+
+On the Earth globe, press **/** and enter a city name. Try `Gdańsk`,
+`Gdansk` or `Warsaw`. Add a country code to distinguish names such as
+`London, CAN`. A shorter match defaults to the largest city with that name.
+The search opens the city site, preferring a waterfront for a port.
+Decimal H3 searches still focus the globe.
+
+The [Natural Earth catalogue](development.md#earth-terminal-directory)
+maps 4,539 settlements to the current bake. Civilian service is local to
+the city hex and the immediate ring of land hexes. A port also needs an
+adjacent ocean or lake, a navigable river within the hex, or an adjacent
+river cell on bakes without river geometry. Build a local receiving store
+through surface delivery to use another city. Distant outposts must arrange
+transport or build their own infrastructure.
+
+| Service | Interval | Maximum mass | Maximum volume | Freight per kg |
+|---|---:|---:|---:|---:|
+| Rail | 24 h | 8,000 kg | 12,000 L | 7 cr |
+| Port | 168 h | 50,000 kg | 80,000 L | 3 cr |
+| Air | 6 h | 500 kg | 1,500 L | 25 cr |
+
+Civilian orders cost 100 credits for access plus 10 per resource unit and
+the freight charge. Air excludes gases. The primary depot can receive a
+single paid founding batch at rail rates outside civilian rail coverage.
+Cancellation keeps this option open. Receiving a market delivery at the
+depot uses it up. SOM rail purchases follow the same rules.
+
+Each agency terminal level costs 250,000 credits and 20 kg of metals times
+the new level (1–3). While serviced, it waives the access fee, multiplies
+both limits by level + 1 and divides the interval and freight rate by
+the same factor. Service lasts 720 game hours and renewal costs 5,000
+credits. On expiry, only locally available civilian service remains.
+
+## Unloading and queues
+
+Each Earth site has one dock per transport mode. Orders on a dock use
+the next available interval boundary, in booking order. Each booking
+retains its provider, limits and price through subsequent upgrades.
+At arrival the entire batch enters the dock buffer if it is free.
+A blocked dock holds up later arrivals on that service only.
+
+Unloading uses the slower of the mass and volume rates. Each rate is
+three times the booked batch limit divided by the booking interval.
+For example, civilian rail unloads up to 1,000 kg and 1,500 L per hour.
+The simulation runs in 15-minute steps. Indivisible units accumulate
+handling time and enter stock only when complete. Each transfer reduces
+the corresponding space reservation by the same quantity.
+
+Use **F4 → Queue** to pause or resume a batch. Cancellation refunds the
+order until its cargo enters the buffer. After that, restore storage
+access, make room or renew an expired agency terminal in **Terminals**.
+Unloading resumes without another purchase. Saving preserves partially
+handled units, buffer stock, reservations and the rest of the queue.
+Space freight remains under **Freight**.
+
+## Region construction
+
+Press **B** in Region View or its isometric Colony view (**G**), select a building and click an empty hex.
+Green and red outlines indicate placement validity. The panel shows cost,
+construction time and rejection reasons. A regional placement uses the
+centre of the local site. It checks technology, terrain and available
+materials before charging the treasury. It draws available stock locally
+first, then from adjacent H3 hexes in ascending index order, including
+across region boundaries. This construction allowance stops after one hop.
+Site View keeps its local payment rules, multi-building layouts and
+two-bank bridge placement. Use Site View for precise shoreline placement.
+
+Each pair of adjacent central modules gets a connector, except at the
+open south berth of a barge port. Connections appear immediately. Both
+ends must finish building, have positive capacity and be unpaused to carry
+power or supplies. Idle modules can receive power and restart. Each
+automatic power line carries 50 kW with 4% loss. A manually installed
+line between the same endpoints controls that power path, including
+when switched off. It does not interrupt access to production inventory.
+
+Production searches the connected network breadth first, starting locally.
+Miners and reclaimers can deposit output in reachable stores, smelters can
+combine inputs and reserve output space, and factories can source metals.
+If a reserved destination becomes disconnected, the batch waits for
+reconnection. F4 in Site View shows connections under Power and storage
+access under Industry. Removing a module cuts its automatic links.
+Only the underlying installations and existing inventory records are saved.
 
 ## Accounting and simulation
 
@@ -76,8 +159,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 ## Scope still open
 
-- C0 needs civilian settlement services, separate unloading buffers,
-  crew assignments for salvage, modernization recovery and unified cargo
+- C0 needs crew assignments for salvage, modernization recovery and unified cargo
   handling for individually
   tracked equipment. Existing hardware inventories are tied to the primary
   depot. Terminal service and recipe balancing are provisional.
@@ -95,4 +177,3 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   The current smelter hosts multiple processes.
 - C5 needs campaign playthroughs and scaling tests with active fleets,
   thousands of simultaneous orders and multiple staffed jurisdictions.
-  The open M7 integration issue has not been closed by this work.

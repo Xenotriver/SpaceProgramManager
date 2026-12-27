@@ -75,9 +75,14 @@ public sealed class Inventory
     private bool Compatible(Dictionary<string, double> items) => items != null && items.All(p =>
         Resources.Catalogue.TryGetValue(p.Key, out var def) && (def.Storage & Storage) != 0 && def.Valid(p.Value));
 
+    // A transfer can split an exactly full store between stock and a shrinking
+    // hold across hundreds of ticks. Allow for floating point summation error.
+    private static bool Exceeds(double load, double? limit) =>
+        limit is { } cap && load - cap > cap * 1e-12;
+
     private bool Fits(Dictionary<string, double> extra) =>
-        !(Occupied + Reserved + Volume(extra) > MaxLitres * CapacityFraction)
-        && !(Mass(Stock) + Holds.Values.Sum(r => Mass(r.Outputs)) + Mass(extra) > MaxKg);
+        !Exceeds(Occupied + Reserved + Volume(extra), MaxLitres * CapacityFraction)
+        && !Exceeds(Mass(Stock) + Holds.Values.Sum(r => Mass(r.Outputs)) + Mass(extra), MaxKg);
 
     public bool Valid() => Stock != null && Holds != null && Compatible(Stock)
         && (MaxKg == null || double.IsFinite(MaxKg.Value) && MaxKg >= 0)
@@ -87,13 +92,16 @@ public sealed class Inventory
         && Holds.Values.SelectMany(r => r.Inputs).GroupBy(p => p.Key)
             .All(g => Stock.GetValueOrDefault(g.Key) >= g.Sum(p => p.Value))
         && CapacityFraction is >= 0 and <= 1
-        && !(Occupied + Reserved > MaxLitres)
-        && !(Mass(Stock) + Holds.Values.Sum(r => Mass(r.Outputs)) > MaxKg);
+        && !Exceeds(Occupied + Reserved, MaxLitres)
+        && !Exceeds(Mass(Stock) + Holds.Values.Sum(r => Mass(r.Outputs)), MaxKg);
+
+    internal bool CanReserveCapacity(Dictionary<string, double> outputs) =>
+        Accessible && Compatible(outputs) && Fits(outputs);
 
     public bool Reserve(Guid order, Dictionary<string, double> inputs, Dictionary<string, double> outputs)
     {
-        if (!Accessible || order == Guid.Empty || !Compatible(inputs) || !Compatible(outputs)
-            || inputs.Any(p => p.Value <= 0 || Available(p.Key) < p.Value) || !Fits(outputs)) return false;
+        if (order == Guid.Empty || !Compatible(inputs) || !CanReserveCapacity(outputs)
+            || inputs.Any(p => p.Value <= 0 || Available(p.Key) < p.Value)) return false;
         return Holds.TryAdd(order, new(new(inputs), new(outputs)));
     }
 
@@ -117,6 +125,40 @@ public sealed class Inventory
         return Release(order);
     }
 
+    /// <summary>Move physical cargo and reduce the matching incoming hold in one operation.
+    /// A loss of usable capacity can strand the rest of the batch in the terminal.</summary>
+    internal double Unload(Guid order, Inventory buffer, string resource, double work, out bool blocked)
+    {
+        blocked = true;
+        if (!Accessible || !buffer.Accessible || !Holds.TryGetValue(order, out var hold)
+            || hold.Inputs.Count != 0 || hold.Outputs.Count != 1
+            || !hold.Outputs.TryGetValue(resource, out var pending) || pending != buffer.Available(resource))
+            return 0;
+        var def = Resources.Catalogue[resource];
+        if ((Storage & def.Storage) == 0) return 0;
+        var room = pending;
+        if (MaxLitres is { } litres) room = Math.Min(room, (litres * CapacityFraction - Occupied) / def.Litres);
+        if (MaxKg is { } kg) room = Math.Min(room, (kg - Mass(Stock)) / def.Kg);
+        // Avoid leaving a rounding residue when the last unit fits exactly.
+        if (room > 0 && pending - room < 1e-9) room = pending;
+        if (def.Unit == "units") room = Math.Floor(room);
+        if (room <= 0) return 0;
+        var amount = Math.Min(room, work);
+        blocked = amount == room && room < pending;
+        if (amount <= 0) return 0;
+        Stock[resource] = Stock.GetValueOrDefault(resource) + amount;
+        if (amount == pending)
+        {
+            buffer.Stock.Remove(resource);
+            Release(order);
+        }
+        else
+        {
+            buffer.Stock[resource] = hold.Outputs[resource] = pending - amount;
+        }
+        return amount;
+    }
+
     public bool TryChange(IEnumerable<KeyValuePair<string, double>> changes)
     {
         if (!Accessible) return false;
@@ -126,8 +168,11 @@ public sealed class Inventory
             if (delta < 0 && next.GetValueOrDefault(key) + delta < Stock.GetValueOrDefault(key) - Available(key)) return false;
             next[key] = next.GetValueOrDefault(key) + delta;
         }
-        if (!Compatible(next) || Volume(next) + Reserved > MaxLitres * CapacityFraction ||
-            Mass(next) + Holds.Values.Sum(r => Mass(r.Outputs)) > MaxKg) return false;
+        // Let operators free physical space even if damage has stranded existing holds.
+        if (!Compatible(next)) return false;
+        var volume = Volume(next);
+        if (volume > Occupied && Exceeds(volume + Reserved, MaxLitres * CapacityFraction) ||
+            Exceeds(Mass(next) + Holds.Values.Sum(r => Mass(r.Outputs)), MaxKg)) return false;
         foreach (var (key, value) in next) Stock[key] = value;
         return true;
     }

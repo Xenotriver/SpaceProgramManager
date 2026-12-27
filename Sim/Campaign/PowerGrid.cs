@@ -26,6 +26,7 @@ public sealed class PowerGrid
     private readonly Dictionary<ulong, double> _available = [];
     private readonly Dictionary<ulong, double> _discharged = [];
     private double _hours;
+    private IReadOnlyList<ModuleConnection>? _connectors;
 
     public bool Connect(ulong a, ulong b, double kw = 50, double loss = .04)
     {
@@ -37,18 +38,37 @@ public sealed class PowerGrid
         return true;
     }
 
-    public void Begin(double hours, IReadOnlyDictionary<ulong, double> generation)
+    public void Begin(double hours, IReadOnlyDictionary<ulong, double> generation,
+        IReadOnlyList<ModuleConnection>? connectors = null)
     {
         if (hours <= 0 || !double.IsFinite(hours)) throw new ArgumentOutOfRangeException(nameof(hours));
         _hours = hours;
         _discharged.Clear();
         _available.Clear();
         foreach (var (hex, kw) in generation) _available.Add(hex, kw);
-        var rebuild = _adjacent.Count == 0;
+        bool rebuild = _adjacent.Count == 0 || !ReferenceEquals(_connectors, connectors);
+        if (rebuild)
+        {
+            _connectors = connectors;
+            _adjacent.Clear();
+        }
         foreach (var link in Links)
         {
             link.FlowKw = 0;
-            if (!rebuild) continue;
+            if (rebuild) AddEdge(link);
+        }
+        // Keep derived cables outside the persisted manual links. A manual switch wins.
+        if (connectors == null) return;
+        foreach (var c in connectors)
+        {
+            c.Cable.FlowKw = 0;
+            c.Cable.Offline = !c.Active;
+            if (rebuild && !Links.Any(l => l.A == c.A && l.B == c.B || l.A == c.B && l.B == c.A))
+                AddEdge(c.Cable);
+        }
+
+        void AddEdge(PowerLink link)
+        {
             foreach (var h in new[] { link.A, link.B })
             {
                 if (!_adjacent.TryGetValue(h, out var edges)) _adjacent[h] = edges = [];

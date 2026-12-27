@@ -15,8 +15,28 @@ and [M8.C0](https://github.com/Xenotriver/SpaceProgramManager/issues/37)
 remain acceptance references.
 
 The [M7.C14 verification on M8](m7-validation.md) covers the automated
-scenarios and scale measurements. Keep #21 open for interactive large-district
-playtesting and assessment of the cost of rebuilding the area geometry.
+scenarios and scale measurements. GitHub issue #21 is closed.
+
+- [M8.C0.1 · Earth access](https://github.com/Xenotriver/SpaceProgramManager/issues/49)
+  implemented. Earth city search, local civilian services, coastal and
+  river checks, a founding delivery and F4 quotes are covered by the
+  [supply guide](m8-supply.md#earth-market-access).
+- [M8.C0.2 · Terminal queues](https://github.com/Xenotriver/SpaceProgramManager/issues/50)
+  implemented. Physical buffers, partial unloading, cancellation, outages
+  and save/resume are covered by the [queue guide](m8-supply.md#unloading-and-queues)
+  and `TerminalQueueTests`.
+
+The standalone [Model Lab](development.md#model-lab) supports visual checks of
+complete models, individual parts, a three-building colony and assembled
+low and high bridges. [Region construction](m8-supply.md#region-construction)
+now places central installations and displays the kit in Region, isometric Colony and Area
+views. Adjacent modules share power and production storage after completion.
+
+[Free construction](development.md#free-construction) is available for
+testing layouts in temporary sessions with `--free-build`.
+
+The [performance monitor](development.md#performance-monitor) is available
+in the game and Model Lab with Shift+P.
 
 ## M7 status snapshot
 

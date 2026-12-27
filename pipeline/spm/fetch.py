@@ -110,7 +110,8 @@ SOURCES: dict[str, Source] = {
     # spm.imagery after the download; sizes are pinned here for the cache.
     "moon_color": Source(
         "moon_color",
-        "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_2k.tif",
+        "https://assets.science.nasa.gov/content/dam/science/cds/svs/"
+        "a000000/a004700/a004720/lroc_color_poles_2k.tif",
         "lroc_color_poles_2k.tif",
         3339438,
     ),

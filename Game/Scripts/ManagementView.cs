@@ -153,6 +153,9 @@ public partial class ManagementView : Node2D
     private int _yawSteps;
     private float _yaw;
 
+    private MapModels _models = null!;
+    private RegionBuildControls _construction = null!;
+    public event Action<bool, string>? BuildFeedback;
     private int _hovered = -1;
     private int _selected = -1;
 
@@ -401,6 +404,7 @@ public partial class ManagementView : Node2D
         _outlinePoints = new Vector2[count * 6 * 2];
         _hovered = -1;
         _selected = -1;
+        _construction.Load(_campaign, _tile);
 
         UpdateFills();
         RebuildGeometry();
@@ -485,6 +489,7 @@ public partial class ManagementView : Node2D
             FitView();
         }
 
+        if (Visible) UpdateHover(GetLocalMousePosition());
         GD.Print($"camera: {CameraDegrees}° · step {_yawSteps + 1}/{RotationStepCount}");
         QueueRedraw();
     }
@@ -500,10 +505,13 @@ public partial class ManagementView : Node2D
         _pivot = _homePivot;
         RebuildGeometry();
         FitView();
+        if (Visible) UpdateHover(GetLocalMousePosition());
     }
 
     public override void _Ready()
     {
+        _models = new(this);
+        _construction = new(this, (ok, message) => BuildFeedback?.Invoke(ok, message));
         _font = ThemeDB.FallbackFont;
 
         var white = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
@@ -535,7 +543,7 @@ public partial class ManagementView : Node2D
             DrawBuildingMarkers(scale);
 
         if (_hovered >= 0)
-            DrawCellOutline(_hovered, scale, HoverColor, 2f);
+            DrawCellOutline(_hovered, scale, _construction.Outline(HoverColor), _construction.Active ? 4f : 2f);
 
         if (_selected >= 0 && _selected != _hovered)
             DrawCellOutline(_selected, scale, SelectionColor, 2f);
@@ -552,6 +560,9 @@ public partial class ManagementView : Node2D
 
         switch (@event)
         {
+            case InputEventKey { Pressed: true, Echo: false } key when _construction.HandleKey(key.Keycode):
+                GetViewport().SetInputAsHandled();
+                break;
             case InputEventMouseButton button:
                 HandleMouseButton(button);
                 break;
@@ -583,11 +594,13 @@ public partial class ManagementView : Node2D
                 break;
 
             case MouseButton.Left when !button.Pressed:
+                UpdateHover(button.Position);
                 SelectHovered();
                 break;
 
             case MouseButton.Right:
                 _panning = button.Pressed;
+                if (!_panning) UpdateHover(button.Position);
                 _lastMouse = button.Position;
                 break;
         }
@@ -627,7 +640,7 @@ public partial class ManagementView : Node2D
             return;
 
         _hovered = hit;
-        QueueRedraw();
+        _construction.Hover(hit);
 
         if (hit < 0)
         {
@@ -651,32 +664,31 @@ public partial class ManagementView : Node2D
         _selected = _hovered;
         EmitSignal(SignalName.HexSelected, _selected, _biomeIds[_selected], (int)_elevations[_selected],
             (int)_tile[_selected].Crater);
+        _construction.Place();
         QueueRedraw();
     }
 
     private int Pick(Vector2 mouse)
     {
-        if (_isoCenters.Length == 0)
-            return -1;
-
-        var scale = _pixelsPerRadian * _zoom;
-        var maxDistance = Mathf.Max(6f, _cellRadius * scale * 1.1f);
-        var maxDistanceSquared = maxDistance * maxDistance;
-
-        var best = -1;
-        var bestDistance = float.MaxValue;
-
-        for (var i = 0; i < _isoCenters.Length; i++)
+        // Test the same terrain triangles as BuildMesh, nearest surface first.
+        var point = (mouse - _center - _pan) / (_pixelsPerRadian * _zoom);
+        for (int k = _order.Length - 1; k >= 0; k--)
         {
-            var distance = ToScreen(_isoCenters[i], scale).DistanceSquaredTo(mouse);
-            if (distance < bestDistance && distance <= maxDistanceSquared)
+            int i = _order[k];
+            var corners = _isoCorners[i];
+            var center = _isoCenters[i];
+            for (int v = 0; v < corners.Length; v++)
             {
-                bestDistance = distance;
-                best = i;
+                var a = corners[v] - center;
+                var b = corners[(v + 1) % corners.Length] - center;
+                float det = a.Cross(b);
+                if (det == 0) continue;
+                float u = (point - center).Cross(b) / det;
+                float w = a.Cross(point - center) / det;
+                if (u >= 0 && w >= 0 && u + w <= 1) return i;
             }
         }
-
-        return best;
+        return -1;
     }
 
     private void UpdateFills()
@@ -947,14 +959,15 @@ public partial class ManagementView : Node2D
     }
 
     /// <summary>
-    /// One aggregate pin per site. The colony view is an inspector: a parent hex
-    /// may hold many installations, so only the count and most urgent status are
-    /// drawn here. Placement happens inside the site view.
+    /// One representative model and aggregate status per site, anchored to the elevated terrain.
     /// </summary>
     private void DrawBuildingMarkers(float scale)
     {
-        foreach (var group in _campaign!.Buildings(_tile!.Entry.Index)
-                     .GroupBy(building => (ulong)building.ParentHex))
+        var groups = _campaign!.Buildings(_tile.Entry.Index).GroupBy(b => (ulong)b.ParentHex)
+            .Where(g => _ordinalByIndex.ContainsKey(g.Key)).ToArray();
+        _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g),
+            ToScreen(_isoCenters[_ordinalByIndex[g.Key]], scale))), _cellRadius * scale, CameraDegrees);
+        foreach (var group in groups)
         {
             if (!_ordinalByIndex.TryGetValue(group.Key, out var ordinal))
                 continue;
@@ -963,6 +976,11 @@ public partial class ManagementView : Node2D
             var color = BuildingStatusColor(AggregateStatus(installations));
             var center = ToScreen(_isoCenters[ordinal], scale);
             var radius = Mathf.Max(5f, _cellRadius * scale * 0.42f);
+            if (_models.Shown(group.Key))
+            {
+                center += new Vector2(.54f, .48f) * _cellRadius * scale;
+                radius = Mathf.Clamp(_cellRadius * scale * .12f, 2, 6);
+            }
 
             DrawCircle(center, radius + 2f, new Color(0f, 0f, 0f, 0.75f));
             DrawCircle(center, radius, color);

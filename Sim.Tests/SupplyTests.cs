@@ -8,7 +8,8 @@ namespace Sim.Tests;
 
 public class SupplyTests
 {
-    private static readonly ulong Home = (ulong)HexGrid.FromLatLon(28, -80, 6);
+    // Warsaw has both civilian rail and air service.
+    private static readonly ulong Home = (ulong)HexGrid.FromLatLon(52.230872, 21.005347, 6);
     private static readonly ulong Remote = (ulong)HexGrid.Neighbors(new H3.H3Index(Home))[0];
     private static AgencyCampaign Create()
     {
@@ -20,6 +21,126 @@ public class SupplyTests
         });
         agency.Body("earth").Depot.Hex = Home;
         return agency;
+    }
+
+    [Fact]
+    public void RegionBuildPaysOnceFromLocalThenAdjacentStoresAndRespectsExistingSites()
+    {
+        using var fixture = new Fixture("earth");
+        using var world = fixture.Open();
+        var tile = world.GetRegion((ulong)fixture.Region);
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(world.Manifest) });
+        var body = agency.Body("earth");
+        var def = MakeDef("module") with
+        {
+            Cost = new Dictionary<string, double> { ["metals"] = 6, ["credits"] = 100, ["electronics"] = 2 }
+        };
+        var state = fixture.CreateCampaign(world, def);
+        agency.ApplyToBodyMeta("earth", state.Meta);
+        int home = fixture.CenterOrdinal, target = fixture.NeighborOrdinals[0];
+        body.Depot.Hex = (ulong)tile.Cells[home];
+        var local = new Inventory { Hex = (ulong)tile.Cells[target], Stock = { ["metals"] = 3 } };
+        body.Outposts.Add(local.Hex, local);
+        double credits = agency.Credits;
+        Assert.True(state.RegionPlacement(def, tile, target, preview: true).Success);
+        Assert.Equal(credits, agency.Credits);
+        Assert.Equal(3, local.Stock["metals"]);
+        Assert.Empty(state.Buildings((ulong)fixture.Region));
+        body.Depot.Accessible = false;
+        Assert.False(state.RegionPlacement(def, tile, target).Success);
+        Assert.Equal(3, local.Stock["metals"]);
+        body.Depot.Accessible = true;
+        Assert.True(state.RegionPlacement(def, tile, target).Success);
+        Assert.False(state.RegionPlacement(def, tile, target).Success);
+        Assert.Equal(credits - 100, agency.Credits);
+        Assert.Equal(0, local.Stock["metals"]);
+        Assert.Equal(247, body.Depot.Stock["metals"]);
+        Assert.True(state.TryPlace(def, tile, home, new(1, 0)).Success);
+        Assert.False(state.RegionPlacement(def, tile, home).Success);
+        Assert.Empty(state.Connections);
+    }
+
+    [Fact]
+    public void CompletedModulesSharePowerAndSmelterStorageUntilDisconnected()
+    {
+        using var fixture = new Fixture("earth");
+        using var world = fixture.Open();
+        var tile = world.GetRegion((ulong)fixture.Region);
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(world.Manifest) });
+        var body = agency.Body("earth");
+        int home = fixture.CenterOrdinal, target = fixture.NeighborOrdinals[0];
+        body.Depot.Hex = (ulong)tile.Cells[home];
+        var generator = MakeDef("generator", powerKw: -10);
+        var factory = MakeDef("smelter", buildHours: 1, powerKw: 5);
+        var state = fixture.CreateCampaign(world, generator, factory);
+        agency.ApplyToBodyMeta("earth", state.Meta);
+        Assert.True(state.RegionPlacement(generator, tile, home).Success);
+        Assert.True(state.RegionPlacement(factory, tile, target).Success);
+        var link = Assert.Single(state.Connections);
+        Assert.False(link.Active);
+        var smelter = state.Buildings((ulong)fixture.Region).Last();
+        var job = body.Orders[smelter.Id] = new(smelter.Id, 2);
+        state.Tick(1.25);
+        Assert.True(link.Active);
+        Assert.Equal(5 / .96, link.FlowKw, 8);
+        Assert.Equal(ProductionStage.InProgress, job.Stage);
+        Assert.Equal(248, body.Depot.Stock["metals"]);
+        Assert.True(body.Depot.Holds.ContainsKey(job.Id));
+        var source = state.Buildings((ulong)fixture.Region).First();
+        source.Paused = true;
+        state.Tick(1);
+        Assert.Equal(ProductionStage.InProgress, job.Stage);
+        Assert.Equal("Local power deficit", smelter.StatusReason);
+        source.Paused = false;
+        state.Tick(1);
+        Assert.Equal(ProductionStage.Completed, job.Stage);
+        Assert.Empty(body.Depot.Holds);
+        Assert.Equal(1, body.Depot.Stock["components"]);
+        Assert.Empty(body.Grid.Links);
+        Assert.True(state.TryRemove(tile, home, LocalGrid.Center, out _));
+        Assert.Empty(state.Connections);
+        Assert.Empty(state.ProductionStores((ulong)tile.Cells[target]));
+        state.Tick(.25);
+        Assert.Equal("Local power deficit", smelter.StatusReason);
+    }
+
+    [Fact]
+    public void ModuleChainsRelayPowerAndMaterialsButConstructionOnlyUsesOneRing()
+    {
+        using var fixture = new Fixture("earth");
+        using var world = fixture.Open();
+        var tile = world.GetRegion((ulong)fixture.Region);
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(world.Manifest) });
+        var body = agency.Body("earth");
+        int middle = fixture.CenterOrdinal, start = fixture.NeighborOrdinals[0];
+        int end = fixture.NeighborOrdinals.First(i => HexGrid.GridDistance(tile.Cells[start], tile.Cells[i]) == 2);
+        ulong a = (ulong)tile.Cells[start], b = (ulong)tile.Cells[middle], c = (ulong)tile.Cells[end];
+        body.Depot.Hex = a;
+        var relay = MakeDef("relay");
+        var generator = MakeDef("generator", powerKw: -10);
+        var consumer = MakeDef("reclaimer", powerKw: 2, throughput: new Dictionary<string, double> { ["water"] = 1 });
+        var expensive = MakeDef("warehouse") with { Cost = new Dictionary<string, double> { ["metals"] = 1 } };
+        var state = fixture.CreateCampaign(world, generator, relay, consumer, expensive);
+        agency.ApplyToBodyMeta("earth", state.Meta);
+        Assert.True(state.RegionPlacement(generator, tile, start).Success);
+        Assert.True(state.RegionPlacement(relay, tile, middle).Success);
+        Assert.False(state.RegionPlacement(expensive, tile, end).Success);
+        Assert.True(state.RegionPlacement(consumer, tile, end).Success);
+        Assert.Equal(2, state.Connections.Count);
+        Assert.Same(body.Depot, Assert.Single(state.ProductionStores(c)));
+        state.Tick(1);
+        Assert.Equal(201, body.Stockpile["water"]);
+        Assert.True(body.Grid.Connect(a, b));
+        body.Grid.Links.Single().Offline = true;
+        state.Tick(1);
+        Assert.Equal(201, body.Stockpile["water"]);
+        body.Grid.Links.Single().Offline = false;
+        state.Tick(1);
+        Assert.Equal(202, body.Stockpile["water"]);
+        Assert.True(state.TryRemove(tile, middle, LocalGrid.Center, out _));
+        Assert.Empty(state.Connections);
+        Assert.Empty(state.ProductionStores(c));
+        Assert.Single(body.Grid.Links);
     }
 
     [Fact]
@@ -148,11 +269,20 @@ public class SupplyTests
         agency.GameTimeHours = 24;
         agency.AdvanceSupply();
         Assert.Equal(250, depot.Stock["metals"]);
+        Assert.Equal(ShipmentStage.AwaitingStorage, agency.Shipments[0].Stage);
+        Assert.Equal(100, agency.Shipments[0].Handling!.Buffer!.Stock["metals"]);
         depot.Accessible = true;
+        agency.AdvanceSupply();
+        Assert.Equal(250, depot.Stock["metals"]);
+        agency.GameTimeHours += .25;
         agency.AdvanceSupply();
         Assert.Equal(350, depot.Stock["metals"]);
         Assert.Equal(20, depot.Reserved);
         agency.GameTimeHours = 48;
+        agency.AdvanceSupply();
+        Assert.Equal(350, depot.Stock["metals"]);
+        Assert.Equal(ShipmentStage.Unloading, Assert.Single(agency.Shipments).Stage);
+        agency.GameTimeHours += .25;
         agency.AdvanceSupply();
         Assert.Equal(450, depot.Stock["metals"]);
     }
@@ -349,6 +479,9 @@ public class SupplyTests
         Assert.True(agency.Purchase(origin, Terminal.Rail, "module", 1));
         double afterPurchase = agency.Credits;
         sim.Advance(24);
+        Assert.Equal(0, agency.Body("earth").Depot.Available("module"));
+        Assert.Equal(ShipmentStage.Unloading, Assert.Single(agency.Shipments).Stage);
+        sim.Advance(.75);
         Assert.Equal(afterPurchase, agency.Credits);
         Assert.True(agency.ScheduleCargo("earth", "moon", landing, new() { ["metals"] = 50, ["module"] = 1 }));
         var eta = Assert.Single(agency.Shipments).Arrival;

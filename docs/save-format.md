@@ -15,6 +15,41 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C0.1 Earth access (additive v10)
+
+The settlement directory ships with Sim. City names, linked cells and terrain
+checks are derived from coordinates and the campaign's existing Earth bake.
+They add no slot files or new bake requirements. The optional agency flag
+`foundingDeliveryUsed` records a completed market delivery at the Earth
+primary depot independently of the 100-entry receipt limit. An active order
+at that depot blocks the one-off offer until cancellation or receipt.
+When loading a v10 root without this field, infer it from retained receipts.
+If the history has already rolled over, assume the offer has been used.
+Grandfather paid orders even at sites that no longer qualify for new ones.
+Write the flag on the next normal save. Earlier versions and incompatible
+fingerprints keep their existing rejection path.
+
+### M8.C0.2 Terminal queues (additive v10)
+
+`terminalQueueVersion` is 1 on new roots. Missing or zero denotes the original
+all-at-once delivery format. Validate the original full holds first, then
+convert paid Earth orders in memory, retaining IDs, list order, quotes,
+times and reservations. Use the smallest terminal level that fits each
+old manifest and the legacy paid service, with no extra charge or
+maintenance dependency. Start handling no earlier than the load hour.
+The next normal save writes version 1. Reject unknown queue versions and
+mixed representations before replacing any existing root.
+
+Each active Earth order now has `handling` with its service provider,
+booked level, last processed hour, fractional work on indivisible units,
+pause flag and optional physical `buffer` inventory. The original manifest
+and price are immutable. Until admission the full manifest is reserved.
+During unloading the destination's output hold exactly matches the
+remaining buffer stock. Only the head order for a given hex and terminal
+can have a buffer. The list preserves FIFO order across saves. Completed
+receipts keep the original manifest and no live buffer. Space freight
+keeps its existing representation. Existing numeric stages 0–3 are stable.
+
 The following sections document historical layouts and the inherited
 hydrology, region and vehicle contracts.
 

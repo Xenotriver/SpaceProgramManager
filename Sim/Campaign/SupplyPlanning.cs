@@ -10,16 +10,24 @@ public sealed partial class AgencyCampaign
 {
     public List<TerminalFacility> Terminals { get; init; } = [];
 
+    public (int Level, int Credits, int Metals, bool Affordable)? TerminalUpgrade(ulong hex, Terminal kind)
+    {
+        if (!Bodies.TryGetValue("earth", out var earth) || !TerminalAllowed(hex, kind)
+            || earth.At(hex) is not { } depot) return null;
+        var level = 1 + (Terminals.Find(t => t.Hex == hex && t.Kind == kind)?.Level ?? 0);
+        if (level > 3) return null;
+        var credits = 250000 * level;
+        var metals = 20 * level;
+        return (level, credits, metals, Credits >= credits && depot.Available("metals") >= metals);
+    }
+
     public bool UpgradeTerminal(ulong hex, Terminal kind)
     {
-        if (!Bodies.TryGetValue("earth", out var earth) || hex == 0 || !Enum.IsDefined(kind)
-            || earth.At(hex) is not { Accessible: true } depot) return false;
+        if (TerminalUpgrade(hex, kind) is not { Affordable: true } upgrade) return false;
         int i = Terminals.FindIndex(t => t.Hex == hex && t.Kind == kind);
-        var level = i < 0 ? 1 : Terminals[i].Level + 1;
-        if (level > 3 || Credits < 250000 * level || depot.Available("metals") < 20 * level) return false;
-        Credits -= 250000 * level;
-        depot.Stock["metals"] -= 20 * level;
-        var site = new TerminalFacility(hex, kind, level, GameTimeHours + 720);
+        Credits -= upgrade.Credits;
+        Body("earth").At(hex)!.Stock["metals"] -= upgrade.Metals;
+        var site = new TerminalFacility(hex, kind, upgrade.Level, GameTimeHours + 720);
         if (i < 0) Terminals.Add(site);
         else Terminals[i] = site;
         return true;
@@ -28,19 +36,17 @@ public sealed partial class AgencyCampaign
     public bool ServiceTerminal(ulong hex, Terminal kind)
     {
         int i = Terminals.FindIndex(t => t.Hex == hex && t.Kind == kind);
-        if (i < 0 || Credits < 5000 || Terminals[i].ServicedUntil > GameTimeHours) return false;
+        if (i < 0 || Credits < 5000 || Terminals[i].ServicedUntil > GameTimeHours
+            || !TerminalAllowed(hex, kind)) return false;
         Credits -= 5000;
         Terminals[i] = Terminals[i] with { ServicedUntil = GameTimeHours + 720 };
         return true;
     }
 
-    public (double Hours, double Kg, double Litres, double Rate) Throughput(ulong hex, Terminal kind)
-    {
-        var (hours, kg, litres, rate) = Limits(kind);
-        int multiplier = 1 + (Terminals.Find(t => t.Hex == hex && t.Kind == kind &&
-            t.ServicedUntil > GameTimeHours)?.Level ?? 0);
-        return (hours / multiplier, kg * multiplier, litres * multiplier, rate / multiplier);
-    }
+    private int ActiveLevel(ulong hex, Terminal kind) =>
+        Terminals.Find(t => t.Hex == hex && t.Kind == kind && t.ServicedUntil > GameTimeHours)?.Level ?? 0;
+
+    public TerminalCapacity Throughput(ulong hex, Terminal kind) => Limits(kind, ActiveLevel(hex, kind));
 }
 
 public sealed partial class CampaignState

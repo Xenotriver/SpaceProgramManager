@@ -32,6 +32,7 @@ public sealed class AgencySimulation
             if (state.Specialists.Any(person => !staff.Add(person.Id)))
                 throw new InvalidDataException("Specialist assigned on multiple bodies.");
             _states.Add(key, state);
+            if (key == "earth") agency.EarthTerrain = state.TerminalSite;
             state.MaintenanceNotice += message => Notified?.Invoke(key, message);
             Refresh(key);
         }

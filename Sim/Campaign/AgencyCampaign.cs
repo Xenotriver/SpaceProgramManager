@@ -87,7 +87,7 @@ public sealed partial class AgencyCampaign
     public static AgencyCampaign Create(IReadOnlyDictionary<string, BakeFingerprint> fingerprints)
     {
         ArgumentNullException.ThrowIfNull(fingerprints);
-        var campaign = new AgencyCampaign();
+        var campaign = new AgencyCampaign { FoundingDeliveryUsed = false, TerminalQueueVersion = 1 };
         foreach (var (body, fingerprint) in fingerprints)
         {
             if (string.IsNullOrWhiteSpace(body) || fingerprint.BodyKey != body)

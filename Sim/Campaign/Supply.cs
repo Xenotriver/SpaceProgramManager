@@ -5,12 +5,16 @@ using Sim.Mission;
 namespace Sim.Campaign;
 
 public enum Terminal { Rail, Port, Air }
-public enum ShipmentStage { Scheduled, InTransit, AwaitingStorage, Delivered }
+public enum ShipmentStage { Scheduled, InTransit, AwaitingStorage, Delivered, WaitingForBuffer, Unloading, AwaitingService }
 public sealed record Shipment(Guid Id, string Source, ulong Origin, string Destination, ulong Hex,
     Dictionary<string, double> Manifest, double Departure, double Arrival, double Cost,
     double DeltaV = 0, Terminal? Terminal = null)
 {
     public ShipmentStage Stage { get; set; }
+    public TerminalHandling? Handling { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanCancel => Stage is ShipmentStage.Scheduled or ShipmentStage.WaitingForBuffer;
 }
 
 public sealed record Demand(ulong Hex, string Resource, double Minimum, double Target, double Maximum,
@@ -34,34 +38,19 @@ public sealed partial class AgencyCampaign
     private Guid NextId() => new((int)NextShipment, (short)(NextShipment >> 32),
         (short)(NextShipment >> 48), 0, 0, 0, 0, 0, 0, 0, 1);
 
-    public static (double Hours, double Kg, double Litres, double Rate) Limits(Terminal kind) => kind switch
-    {
-        Terminal.Port => (168, 50000, 80000, 3),
-        Terminal.Rail => (24, 8000, 12000, 7),
-        Terminal.Air => (6, 500, 1500, 25),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind))
-    };
-
     public bool Purchase(ulong hex, Terminal terminal, string resource, double quantity, double limit = double.MaxValue)
     {
-        if (!double.IsFinite(limit) || !Bodies.TryGetValue("earth", out var earth) || hex == 0 || !Enum.IsDefined(terminal)
-            || earth.At(hex) is not { } target || !Resources.Catalogue.TryGetValue(resource, out var def)
-            || !def.Valid(quantity) || quantity <= 0 || terminal == Terminal.Air && def.Storage.HasFlag(StorageKind.Gas))
-            return false;
-        var (hours, kg, litres, rate) = Throughput(hex, terminal);
-        var price = 100 + quantity * (10 + def.Kg * rate);
-        if (quantity * def.Kg > kg || quantity * def.Litres > litres || price > Credits || price > limit)
-            return false;
-        var due = (Math.Floor(GameTimeHours / hours) + 1) * hours;
-        var previous = Shipments.Where(s => s.Terminal == terminal && s.Hex == hex)
-            .Select(s => s.Arrival).DefaultIfEmpty(due - hours).Max();
-        due = Math.Max(due, previous + hours);
+        var quote = QuotePurchase(hex, terminal, resource, quantity, limit);
+        if (!quote.Allowed || Body("earth").At(hex) is not { } target) return false;
         var items = new Dictionary<string, double> { [resource] = quantity };
         var id = NextId();
         if (!target.Reserve(id, [], items)) return false;
         NextShipment++;
-        Credits -= price;
-        Shipments.Add(new(id, "market", 0, "earth", hex, items, GameTimeHours, due, price, Terminal: terminal));
+        Credits -= quote.Price;
+        Shipments.Add(new(id, "market", 0, "earth", hex, items, GameTimeHours, quote.Arrival, quote.Price, Terminal: terminal)
+        {
+            Handling = new(quote.Access, ActiveLevel(hex, terminal)) { LastHour = GameTimeHours }
+        });
         return true;
     }
 
@@ -96,7 +85,7 @@ public sealed partial class AgencyCampaign
     public bool CancelShipment(Guid id)
     {
         var order = Shipments.Find(s => s.Id == id);
-        if (order is not { Stage: ShipmentStage.Scheduled }) return false;
+        if (order is not { CanCancel: true }) return false;
         if (order.Terminal == null) Body(order.Source).Depot.Release(id);
         Body(order.Destination).At(order.Hex)?.Release(id);
         Credits += order.Cost;
@@ -106,17 +95,36 @@ public sealed partial class AgencyCampaign
     public void AdvanceSupply()
     {
         if (Shipments.Count == 0) return;
+        Dictionary<(ulong, Terminal), double>? available = null;
         foreach (var s in Shipments.ToArray())
         {
+            if (s.Terminal is { } terminal)
+            {
+                if (GameTimeHours < s.Arrival) continue;
+                available ??= [];
+                var lane = (s.Hex, terminal);
+                var freeAt = available.GetValueOrDefault(lane);
+                if (freeAt > GameTimeHours)
+                {
+                    s.Stage = ShipmentStage.WaitingForBuffer;
+                    s.Handling!.LastHour = GameTimeHours;
+                    continue;
+                }
+                available[lane] = UnloadMarket(s, terminal, freeAt);
+                if (available[lane] <= GameTimeHours)
+                {
+                    if (s.Hex == Body("earth").Depot.Hex) FoundingDeliveryUsed = true;
+                    s.Handling = null;
+                    CompleteShipment(s);
+                }
+                continue;
+            }
             if (GameTimeHours < s.Departure) continue;
             if (s.Stage == ShipmentStage.Scheduled)
             {
-                if (s.Terminal == null)
-                {
-                    var source = Body(s.Source).Depot;
-                    if (!source.Issue(s.Id, out _)) continue;
-                    source.Release(s.Id);
-                }
+                var source = Body(s.Source).Depot;
+                if (!source.Issue(s.Id, out _)) continue;
+                source.Release(s.Id);
                 s.Stage = ShipmentStage.InTransit;
             }
             if (GameTimeHours < s.Arrival) continue;
@@ -138,11 +146,16 @@ public sealed partial class AgencyCampaign
                     || !target.Reserve(s.Id, [], s.Manifest))) continue;
                 if (!target.Receive(s.Id)) continue;
             }
-            Shipments.Remove(s);
-            s.Stage = ShipmentStage.Delivered;
-            Delivered.Add(s);
-            if (Delivered.Count > 100) Delivered.RemoveAt(0);
+            CompleteShipment(s);
         }
+    }
+
+    private void CompleteShipment(Shipment s)
+    {
+        Shipments.Remove(s);
+        s.Stage = ShipmentStage.Delivered;
+        Delivered.Add(s);
+        if (Delivered.Count > 100) Delivered.RemoveAt(0);
     }
 }
 
