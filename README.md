@@ -22,7 +22,9 @@ On the Earth globe press **/**, type a city such as `Gdansk` and press Enter.
 Open **F4 → Terminals** to preview access, then found a depot in **Inventory**.
 Civilian terminals serve the city hex and neighbouring land. A remote start
 has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
-dock and the progress of unloading. The [supply guide](docs/m8-supply.md) covers local stock, orders,
+dock and the progress of unloading. Use **F4 → Logistics** at the receiving
+site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars).
+The [supply guide](docs/m8-supply.md) covers local stock, orders,
 freight, energy, mining and current limitations. Earlier slots remain archived.
 
 ## Status at a glance
@@ -67,7 +69,7 @@ See the development guide for verification commands.
 | Surface imagery | **Done (M4.5, extended for Earth/D46)** — real Moon/Mars/Earth colour sidecars in globe, region and colony views; Earth CI uses a synthetic fixture; biome fallback |
 | Water presentation | **Done (Earth)** — presentation-only fluid sidecar with flat water fills and river strokes; biome byte remains authoritative |
 | Hardware designer | **Done (M6 C0–C3)** — deterministic liquid/SRM test stand with an Earth-standard atmosphere, clipped live cutaway, exact `#` entry, seeded TEST runs and a transient curve editor |
-| Engine factories | **Done (M6 C4b)** — seven catalogue entries, a powered FIFO queue and a campaign-wide inventory |
+| Engine factories | **Done (M6 C4b)** — seven catalogue entries, powered FIFO queues and local hangars |
 | Rocket tests | **Orbital M6 slice** — staged launchers, uncrewed payloads, guided ascent, persisted flight and replay from Mission Control |
 | Mission planning | Local orbits, Earth recovery, lunar transfer and orbit insertion, selected-hex lunar landing, recorded lunar replay, and multi-launch relay programs. |
 | CI and performance gate | Synthetic tiles, imagery and fluid data, 56 headless Godot checks including site scores and rover routes on all three bodies, 20 ms p95 frame budget. See [integration results](docs/roadmap.md#surface-integration-results). |
@@ -181,7 +183,7 @@ use your edited design. Each distinct revision is available on that body
 for tooling, production and vertical tests. Qualification, production managers
 and orbital launchers still use catalogue engines.
 Each factory holds up to eight prepaid orders. Return to the map and run the clock
-to produce them; finished units go to campaign inventory. You can see the count
+to produce them. Finished units go to the factory site’s hangar. You can see the count
 for each design by changing the selected preset. Cancel pending orders before
 demolishing a factory. Confirming cancellation returns credits and metals for
 unstarted orders. Earlier saves treat existing orders as committed. Each

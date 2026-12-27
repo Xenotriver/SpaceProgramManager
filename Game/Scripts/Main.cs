@@ -951,10 +951,20 @@ public partial class Main : Node2D
             ? _areaView.CenterRegion
             : _campaign.Meta.ActiveRegionIndex ?? _world.Regions[0].Index;
 
+    private ulong EquipmentHex => _mode == Mode.Site
+        ? (ulong)_regionView.Tile.Cells[_siteParentOrdinal]
+        : _agency?.Body(_world.BodyKey).Depot.Hex ?? 0;
+
+    private IReadOnlyDictionary<string, long> LocalEngines =>
+        _agency?.Body(_world.BodyKey).Counts(EquipmentKind.Engine, EquipmentHex) ?? _campaign.EngineInventory;
+
+    private bool LocalBuilding(BuildingInstance building) =>
+        _agency == null || (ulong)building.ParentHex == EquipmentHex;
+
     private ShellOverlay.FactoryView CurrentFactoryView()
     {
         var factories = _campaign.Meta.ActiveRegionIndex is { } region
-            ? _campaign.Buildings(region).Where(building => building.DefId == EngineFactoryState.BuildingId)
+            ? _campaign.Buildings(region).Where(building => LocalBuilding(building) && building.DefId == EngineFactoryState.BuildingId)
                 .OrderBy(building => (ulong)building.ParentHex)
                 .ThenBy(building => building.LocalCenter.Q)
                 .ThenBy(building => building.LocalCenter.R)
@@ -976,9 +986,9 @@ public partial class Main : Node2D
                 .ToArray()
             : Array.Empty<ShellOverlay.FactoryRow>();
         var hasPad = _campaign.Meta.ActiveRegionIndex is { } active
-            && _campaign.Buildings(active).Any(building => building.DefId is "landing_pad" or "offshore_pad"
-                && building.Status == BuildingStatus.Operational);
-        return new ShellOverlay.FactoryView(factories, _campaign.EngineInventory, _campaign.Hangar, hasPad,
+            && HasOperationalLaunchPad(active);
+        return new ShellOverlay.FactoryView(factories, LocalEngines,
+            _campaign.Hangar.Where(r => _agency?.Body(_world.BodyKey).VehicleAt(r.Id, EquipmentHex) != false).ToArray(), hasPad,
             _agency?.Body(_world.BodyKey).Manager, preset => _agency?.DevelopmentUnits(preset) ?? 0,
             _campaign.ProductionDesigns, _campaign.FlightHistory);
     }
@@ -1032,17 +1042,17 @@ public partial class Main : Node2D
         var (lat, lon) = region is { } index
             ? HexGrid.ToLatLon(new H3Index(index)) : (0.0, 0.0);
         var buildings = region is { } active
-            ? _campaign.Buildings(active) : Array.Empty<BuildingInstance>();
+            ? _campaign.Buildings(active).Where(LocalBuilding).ToArray() : Array.Empty<BuildingInstance>();
         var hasPad = HasOperationalLaunchPad(region);
         var hasFactory = buildings.Any(building => building.DefId == EngineFactoryState.BuildingId
             && building.Status == BuildingStatus.Operational && !building.Paused);
         var body = _agency?.Body(_world.BodyKey);
         return new ShellOverlay.MissionControlView(_world.BodyKey, lat, lon, region,
             hasFactory, hasPad,
-            _campaign.EngineInventory,
-            body?.TankInventory ?? new Dictionary<string, long>(),
-            body?.PayloadInventory ?? new Dictionary<string, long>(),
-            (IReadOnlyList<LauncherAsset>?)body?.Launchers ?? Array.Empty<LauncherAsset>(),
+            LocalEngines,
+            body?.Counts(EquipmentKind.Tank, EquipmentHex) ?? new Dictionary<string, long>(),
+            body?.Counts(EquipmentKind.Payload, EquipmentHex) ?? new Dictionary<string, long>(),
+            body?.Launchers.Where(l => body.VehicleAt(l.Id, EquipmentHex)).ToArray() ?? [],
             _agency?.Flights.LastOrDefault(flight => flight.BodyKey == _world.BodyKey),
             _agency?.LunarFlights.LastOrDefault(),
             _moonWindow, _moonApproach, _moonParking, _moonLaunchRegion,
@@ -1060,7 +1070,7 @@ public partial class Main : Node2D
     }
 
     private bool HasOperationalLaunchPad(ulong? region)
-        => region is { } index && _campaign.Buildings(index).Any(building =>
+        => region is { } index && _campaign.Buildings(index).Where(LocalBuilding).Any(building =>
             building.DefId is "landing_pad" or "offshore_pad"
             && building.Status == BuildingStatus.Operational && !building.Paused);
 
@@ -1111,7 +1121,7 @@ public partial class Main : Node2D
                 DoubleArgument("--rocket-structure", CampaignState.DefaultRocketStructureKg(preset)),
                 DoubleArgument("--rocket-propellant", CampaignState.DefaultRocketPropellantKg(preset)),
                 DoubleArgument("--rocket-diameter", CampaignState.DefaultRocketDiameterM(preset)),
-                out _, out var message))
+                out _, out var message, EquipmentHex))
                 _campaignService.SaveSimulation();
             else
                 GD.PushWarning(message);
@@ -1119,7 +1129,7 @@ public partial class Main : Node2D
 
         if (HasArgument("--rocket-launch"))
         {
-            var rocket = _campaign.Rockets.FirstOrDefault(item => item.Flight is null);
+            var rocket = _campaign.Hangar.FirstOrDefault(item => _agency?.Body(_world.BodyKey).VehicleAt(item.Id, EquipmentHex) != false);
             if (rocket is null || _campaign.Meta.ActiveRegionIndex is not { } region)
                 GD.PushWarning("An unflown rocket and active region are required.");
             else if (!_campaign.TryLaunchRocket(region, rocket.Id, out _, out var message))
@@ -1300,8 +1310,9 @@ public partial class Main : Node2D
                 var presetId = next is null ? null : ContractCatalogue.EnginePresetId(next);
                 var deliverable = contract.Status == ContractStatus.Active && next is not null
                     && !ContractCatalogue.IsFlightObjective(next) && (presetId is null
-                    ? meta.Stockpile.GetValueOrDefault(next) > 1e-9
-                    : _campaign.EngineInventory.GetValueOrDefault(presetId) > 0);
+                    ? (_agency?.Body(_world.BodyKey).Local(EquipmentHex).Sum(s => s.Available(next))
+                        ?? meta.Stockpile.GetValueOrDefault(next)) > 1e-9
+                    : LocalEngines.GetValueOrDefault(presetId) > 0);
                 var remaining = next is null ? "complete"
                     : $"{def.Targets[next] - contract.Progress.GetValueOrDefault(next):0.#} {CounterLabel(next)} left";
                 return new ShellOverlay.MissionActiveRow(
@@ -1479,7 +1490,7 @@ public partial class Main : Node2D
                     return;
                 }
                 var granted = _agency.TryGrantTestLauncher(_world.BodyKey,
-                    payload ?? string.Empty, out var launcher, out var reason);
+                    payload ?? string.Empty, out var launcher, out var reason, EquipmentHex);
                 var saved = !granted || _campaignService.SaveSimulation();
                 if (granted && saved && launcher is not null)
                     _shell.OpenMissionFlightForLauncher(launcher.Id);
@@ -1497,7 +1508,7 @@ public partial class Main : Node2D
                 var assembled = _campaign.TryAssembleRocket(preset.Id,
                     CampaignState.DefaultRocketStructureKg(preset),
                     CampaignState.DefaultRocketPropellantKg(preset),
-                    CampaignState.DefaultRocketDiameterM(preset), out _, out var message);
+                    CampaignState.DefaultRocketDiameterM(preset), out _, out var message, EquipmentHex);
                 if (assembled)
                     _campaignService.SaveSimulation();
                 _shell.PushToast(message, error: !assembled);
@@ -1506,7 +1517,7 @@ public partial class Main : Node2D
             case ShellCommand.DisassembleRocket:
                 if (Guid.TryParse(payload, out var disassembledId))
                 {
-                    var disassembled = _campaign.TryDisassembleRocket(disassembledId, out var message);
+                    var disassembled = _campaign.TryDisassembleRocket(disassembledId, out var message, EquipmentHex);
                     if (disassembled)
                         _campaignService.SaveSimulation();
                     _shell.PushToast(message, error: !disassembled);
@@ -1692,7 +1703,7 @@ public partial class Main : Node2D
                 if (payload is null || _campaign is null)
                     return;
 
-                var delivered = _campaign.TryDeliverContract(payload);
+                var delivered = _campaign.TryDeliverContract(payload, hex: EquipmentHex);
                 if (delivered.Success)
                     SaveAfterMissionAction();
                 _shell.PushToast(delivered.Message, error: !delivered.Success);
@@ -1792,7 +1803,7 @@ public partial class Main : Node2D
                 if (parts is not { Length: 2 }) return;
                 var kind = parts[0] == "tank" ? ProducedPartKind.Tank : ProducedPartKind.Payload;
                 var queued = _agency.TryQueuePart(_world.BodyKey, kind, parts[1], 1,
-                    view.HasFactory, out var reason);
+                    view.HasFactory, out var reason, EquipmentHex);
                 if (queued)
                 {
                     _agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
@@ -1824,7 +1835,7 @@ public partial class Main : Node2D
                 }
                 var assembled = _agency.TryAssembleLauncher(_world.BodyKey,
                     $"Launcher {_agency.Body(_world.BodyKey).Launchers.Count + 1}",
-                    stages, out _, out var reason);
+                    stages, out _, out var reason, EquipmentHex);
                 if (assembled)
                 {
                     _agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
@@ -1841,7 +1852,7 @@ public partial class Main : Node2D
                     || !int.TryParse(parts[2], out var count)
                     || !double.TryParse(parts[3], out var phase)) return;
                 var integrated = _agency.TryIntegratePayload(_world.BodyKey, launcherId,
-                    parts[1], out var reason, count, phase);
+                    parts[1], out var reason, count, phase, EquipmentHex);
                 if (integrated) _campaignService.SaveSimulation();
                 _shell.PushToast(reason, error: !integrated);
                 return;
@@ -1872,7 +1883,7 @@ public partial class Main : Node2D
                     view.LaunchLatitudeDeg, view.LaunchLongitudeDeg, diameter,
                     view.HasPad, overridePrediction, out var flight, out var reason,
                     contractId: contractId, targetAreaRegion: targetArea,
-                    joinConstellation: parts.Length == 8 && parts[7] == "constellation");
+                    joinConstellation: parts.Length == 8 && parts[7] == "constellation", hex: EquipmentHex);
                 if (launched && flight is not null)
                 {
                     if (contractId is not null)
@@ -1936,7 +1947,7 @@ public partial class Main : Node2D
                     view.LaunchLongitudeDeg, diameter, view.HasPad, overridePrediction,
                     out var lunarFlight, out var reason, launchUtc =>
                         WaitForLunarWindow(launchUtc, view.LaunchRegion, manifest, diameter),
-                    landingTarget: landingSite, orbitAim: orbitAim);
+                    landingTarget: landingSite, orbitAim: orbitAim, hex: EquipmentHex);
                 if (launched && lunarFlight is not null)
                 {
                     _clock.Reset(_campaign.Meta.GameTimeHours);
@@ -2054,7 +2065,7 @@ public partial class Main : Node2D
     {
         var agency = _agency!;
         SyncAgencyFromActiveBody(_campaign.Meta);
-        if (!agency.TryQualifyEngine(_world.BodyKey, preset, out reason)) return false;
+        if (!agency.TryQualifyEngine(_world.BodyKey, preset, out reason, EquipmentHex)) return false;
         agency.ApplyToBodyMeta(_world.BodyKey, _campaign.Meta);
         return true;
     }
@@ -2090,7 +2101,7 @@ public partial class Main : Node2D
                 return InterruptLunarWait("Launch wait stopped for a campaign decision.");
             if (_campaign.DamagedInstallations.Any(item => !damaged.Contains(item.Building.Id))
                 || region is not { } index
-                || LaunchComplex.Inspect(_campaign.Buildings(index)).Blocker(vehicle, diameter) is not null)
+                || LaunchComplex.Inspect(_campaign.Buildings(index).Where(LocalBuilding)).Blocker(vehicle, diameter) is not null)
                 return InterruptLunarWait("Launch wait stopped for an installation failure or pad outage.");
         }
         return null;

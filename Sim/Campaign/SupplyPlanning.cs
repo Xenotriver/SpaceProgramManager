@@ -88,10 +88,11 @@ public sealed partial class CampaignState
         {
             var floor = body.Demands.Find(p => p.Hex == source.Hex && p.Resource == d.Resource)?.SafetyStock ?? 0;
             if (source.Available(d.Resource) <= floor) continue;
-            if (Meta.Rovers.Any(r => r.DestinationHex == source.Hex && r.Cargo.Count == 0)) return true;
+            if (Meta.Rovers.Any(r => r.DestinationHex == source.Hex && r.Cargo.Count == 0
+                && !body.Surface.Any(s => s.RoverId == r.Id))) return true;
             var region = (ulong)HexGrid.Region(new H3Index(source.Hex), _world.RegionResolution);
             foreach (var rover in Meta.Rovers.Where(r => r.Status is RoverStatus.Idle or RoverStatus.Docked &&
-                         r.Cargo.Count == 0 && r.LocationHex != source.Hex).OrderBy(r => r.Id, StringComparer.Ordinal))
+                         r.Cargo.Count == 0 && !body.Surface.Any(s => s.RoverId == r.Id) && r.LocationHex != source.Hex).OrderBy(r => r.Id, StringComparer.Ordinal))
                 if (DispatchRover(rover.Id, region, source.Hex).Success) return true;
         }
         return false;

@@ -206,7 +206,7 @@ public sealed partial class CampaignState
                     KeyValuePair.Create(p.Key, p.Value * work)))))
             {
                 Meta.SciencePoints += c.Def.SciencePerHour * work;
-                if (c.Def.Id == EngineFactoryState.BuildingId) AdvanceFactory(c.Building.Id, work);
+                if (c.Def.Id == EngineFactoryState.BuildingId) AdvanceFactory(c.Building.Id, work, hex);
                 continue;
             }
             else c.Building.StatusReason = "Local input shortage or storage full";

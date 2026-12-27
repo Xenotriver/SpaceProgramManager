@@ -2624,7 +2624,7 @@ public partial class ShellOverlay : Node2D
         var preset = designs[_factoryPresetIndex % designs.Count];
         var factory = view is { Factories.Count: > 0 } ? view.Factories[_factoryIndex % view.Factories.Count] : null;
 
-        rows.Add(new RowSpec(factory is null ? "No engine factory in this region" : "Engine Factory",
+        rows.Add(new RowSpec(factory is null ? "No engine factory at this site" : "Engine Factory",
             factory is null ? "Place one from the Production catalogue in a site." : $"{factory.Site} · {factory.Status}",
             factory is null ? null : $"{_factoryIndex % view!.Factories.Count + 1}/{view.Factories.Count}  ›",
             view is { Factories.Count: > 1 }, ShellCommand.None, "next-factory"));
@@ -2658,7 +2658,7 @@ public partial class ShellOverlay : Node2D
         }
         rows.Add(new RowSpec($"Production queue · {queued}/{EngineFactoryState.QueueCapacity}", progress,
             null, false, ShellCommand.None, null));
-        rows.Add(new RowSpec("Campaign inventory", $"Finished {preset.Name} units",
+        rows.Add(new RowSpec("Local hangar", $"Finished {preset.Name} units",
             (view?.Inventory.GetValueOrDefault(preset.Id) ?? 0).ToString("N0"), false, ShellCommand.None, null));
         rows.Add(new RowSpec("Qualification test",
             $"{AgencyCampaign.EngineFamily(preset.Id)} · {view?.DevelopmentUnits(preset.Id) ?? 0} development units · 25,000 cr",
@@ -2687,7 +2687,7 @@ public partial class ShellOverlay : Node2D
         var structure = CampaignState.DefaultRocketStructureKg(preset);
         var diameter = CampaignState.DefaultRocketDiameterM(preset);
 
-        rows.Add(new RowSpec($"Engine: {preset.Name}", "Choose a finished engine from campaign inventory.",
+        rows.Add(new RowSpec($"Engine: {preset.Name}", "Choose a finished engine from the local hangar.",
             "Change  ›", true, ShellCommand.None, "next-factory-preset"));
         var bill = CampaignState.AssemblyCost(structure, propellant);
         rows.Add(new RowSpec($"Assemble test rocket · {bill.Metals} metals + {bill.Chemicals} chemicals",
@@ -2706,7 +2706,7 @@ public partial class ShellOverlay : Node2D
         rows.Add(new RowSpec("Launch vertical test",
             view?.HasLaunchPad == true
                 ? "Consumes this rocket; saves its apogee and flight summary."
-                : "Requires a finished landing/offshore pad in the active region.",
+                : "Requires a finished landing/offshore pad at this site.",
             null, rocket is { Flight: null } && view?.HasLaunchPad == true,
             ShellCommand.LaunchRocket, rocket?.Id.ToString("D")));
         rows.Add(new RowSpec("Disassemble rocket", "Only before flight · returns one engine to inventory.",
@@ -2737,14 +2737,14 @@ public partial class ShellOverlay : Node2D
             ShellCommand.None, "mission:tank"));
         rows.Add(new RowSpec("Produce one tank", "24 h local factory work · paid on queue",
             null, view?.HasFactory == true, ShellCommand.QueueMissionPart,
-            $"tank|{tank.Id}", false, "Build and power an engine factory in this region"));
+            $"tank|{tank.Id}", false, "Build and power an engine factory at this site"));
         rows.Add(new RowSpec($"Payload: {payload.Name}",
             $"{payload.MassKg:N0} kg · {payload.MetalsCost} metals · {payload.ElectronicsCost} electronics",
             $"{view?.Payloads.GetValueOrDefault(payload.Id) ?? 0} ready  ›", true,
             ShellCommand.None, "mission:payload"));
         rows.Add(new RowSpec("Produce one payload", "48 h local factory work · paid on queue",
             null, view?.HasFactory == true, ShellCommand.QueueMissionPart,
-            $"payload|{payload.Id}", false, "Build and power an engine factory in this region"));
+            $"payload|{payload.Id}", false, "Build and power an engine factory at this site"));
         rows.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
     }
 
@@ -2758,10 +2758,10 @@ public partial class ShellOverlay : Node2D
         var launcher = view is { Launchers.Count: > 0 }
             ? view.Launchers[_missionLauncherIndex % view.Launchers.Count] : null;
         rows.Add(new RowSpec($"Engine: {engine.Name}",
-            $"{view?.Engines.GetValueOrDefault(engine.Id) ?? 0} finished on {BodyLabel}",
+            $"{view?.Engines.GetValueOrDefault(engine.Id) ?? 0} finished locally",
             "Change  ›", true, ShellCommand.None, "mission:engine"));
         rows.Add(new RowSpec(solid ? "Solid motor includes propellant" : $"Tank: {tank.Name}",
-            solid ? "No external tank" : $"{view?.Tanks.GetValueOrDefault(tank.Id) ?? 0} finished on {BodyLabel}",
+            solid ? "No external tank" : $"{view?.Tanks.GetValueOrDefault(tank.Id) ?? 0} finished locally",
             solid ? null : "Change  ›", !solid, ShellCommand.None, "mission:tank"));
         rows.Add(new RowSpec("Stages", "Bottom to top · identical selected parts for now",
             $"{_missionStageCount}  ›", true, ShellCommand.None, "mission:stages"));
@@ -2815,7 +2815,7 @@ public partial class ShellOverlay : Node2D
             launcher is null ? null : $"{_missionLauncherIndex % view!.Launchers.Count + 1}/{view.Launchers.Count}  ›",
             view is { Launchers.Count: > 1 }, ShellCommand.None, "mission:launcher"));
         rows.Add(new RowSpec($"Payload: {payload.Name}",
-            $"{view?.Payloads.GetValueOrDefault(payload.Id) ?? 0} finished on {BodyLabel}",
+            $"{view?.Payloads.GetValueOrDefault(payload.Id) ?? 0} finished locally",
             "Change  ›", true, ShellCommand.None, "mission:payload"));
         if (payload.Kind == PayloadKind.Satellite)
         {

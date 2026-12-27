@@ -1,5 +1,6 @@
 using H3;
 using Sim.Hex;
+using Sim.Hardware;
 using Sim.Mission;
 
 namespace Sim.Campaign;
@@ -161,6 +162,7 @@ public sealed partial class AgencyCampaign
 
 public sealed record SurfaceShipment(Guid Id, string RoverId, ulong Origin, ulong Hex, ulong Region)
 {
+    public Guid? EquipmentId { get; init; }
     public double? UnloadHour { get; set; }
     public double RetryHour { get; set; }
 }
@@ -168,21 +170,58 @@ public sealed partial class CampaignState
 {
     public RoverActionResult Ship(string roverId, ulong region, ulong hex, string resource, double amount)
     {
+        if (amount <= 0 || !Resources.Catalogue.TryGetValue(resource, out var def) || !def.Valid(amount))
+            return new(RoverActionStatus.NotAvailable, "Check resource and quantity.");
+        return DispatchCargo(roverId, region, hex, new() { [resource] = amount }, amount * def.Kg, amount * def.Litres);
+    }
+
+    public RoverActionResult ShipEquipment(string roverId, ulong region, ulong hex, Guid equipmentId)
+    {
+        if (Meta.Economy is not { } body || body.Equipment.Find(u => u.Id == equipmentId)
+            is not { Status: EquipmentStatus.Stored } unit)
+            return new(RoverActionStatus.NotAvailable, "Equipment unavailable.");
+        double mass;
+        if (unit.Kind == EquipmentKind.Launcher && body.Launchers.Find(l => l.Id == unit.Id) is { Launched: false } launcher)
+        {
+            var manifest = VehicleAssembly.Manifest(launcher);
+            mass = manifest.PayloadKg + manifest.Stages.Sum(s => s.DryMassKg + s.PropellantKg);
+        }
+        else if (unit.Kind == EquipmentKind.Tank) mass = MissionParts.Tank(unit.DesignId)!.DryMassKg;
+        else if (unit.Kind == EquipmentKind.Payload) mass = MissionParts.Payload(unit.DesignId)!.MassKg;
+        else if (ResolveEngine(unit.DesignId) is { } preset)
+        {
+            mass = EngineEvaluator.Evaluate(preset.Design).DryMassKg;
+            if (unit.Kind == EquipmentKind.TestRocket)
+            {
+                if (Meta.Rockets.Find(r => r.Id == unit.Id) is not { Flight: null } rocket)
+                    return new(RoverActionStatus.NotAvailable, "Rocket unavailable.");
+                mass += rocket.StructureMassKg + rocket.PropellantMassKg;
+            }
+        }
+        else return new(RoverActionStatus.NotAvailable, "Unknown design.");
+        // Packed equipment uses a nominal litre per kg until catalogue dimensions are available.
+        return DispatchCargo(roverId, region, hex, [], mass, mass, unit);
+    }
+
+    private RoverActionResult DispatchCargo(string roverId, ulong region, ulong hex,
+        Dictionary<string, double> items, double kg, double litres, EquipmentUnit? unit = null)
+    {
         var rover = Meta.Rovers.Find(r => r.Id == roverId);
         if (Meta.Economy is not { } body || rover?.LocationHex is not { } start || start == hex
-            || rover.Cargo.Count != 0 || body.At(start) is not { } source || amount <= 0
-            || !Resources.Catalogue.TryGetValue(resource, out var def) || !def.Valid(amount))
-            return new(RoverActionStatus.NotAvailable, "Check location, cargo and quantity.");
+            || rover.Cargo.Count != 0 || body.Surface.Any(s => s.RoverId == roverId)
+            || body.At(start) is not { } source
+            || unit != null && (body.Site(unit.Hex) != start || !body.CanHandle(start)
+                || body.At(hex) != null && !body.CanHandle(hex)))
+            return new(RoverActionStatus.NotAvailable, "Check location and cargo.");
         var barge = rover.DefId == RoverCatalogue.Barge.Id;
-        if (amount * def.Kg > (barge ? 10000 : 500) || amount * def.Litres > (barge ? 20000 : 800))
+        if (!double.IsFinite(kg) || kg <= 0 || kg > (barge ? 10000 : 500) || litres > (barge ? 20000 : 800))
             return new(RoverActionStatus.NoCapacity, "Vehicle load limit exceeded.");
         var target = body.At(hex) ?? new Inventory { Hex = hex, MaxLitres = 10000 };
         if (!Guid.TryParse(rover.Id, out var id) || !new H3Index(hex).IsValidCell
             || new H3Index(hex).Resolution != _world.FineResolution
             || (ulong)HexGrid.Region(new H3Index(hex), _world.RegionResolution) != region)
             return new(RoverActionStatus.WrongLocation, "Invalid destination or vehicle.");
-        var items = new Dictionary<string, double> { [resource] = amount };
-        if (source.Available(resource) < amount || !target.Reserve(id, [], items))
+        if (items.Any(p => source.Available(p.Key) < p.Value) || !target.Reserve(id, [], items))
             return new(RoverActionStatus.NoCapacity, "Source short or destination full.");
         var result = DispatchRover(roverId, region, hex);
         if (!result.Success)
@@ -191,12 +230,16 @@ public sealed partial class CampaignState
             return result;
         }
         if (body.At(hex) == null) body.Outposts.Add(hex, target);
-        source.Stock[resource] -= amount;
-        rover.Cargo.Add(resource, amount);
+        foreach (var (resource, amount) in items)
+        {
+            source.Stock[resource] -= amount;
+            rover.Cargo.Add(resource, amount);
+        }
+        if (unit != null) body.Move(unit, EquipmentStatus.InTransit, "Loaded", id);
         // Handling occupies the vehicle while the cargo is already aboard.
         rover.DepartureGameHour += .25;
         rover.ArrivalGameHour += .25;
-        body.Surface.Add(new(id, roverId, start, hex, region));
+        body.Surface.Add(new(id, roverId, start, hex, region) { EquipmentId = unit?.Id });
         return result;
     }
 
@@ -217,9 +260,12 @@ public sealed partial class CampaignState
                 continue;
             }
             order.UnloadHour ??= Meta.GameTimeHours + .25;
+            var unit = order.EquipmentId is { } id ? body.Equipment.Find(u => u.Id == id) : null;
+            if (order.EquipmentId != null && (unit?.Status != EquipmentStatus.InTransit || !body.CanHandle(order.Hex))) continue;
             if (order.UnloadHour > Meta.GameTimeHours || body.At(order.Hex) is not { } store || !store.Holds.TryGetValue(order.Id, out var hold)
                 || !rover.Cargo.OrderBy(p => p.Key).SequenceEqual(hold.Outputs.OrderBy(p => p.Key))
                 || !store.Receive(order.Id)) continue;
+            if (unit != null) body.Move(unit, EquipmentStatus.Stored, "Unloaded", order.Id, order.Hex);
             rover.Cargo.Clear();
             body.Surface.Remove(order);
         }

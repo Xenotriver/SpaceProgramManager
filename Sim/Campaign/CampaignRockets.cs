@@ -42,7 +42,7 @@ public sealed partial class CampaignState
     };
 
     public bool TryAssembleRocket(string presetId, double structureMassKg, double propellantMassKg,
-        double diameterM, out RocketState? rocket, out string message)
+        double diameterM, out RocketState? rocket, out string message, ulong hex = 0)
     {
         rocket = null;
         var preset = Meta.ResolveEngine(presetId);
@@ -56,7 +56,9 @@ public sealed partial class CampaignState
             message = "Rocket hangar is full.";
             return false;
         }
-        if (Meta.EngineInventory.GetValueOrDefault(preset.Id) < 1)
+        var body = Meta.Economy;
+        var engine = body?.FindPart(EquipmentKind.Engine, preset.Id, hex);
+        if (body == null ? Meta.EngineInventory.GetValueOrDefault(preset.Id) < 1 : engine == null)
         {
             message = $"No finished {preset.Name} engine in inventory.";
             return false;
@@ -78,24 +80,25 @@ public sealed partial class CampaignState
 
         var bill = AssemblyCost(structureMassKg, propellantMassKg);
         if (!TryPay(new Dictionary<string, double>
-            { ["metals"] = bill.Metals, ["chemicals"] = bill.Chemicals }, out message)) return false;
+            { ["metals"] = bill.Metals, ["chemicals"] = bill.Chemicals }, out message, hex)) return false;
 
-        var count = Meta.EngineInventory[preset.Id];
-        if (count == 1)
-            Meta.EngineInventory.Remove(preset.Id);
-        else
-            Meta.EngineInventory[preset.Id] = count - 1;
         rocket = new RocketState(Guid.NewGuid(), preset.Id, structureMassKg, propellantMassKg, diameterM);
+        if (body != null)
+        {
+            body.Register(EquipmentKind.TestRocket, preset.Id, hex, rocket.Id, "Assembled");
+            body.Move(engine!, EquipmentStatus.Installed, "Installed", rocket.Id);
+        }
+        else if (--Meta.EngineInventory[preset.Id] == 0) Meta.EngineInventory.Remove(preset.Id);
         Meta.Rockets.Add(rocket);
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         message = $"Assembled test rocket with {preset.Name}.";
         return true;
     }
 
-    public bool TryDisassembleRocket(Guid rocketId, out string message)
+    public bool TryDisassembleRocket(Guid rocketId, out string message, ulong hex = 0)
     {
         var rocket = Meta.Rockets.FirstOrDefault(item => item.Id == rocketId);
-        if (rocket is null || rocket.Flight is not null)
+        if (rocket is null || rocket.Flight is not null || Meta.Economy?.VehicleAt(rocketId, hex) == false)
         {
             message = "Only unflown rockets can be disassembled.";
             return false;
@@ -108,7 +111,15 @@ public sealed partial class CampaignState
             return false;
         }
         Meta.Rockets.Remove(rocket);
-        Meta.EngineInventory[rocket.PresetId] = count + 1;
+        if (Meta.Economy is { } body)
+        {
+            if (body.Equipment.Find(u => u.Id == rocketId) is { } vehicle)
+                body.Move(vehicle, EquipmentStatus.Disassembled, "Disassembled");
+            if (body.Equipment.Find(u => u.ParentId == rocketId) is { } engine)
+                body.Move(engine, EquipmentStatus.Stored, "Recovered", rocketId);
+            else body.Register(EquipmentKind.Engine, rocket.PresetId, hex, action: "Recovered");
+        }
+        else Meta.EngineInventory[rocket.PresetId] = count + 1;
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         message = "Rocket disassembled; engine returned to inventory.";
         return true;
@@ -124,7 +135,8 @@ public sealed partial class CampaignState
             return false;
         }
         if (!Buildings(regionIndex).Any(building => building.DefId is "landing_pad" or "offshore_pad"
-                && building.Status == BuildingStatus.Operational))
+                && building.Status == BuildingStatus.Operational && !building.Paused
+                && Meta.Economy?.VehicleAt(rocketId, (ulong)building.ParentHex) != false))
         {
             message = "A finished landing or offshore pad in this region is required.";
             return false;
@@ -132,6 +144,7 @@ public sealed partial class CampaignState
 
         var preset = Meta.ResolveEngine(rocket.PresetId)!;
         flight = VerticalFlight.Simulate(preset, _world.BodyKey, rocket.StructureMassKg, rocket.PropellantMassKg, rocket.DiameterM);
+        Meta.Economy?.RecordLaunch(rocketId);
         Meta.Rockets[Meta.Rockets.IndexOf(rocket)] = rocket with { Flight = flight };
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;
         var objective = Meta.Contracts.FirstOrDefault(c => c.DefId == ContractCatalogue.TestFlightId

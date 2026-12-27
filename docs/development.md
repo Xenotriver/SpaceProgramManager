@@ -275,8 +275,8 @@ rolls. Player-selected event failures and already-saved damage are unaffected.
 | `--hardware-curve=<flat\|boost\|taper\|spike>` | With `--hardware`, apply a transient thrust-curve preset and print its stable marker. |
 | `--hardware-test` | With `--hardware`, print the deterministic TEST outcome, `hardware test odds:` and any `hardware test flag:` penalty ranges. |
 | `--hardware-preset=<id>` | Initial designer preset: `pressure-fed`, `turbopump`, `solid` or a catalogue id such as `xlr11_rmi6000c4`; use with `--hardware`. |
-| `--factories` | Open the factory screen and emit `engine factories:` with regional queue count and campaign inventory. |
-| `--factory-queue=<id>` | Prepay one order in the active region; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1). |
+| `--factories` | Open the factory screen and emit `engine factories:` with local queue count and hangar inventory. |
+| `--factory-queue=<id>` | Prepay one order at the selected site; repeat for more. `--factory-index=<n>` selects a factory (1-based, default 1). |
 | `--factory-tool=<id>` | Install/change tooling in a finished factory before queueing; changeover needs an empty queue. |
 | `--factory-work=<hours>` | With `--factories`, `--factory-tool` or `--factory-queue`, advance loaded regions after submitting startup orders. |
 | `--rockets` | Open the Rockets screen and print the persistent rocket count and last apogee. |
@@ -331,7 +331,7 @@ Notes:
   The edited curve feeds result readouts, TEST samples and cutaway playback, and
   a TEST marker follows the curve during playback (`T` also works here). `Reset`
   restores the loaded preset and clears the curve and run. `P` browses the
-  ready-made presets; `F` opens factory production for the active region.
+  ready-made presets; `F` opens factory production for the selected site.
 - `Tab` toggles surface imagery/biome on the globe and cycles overlays in area,
   region and colony views; `1`–`5` select an overlay directly in those views.
   `Q`/`E` rotate the shared isometric yaw in 60° steps in both isometric area

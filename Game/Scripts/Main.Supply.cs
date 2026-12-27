@@ -235,10 +235,19 @@ public partial class Main
                 Note(queue, $"Received here   ·   {shipment.Terminal}   ·   {item}   ·   {Sim.Campaign.Resources.Catalogue[item].Format(total)}");
             }
         }
+        foreach (var unit in body.StoredAt(hex))
+            Note(inventory, $"{unit.Kind}   {unit.DesignId}   ·   {unit.Id.ToString("N")[..8]}   ·   {unit.History.Last().Action}");
         var logistics = Page("Logistics");
         foreach (var rover in _campaign.Rovers.Where(r => r.LocationHex != hex && r.Status is RoverStatus.Idle or RoverStatus.Docked))
+        {
+            if (body.Surface.Any(s => s.RoverId == rover.Id)) continue;
             ActionButton(logistics, $"Deliver here with {rover.Name}", () =>
                 _campaign.Ship(rover.Id, region, hex, Item(), amount.Value).Success);
+            if (rover.LocationHex is not { } origin) continue;
+            foreach (var unit in body.StoredAt(origin))
+                ActionButton(logistics, $"{rover.Name} from {origin}   ·   {unit.DesignId}   ·   {unit.Id.ToString("N")[..8]}",
+                    () => _campaign.ShipEquipment(rover.Id, region, hex, unit.Id).Success);
+        }
         if (store != null)
         {
             Note(logistics, "Set the target using Quantity below. SOM applies the policy when the district is staffed and funded.");
@@ -260,7 +269,8 @@ public partial class Main
                 ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => body.Demands.Remove(d));
             }
         }
-        foreach (var s in body.Surface) Note(logistics, $"Surface delivery   {s.Origin} → {s.Hex}");
+        foreach (var s in body.Surface)
+            Note(logistics, $"Surface delivery   {s.Origin} → {s.Hex}   {body.Equipment.Find(u => u.Id == s.EquipmentId)?.DesignId}");
 
         var freight = Page("Freight");
         Note(freight, "Destination is this site. A first landing consumes one module. Subsequent shipments use local free capacity.");

@@ -10,6 +10,14 @@ public sealed partial class AgencyCampaign
     {
         ArgumentNullException.ThrowIfNull(meta);
         var body = Body(bodyKey);
+        // Older v7 shards know the rocket ID but predate physical hangars.
+        if (meta.Economy != body)
+            foreach (var rocket in meta.Rockets)
+                if (!body.Equipment.Any(u => u.Id == rocket.Id))
+                {
+                    body.Register(EquipmentKind.TestRocket, rocket.PresetId, body.Depot.Hex, rocket.Id, "Imported");
+                    if (rocket.Flight != null) body.RecordLaunch(rocket.Id);
+                }
         meta.Agency = this;
         meta.SciencePoints = SciencePoints;
         meta.GameTimeHours = GameTimeHours;

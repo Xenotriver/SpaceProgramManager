@@ -25,6 +25,11 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented. Physical buffers, partial unloading, cancellation, outages
   and save/resume are covered by the [queue guide](m8-supply.md#unloading-and-queues)
   and `TerminalQueueTests`.
+- [M8.C0.3 · Equipment](https://github.com/Xenotriver/SpaceProgramManager/issues/51)
+  implemented. [Local hangars](m8-supply.md#equipment-and-local-hangars)
+  track serials through production, surface transport, assembly, fuelling,
+  qualification, contract delivery and flight. `EquipmentTests` covers
+  in-transit resume and additive v10 migration.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled
