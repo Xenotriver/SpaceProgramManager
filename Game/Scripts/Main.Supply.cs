@@ -126,8 +126,22 @@ public partial class Main
             ActionButton(inventory, "Put away selected quantity", () => body.Transfer(id, Item(), amount.Value, true));
             ActionButton(inventory, "Return to depot", () => body.Transfer(id, Item(), amount.Value, false));
         }
+        var technician = body.Technicians.GetValueOrDefault(hex);
+        if (technician != null)
+            Note(inventory, $"Technician {technician.Id.ToString("N")[..8]} · {technician.HoursWorked:N2} h worked");
+        if (store != null && body.Recovery.Any(j => j.Hex == hex && j.RemainingHours > 0)
+            && !body.SuspendedCrews.Contains(hex))
+            ActionButton(inventory, "Stand down recovery technician", () => body.AssignRecovery(hex, null));
         foreach (var job in body.Recovery.Where(j => j.Hex == hex))
-            Note(inventory, $"Recovery    {Inventory.Mass(job.Materials):N1} kg    ready at hour {job.ReadyHour:N1}");
+        {
+            var contents = string.Join(", ", job.Materials.Where(p => p.Value > 0)
+                .Select(p => $"{Sim.Campaign.Resources.Catalogue[p.Key].Format(p.Value)} {p.Key}"));
+            var status = job.RemainingHours == 0 ? "Awaiting local storage"
+                : technician?.Assignment == job.Lot ? "Assigned" : "Waiting for technician";
+            Note(inventory, $"{job.Kind} · {status} · {job.RemainingHours:N2} h left · {contents}");
+            if (job.RemainingHours > 0 && technician?.Assignment != job.Lot)
+                ActionButton(inventory, "Assign technician here", () => body.AssignRecovery(hex, job.Lot));
+        }
         if (key == "earth")
         {
             var terminals = Page("Terminals");
@@ -356,7 +370,9 @@ public partial class Main
                 else foreach (var recipe in Recipe.Catalogue)
                     ActionButton(industry, $"Produce   {recipe.Name}   ·   {recipe.Hours} h", () =>
                     {
-                        body.Orders[building.Id] = new(building.Id, Array.IndexOf(Recipe.Catalogue, recipe));
+                        var batch = new ProductionOrder(building.Id, Array.IndexOf(Recipe.Catalogue, recipe));
+                        body.Orders[building.Id] = batch;
+                        batch.Prepare(hex, _campaign.ProductionStores(hex).ToArray());
                         return true;
                     });
             }

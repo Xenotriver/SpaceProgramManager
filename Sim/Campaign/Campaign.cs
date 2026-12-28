@@ -588,7 +588,7 @@ public sealed partial class CampaignState
             return false;
         }
 
-        Meta.Economy?.Orders.Remove(removed.Id);
+        Meta.Economy?.RemoveProduction(removed, Meta.GameTimeHours);
         Meta.Economy?.DismantleStorage(removed.Id, Meta.GameTimeHours);
         if (removed.Office != null) _officeCount--;
         state.Remove(removed);
@@ -624,7 +624,7 @@ public sealed partial class CampaignState
         foreach (var building in region.Buildings)
         {
             if (building.DefId == EngineFactoryState.BuildingId) Meta.EngineFactories.Remove(building.Id);
-            Meta.Economy?.Orders.Remove(building.Id);
+            Meta.Economy?.RemoveProduction(building, Meta.GameTimeHours);
             Meta.Economy?.DismantleStorage(building.Id, Meta.GameTimeHours);
             if (Meta.Economy is { } body && _registry.TryGet(building.DefId, out var def) && def != null)
                 body.BeginSalvage(building, building.Span?.Scale(def) ?? def, Meta.GameTimeHours);
@@ -839,7 +839,7 @@ public sealed partial class CampaignState
             {
                 case BuildingStatus.Operational:
                     operational++;
-                    if (building.Paused || (building.DefId == EngineFactoryState.BuildingId && !HasEngineOrders(building)))
+                    if (building.Paused || (building.DefId == EngineFactoryState.BuildingId && !HasFactoryWork(building)))
                         break;
                     if (def.PowerKw < 0.0)
                         supply += Generation(building, def, hazard);
@@ -890,7 +890,7 @@ public sealed partial class CampaignState
         CheckRoutes();
         arrived += CompleteRoverArrivals();
         UnloadCargo();
-        Meta.Economy?.Recover(Meta.GameTimeHours);
+        Meta.Economy?.Recover(Meta.GameTimeHours, hours);
         if (settleAgency)
         {
             SettleExpiredContracts();
@@ -941,6 +941,9 @@ public sealed partial class CampaignState
             def = building.Span?.Scale(def) ?? def;
             if (building.Status is not (BuildingStatus.Planned or BuildingStatus.UnderConstruction))
                 Meta.Economy?.UpdateStorage(building);
+            if (def.Id == "smelter" && Meta.Economy?.Orders.GetValueOrDefault(building.Id)
+                is { Stage: ProductionStage.InProgress } order)
+                order.Stage = ProductionStage.Interrupted;
             if (building.Capacity == 0)
                 continue;
 
@@ -988,7 +991,7 @@ public sealed partial class CampaignState
                 continue;
             }
 
-            if (def.Id != EngineFactoryState.BuildingId || HasEngineOrders(building))
+            if (def.Id != EngineFactoryState.BuildingId || HasFactoryWork(building))
                 candidates.Add(new Candidate(building, def));
         }
 

@@ -96,7 +96,7 @@ public sealed partial class AgencyCampaign
         var work = h.Fraction + elapsed * speed;
         if (work > 0 && pending - work < 1e-9) work = pending;
         var transferable = def.Unit == "units" ? Math.Floor(work) : work;
-        var target = Body("earth").At(s.Hex)!;
+        var target = Body("earth").Local(s.Hex).First(store => store.Holds.ContainsKey(s.Id));
         var moved = target.Unload(s.Id, h.Buffer, resource, transferable, out var blocked);
         if (moved == pending) return Math.Min(GameTimeHours, start + (pending - h.Fraction) / speed);
         if (blocked)

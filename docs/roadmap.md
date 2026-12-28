@@ -30,6 +30,10 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   track serials through production, surface transport, assembly, fuelling,
   qualification, contract delivery and flight. `EquipmentTests` covers
   in-transit resume and additive v10 migration.
+- [M8.C0.4 · Recovery](https://github.com/Xenotriver/SpaceProgramManager/issues/52)
+  implemented. [Technician assignments](m8-supply.md#recovery), partial
+  storage and separate lots survive interruptions and reloads. SupplyTests
+  also covers multi-store reservations and recovery from destroyed smelters.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled

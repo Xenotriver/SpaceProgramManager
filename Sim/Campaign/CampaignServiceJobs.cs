@@ -127,6 +127,9 @@ public sealed partial class CampaignState
         if (charge == null && building.Service.Pending?.Kind == kind)
             WithdrawServiceRequest(region, building, cost["credits"]);
         charge?.Invoke(cost["credits"]);
+        if (kind == ServiceKind.Upgrade && Meta.Economy is { } body
+            && _registry.TryGet(building.DefId, out var definition) && definition != null)
+            body.BeginSalvage(building, building.Span?.Scale(definition) ?? definition, Meta.GameTimeHours, cost);
         if (kind == ServiceKind.Restock)
             foreach (var (resource, target) in ServiceReserves)
                 Meta.Stockpile[resource] = Math.Max(target, Meta.Stockpile.GetValueOrDefault(resource));

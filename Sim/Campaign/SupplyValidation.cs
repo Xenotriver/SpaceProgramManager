@@ -50,7 +50,15 @@ public sealed partial class AgencyCampaign
                 || s.Origin != source.Depot.Hex || s.Stage == ShipmentStage.Scheduled &&
                     (!source.Depot.Holds.TryGetValue(s.Id, out var hold) || !Equal(hold.Inputs, s.Manifest)))
                 throw new InvalidDataException("Missing reserved freight.");
-            var target = Body(s.Destination).At(s.Hex);
+            var destination = Body(s.Destination);
+            var target = destination.At(s.Hex);
+            if (s.Terminal != null)
+            {
+                var receivers = destination.Local(s.Hex).Where(store => store.Holds.ContainsKey(s.Id)).ToArray();
+                if (target == null || receivers.Length != 1)
+                    throw new InvalidDataException("Missing or duplicate terminal reservation.");
+                target = receivers[0];
+            }
             if (target != null && target.Holds.TryGetValue(s.Id, out var incoming)
                 ? incoming.Inputs.Count != 0 || !Equal(incoming.Outputs, expected)
                 : s.Terminal != null || s.Manifest.GetValueOrDefault("module") < 1)
@@ -61,7 +69,10 @@ public sealed partial class AgencyCampaign
         {
             if (b.Warehouses == null || b.Losses == null || b.Recovery == null
                 || b.Warehouses.Any(p => p.Value == null || !p.Value.Valid() || !ValidHex(key, p.Value.Hex))
-                || b.Recovery.Any(r => r == null || !ValidHex(key, r.Hex) || !Valid(r.ReadyHour)
+                || b.SuspendedCrews == null || b.SuspendedCrews.Any(h => b.At(h) == null)
+                || b.Recovery.Any(r => r == null || r.Installation == Guid.Empty || !Enum.IsDefined(r.Kind) || r.Kind == RecoveryKind.Legacy
+                    || !Valid(r.RemainingHours) || r.RequiredEquipment != null && !Resources.Catalogue.ContainsKey(r.RequiredEquipment)
+                    || !ValidHex(key, r.Hex) || !Valid(r.ReadyHour)
                     || r.Materials == null || r.Materials.Any(p => !Resources.Catalogue.TryGetValue(p.Key, out var d)
                         || !d.Valid(p.Value)))
                 || b.Depot.Hex != 0 && !ValidHex(key, b.Depot.Hex) || b.Outposts.Keys.Any(h => !ValidHex(key, h))
@@ -79,7 +90,7 @@ public sealed partial class AgencyCampaign
                     || !Enum.IsDefined(order.Stage) || order.Buffer == null ||
                     (order.Stage switch
                     {
-                        ProductionStage.InProgress => !Equal(order.Buffer, Recipe.Catalogue[order.RecipeIndex].Inputs),
+                        ProductionStage.InProgress or ProductionStage.Interrupted => !Equal(order.Buffer, Recipe.Catalogue[order.RecipeIndex].Inputs),
                         ProductionStage.AwaitingPutaway => !Equal(order.Buffer, Recipe.Catalogue[order.RecipeIndex].Outputs),
                         _ => order.Buffer.Count != 0
                     }))
@@ -91,6 +102,36 @@ public sealed partial class AgencyCampaign
                     || !Valid(d.Target) || !Valid(d.Maximum) || d.Minimum > d.Target || d.Target > d.Maximum
                     || !Valid(d.SafetyStock)))
                 throw new InvalidDataException($"Invalid supply infrastructure on {key}.");
+
+            var lots = b.Recovery.Select(r => r.Lot).ToHashSet();
+            if (b.CollectedLots == null || b.Technicians == null
+                || b.CollectedLots.Any(l => l == null || l.Installation == Guid.Empty || !Enum.IsDefined(l.Kind)
+                    || l.Kind is RecoveryKind.Legacy or RecoveryKind.Salvage)
+                || lots.Count != b.Recovery.Count || lots.Overlaps(b.CollectedLots)
+                || b.Technicians.Any(p => b.At(p.Key) == null || p.Value == null || p.Value.Id == Guid.Empty
+                    || !Valid(p.Value.HoursWorked) || p.Value.Assignment is { } assignment
+                        && (b.SuspendedCrews.Contains(p.Key)
+                            || !b.Recovery.Any(r => r.Hex == p.Key && r.Lot == assignment && r.RemainingHours > 0)))
+                || b.Technicians.Values.Select(t => t.Id).Distinct().Count() != b.Technicians.Count)
+                throw new InvalidDataException($"Invalid recovery allocation on {key}.");
+
+            // Older v10 work may lack a location until the first simulation tick.
+            var holds = b.Inventories().SelectMany(s => s.Holds).ToLookup(h => h.Key, h => h.Value);
+            foreach (var order in b.Orders.Values)
+            {
+                var recipe = Recipe.Catalogue[order.RecipeIndex];
+                var lines = holds[order.Id];
+                var outputs = lines.Where(h => h.Outputs.Count > 0).ToArray();
+                var ready = order.Stage == ProductionStage.Ready;
+                if (order.Hex != 0 && !ValidHex(key, order.Hex)
+                    || lines.Any(h => h.Inputs.Keys.Any(k => !recipe.Inputs.ContainsKey(k)))
+                    || outputs.Length > 1 || outputs.Any(h => !Equal(h.Outputs, recipe.Outputs))
+                    || ready && (outputs.Length != 1
+                        || recipe.Inputs.Any(p => Math.Abs(lines.Sum(h => h.Inputs.GetValueOrDefault(p.Key)) - p.Value) > 1e-9))
+                    || !ready && lines.Any(h => h.Inputs.Count > 0)
+                    || order.Stage is ProductionStage.Completed or ProductionStage.Cancelled && lines.Any())
+                    throw new InvalidDataException($"Inconsistent production reservations on {key}.");
+            }
         }
     }
 

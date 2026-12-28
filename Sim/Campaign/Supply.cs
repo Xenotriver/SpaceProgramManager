@@ -42,10 +42,10 @@ public sealed partial class AgencyCampaign
     public bool Purchase(ulong hex, Terminal terminal, string resource, double quantity, double limit = double.MaxValue)
     {
         var quote = QuotePurchase(hex, terminal, resource, quantity, limit);
-        if (!quote.Allowed || Body("earth").At(hex) is not { } target) return false;
+        if (!quote.Allowed) return false;
         var items = new Dictionary<string, double> { [resource] = quantity };
         var id = NextId();
-        if (!target.Reserve(id, [], items)) return false;
+        if (!Body("earth").Local(hex).Any(s => s.Reserve(id, [], items))) return false;
         NextShipment++;
         Credits -= quote.Price;
         Shipments.Add(new(id, "market", 0, "earth", hex, items, GameTimeHours, quote.Arrival, quote.Price, Terminal: terminal)
@@ -88,7 +88,7 @@ public sealed partial class AgencyCampaign
         var order = Shipments.Find(s => s.Id == id);
         if (order is not { CanCancel: true }) return false;
         if (order.Terminal == null) Body(order.Source).Depot.Release(id);
-        Body(order.Destination).At(order.Hex)?.Release(id);
+        foreach (var store in Body(order.Destination).Local(order.Hex)) store.Release(id);
         Credits += order.Cost;
         return Shipments.Remove(order);
     }

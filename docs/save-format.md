@@ -76,6 +76,26 @@ The body shard format, generation and bake checks are unchanged.
 The following sections document historical layouts and the inherited
 hydrology, region and vehicle contracts.
 
+### M8.C0.4 Recovery and reservations (additive v10)
+
+Each body defaults to empty `technicians`, `suspendedCrews` and `collectedLots`.
+A technician keeps its ID, assignment and hours worked. A recovery keeps
+its remaining materials, work hours, optional equipment and earliest receipt
+hour. Installation ID and source identify a lot. Salvage and dismantling
+share a structural key. Reject duplicate lots, already collected jobs
+and assignments to absent or completed work.
+
+On load, untyped v10 pairs for one installation denote contents followed by
+structure. Single untyped entries use the structural key. These entries keep
+their existing receipt hour with zero additional labour. Conversion stays
+in memory until the next normal save.
+
+Production stages append Ready and Interrupted, preserving prior enum values.
+A missing production hex binds on the first tick. Ready batches reserve
+all input lines and one output location. Interrupted batches retain issued
+inputs. The receiving inventory for an Earth order is identified by its
+unique hold at the destination hex, including older depot-only orders.
+
 ## Historical M7.C15 hydrology
 
 M7.C15 used root v9 when creating agencies with matching Earth river data. The

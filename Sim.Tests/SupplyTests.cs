@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Sim.Campaign;
 using Sim.Hex;
 using Sim.Mission;
@@ -21,6 +22,301 @@ public class SupplyTests
         });
         agency.Body("earth").Depot.Hex = Home;
         return agency;
+    }
+
+    private static AgencyCampaign Reload(AgencyCampaign agency)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new AgencyCampaignStore(dir.FullName);
+            store.Save(agency);
+            return store.Load(agency.Fingerprints);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void EarlyV10WarehousePairRetainsBothLotsWithoutRewritingTheSlot()
+    {
+        using var fixture = new Fixture("earth");
+        var store = new AgencyCampaignStore(Path.Combine(fixture.Root, "agency"));
+        var agency = Create();
+        var body = agency.Body("earth");
+        var installation = Guid.NewGuid();
+        body.Recovery.Add(new(installation, Home, 1, new() { ["ore"] = 3 }, RecoveryKind.StoredGoods));
+        body.Recovery.Add(new(installation, Home, 2, new() { ["metals"] = 1 }, RecoveryKind.Dismantle));
+        store.Save(agency);
+        var json = JsonNode.Parse(File.ReadAllText(store.MetaPath))!;
+        var earth = json["state"]!["bodies"]!["earth"]!.AsObject();
+        earth.Remove("technicians");
+        earth.Remove("collectedLots");
+        earth.Remove("suspendedCrews");
+        foreach (var job in earth["recovery"]!.AsArray())
+        {
+            job!.AsObject().Remove("kind");
+            job.AsObject().Remove("remainingHours");
+        }
+        var original = json.ToJsonString();
+        File.WriteAllText(store.MetaPath, original);
+        var loaded = store.Load(agency.Fingerprints).Body("earth");
+        Assert.Equal(RecoveryKind.StoredGoods, loaded.Recovery[0].Kind);
+        Assert.Equal(3, loaded.Recovery[0].Materials["ore"]);
+        Assert.Equal(RecoveryKind.Dismantle, loaded.Recovery[1].Kind);
+        Assert.Equal(1, loaded.Recovery[1].Materials["metals"]);
+        Assert.Equal(original, File.ReadAllText(store.MetaPath));
+    }
+
+    [Fact]
+    public void CargoCanExhaustEitherLimitAndDamagedStoresCanBeEmptied()
+    {
+        var dense = new Inventory { MaxKg = 10, MaxLitres = 12 };
+        Assert.True(dense.TryChange([new("metals", 10)]));
+        Assert.Equal(10, dense.FreeLitres);
+        Assert.False(dense.TryChange([new("metals", 1)]));
+        var light = new Inventory { MaxKg = 10, MaxLitres = 12 };
+        Assert.True(light.TryChange([new("food", 6)]));
+        Assert.False(light.TryChange([new("food", 1)]));
+        light.CapacityFraction = .1;
+        Assert.True(light.TryChange([new("food", -1)]));
+        Assert.Equal(0, light.FreeLitres);
+        Assert.True(new Inventory { MaxKg = 10, MaxLitres = null }.TryChange([new("food", 10)]));
+        Assert.True(new Inventory { MaxLitres = 2 }.TryChange([new("metals", 10)]));
+    }
+
+    [Fact]
+    public void MarketReservesACompatibleLocalWarehouseWhenDepotIsFull()
+    {
+        var agency = Create();
+        var body = agency.Body("earth");
+        body.Depot.CapacityFraction = 0;
+        var id = Guid.NewGuid();
+        body.Warehouses.Add(id, new() { Hex = Home, Storage = StorageKind.Bulk });
+        Assert.False(agency.Purchase(Home, Terminal.Rail, "food", 1));
+        Assert.True(agency.Purchase(Home, Terminal.Rail, "ore", 100));
+        Assert.Equal(50, body.Warehouses[id].Reserved);
+        Assert.True(agency.CancelShipment(Assert.Single(agency.Shipments).Id));
+        Assert.Empty(body.Warehouses[id].Holds);
+        Assert.True(agency.Purchase(Home, Terminal.Rail, "ore", 100));
+        agency = Reload(agency);
+        agency.GameTimeHours = Assert.Single(agency.Shipments).Arrival + 24;
+        agency.AdvanceSupply();
+        Assert.Equal(100, agency.Body("earth").Warehouses[id].Stock["ore"]);
+        Assert.Empty(agency.Shipments);
+    }
+
+    [Fact]
+    public void RecoveryWaitsForStaffAndLocalCapacityAcrossMultipleLoads()
+    {
+        using var fixture = new Fixture("earth");
+        using var world = fixture.Open();
+        var tile = world.GetRegion((ulong)fixture.Region);
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(world.Manifest) });
+        var warehouse = MakeDef("storage_warehouse") with { Cost = new Dictionary<string, double> { ["metals"] = 10 } };
+        var state = fixture.CreateCampaign(world, warehouse);
+        AgencySimulation Bind() => new(agency, new Dictionary<string, CampaignState> { ["earth"] = state });
+        var sim = Bind();
+        var body = agency.Body("earth");
+        Assert.True(state.TryPlace(warehouse, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        sim.Advance(1);
+        var hex = body.Depot.Hex;
+        var id = Assert.Single(body.Warehouses).Key;
+        Assert.True(body.Transfer(id, "metals", 100, true));
+        Assert.True(state.TryDamageBuilding(tile.Entry.Index, id, FailureCatalogue.MicrometeoriteId, 1).Success);
+        Assert.True(state.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
+        var contents = body.Recovery.Single(r => r.Kind == RecoveryKind.StoredGoods);
+        var structure = body.Recovery.Single(r => r.Kind == RecoveryKind.Salvage);
+        Assert.Equal(75, contents.Materials["metals"], 8);
+        Assert.Equal(.9, structure.Materials["metals"], 8);
+        Assert.True(body.AssignRecovery(hex, structure.Lot));
+        sim.Advance(.5);
+        var worker = body.Technicians[hex];
+        Assert.Equal(.5, structure.RemainingHours);
+        Assert.Equal(1, contents.RemainingHours);
+        Assert.True(body.AssignRecovery(hex, null));
+        agency = Reload(agency);
+        sim = Bind();
+        body = agency.Body("earth");
+        sim.Advance(3);
+        Assert.Equal(.5, body.Technicians[hex].HoursWorked);
+        Assert.True(body.AssignRecovery(hex, structure.Lot));
+        body.Depot.CapacityFraction = 0;
+        sim.Advance(2);
+        Assert.Equal(2, body.Recovery.Count);
+        Assert.All(body.Recovery, r => Assert.Equal(0, r.RemainingHours));
+        Assert.Equal(140, body.Total("metals"));
+        agency = Reload(agency);
+        sim = Bind();
+        body = agency.Body("earth");
+        Assert.Equal(worker.Id, body.Technicians[hex].Id);
+        Assert.Equal(2, body.Technicians[hex].HoursWorked);
+        body.Depot.CapacityFraction = (body.Depot.Occupied + 5) / body.Depot.MaxLitres!.Value;
+        sim.Advance(.25);
+        Assert.Equal(165, body.Total("metals"), 7);
+        agency = Reload(agency);
+        sim = Bind();
+        body = agency.Body("earth");
+        body.Depot.CapacityFraction = 1;
+        sim.Advance(2);
+        Assert.Empty(body.Recovery);
+        Assert.Equal(215.9, body.Total("metals"), 7);
+        Assert.Equal(2, body.CollectedLots.Count);
+        body.Recovery.Add(contents);
+        Assert.Throws<InvalidDataException>(() => Reload(agency));
+    }
+
+    [Fact]
+    public void DuplicateRemovalLotsAreRejectedEvenWithDifferentDamageLabels()
+    {
+        var agency = Create();
+        var body = agency.Body("earth");
+        var job = new RecoveryJob(Guid.NewGuid(), Home, 1, new() { ["metals"] = 2 }, RecoveryKind.Salvage);
+        body.Recovery.Add(job);
+        body.Recovery.Add(job with { Kind = RecoveryKind.Dismantle });
+        Assert.Throws<InvalidDataException>(() => Reload(agency));
+    }
+
+    [Fact]
+    public void SplitInputsRemainReservedAcrossReloadAndCannotBeIssuedRemotely()
+    {
+        var agency = Create();
+        var body = agency.Body("earth");
+        body.Depot.Stock["ore"] = 4;
+        body.Warehouses.Add(Guid.NewGuid(), new() { Hex = Home, Stock = new() { ["ore"] = 6 } });
+        var id = Guid.NewGuid();
+        var first = body.Orders[id] = new(id, 0);
+        Assert.True(first.Prepare(body.Depot, body));
+        Assert.Equal(10, body.LocalQuantity(Home, "ore"));
+        Assert.Equal(0, body.LocalAvailable(Home, "ore"));
+        Assert.False(new ProductionOrder(Guid.NewGuid(), 0).Prepare(body.Depot, body));
+        body = Reload(agency).Body("earth");
+        first = body.Orders[id];
+        first.Advance(new Inventory { Hex = Remote }, 2, body);
+        Assert.Equal(ProductionStage.Ready, first.Stage);
+        first.Advance(body.Depot, 1, body);
+        Assert.Equal(0, body.Total("ore"));
+        Assert.Equal(10, first.Buffer["ore"]);
+        Assert.True(first.Cancel(body.Depot, body));
+        Assert.Equal(10, body.Total("ore"));
+        Assert.All(body.Inventories(), s => Assert.Empty(s.Holds));
+    }
+
+    [Fact]
+    public void StandbyBatchCannotClaimAnotherOrdersOutputSpace()
+    {
+        var store = new Inventory { MaxLitres = 13, Stock = new() { ["ore"] = 20 } };
+        var first = new ProductionOrder(Guid.NewGuid(), 0);
+        var other = new ProductionOrder(Guid.NewGuid(), 0);
+        Assert.True(first.Prepare(store));
+        Assert.False(other.Prepare(store));
+        Assert.Equal(ProductionStage.AwaitingStorage, other.Stage);
+        Assert.Equal(10, store.Available("ore"));
+        Assert.True(first.Cancel(store));
+        Assert.True(other.Prepare(store));
+    }
+
+    [Fact]
+    public void ModernizationAndDismantlingShareOneCrewWithoutRepeatedSalvage()
+    {
+        using var fixture = new Fixture("earth");
+        using var world = fixture.Open();
+        var tile = world.GetRegion((ulong)fixture.Region);
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(world.Manifest) });
+        agency.UnlockedTechs.Add("smelting");
+        var def = MakeDef("shed") with { Cost = new Dictionary<string, double> { ["metals"] = 10 } };
+        var state = fixture.CreateCampaign(world, def);
+        var sim = new AgencySimulation(agency, new Dictionary<string, CampaignState> { ["earth"] = state });
+        var body = agency.Body("earth");
+        Assert.True(state.TryPlace(def, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        sim.Advance(1);
+        var id = Assert.Single(state.Buildings(tile.Entry.Index)).Id;
+        Assert.True(state.TryService(tile.Entry.Index, id, ServiceKind.Upgrade).Success);
+        Assert.False(state.TryService(tile.Entry.Index, id, ServiceKind.Upgrade).Success);
+        Assert.True(state.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
+        Assert.False(state.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
+        var upgrade = body.Recovery.Single(j => j.Kind == RecoveryKind.Modernization);
+        Assert.Equal(1.6, Assert.Single(upgrade.Materials).Value, 8);
+        Assert.True(body.AssignRecovery(body.Depot.Hex, null));
+        sim.Advance(2);
+        Assert.Equal(2, Reload(agency).Body("earth").Recovery.Count);
+        Assert.True(body.AssignRecovery(body.Depot.Hex, upgrade.Lot));
+        sim.Advance(1);
+        Assert.Equal(RecoveryKind.Dismantle, Assert.Single(body.Recovery).Kind);
+        sim.Advance(2);
+        Assert.Empty(body.Recovery);
+        Assert.Equal(247.6, body.Total("metals"), 8);
+    }
+
+    [Fact]
+    public void InterruptedWorkAndBlockedOutputSurviveReloadWithoutExtraReceipts()
+    {
+        var agency = Create();
+        var body = agency.Body("earth");
+        body.Depot.Stock["ore"] = 10;
+        var id = Guid.NewGuid();
+        var order = body.Orders[id] = new(id, 0);
+        order.Advance(body.Depot, 1, body);
+        order.Stage = ProductionStage.Interrupted;
+        agency = Reload(agency);
+        body = agency.Body("earth");
+        body.Depot.Accessible = false;
+        body.Orders[id].Advance(body.Depot, 1, body);
+        body = Reload(agency).Body("earth");
+        Assert.Equal(ProductionStage.AwaitingPutaway, body.Orders[id].Stage);
+        body.Depot.Accessible = true;
+        body.Orders[id].Advance(body.Depot, 1, body);
+        body.Orders[id].Advance(body.Depot, 1, body);
+        Assert.Equal(258, body.Total("metals"));
+        Assert.Empty(body.Depot.Holds);
+    }
+
+    [Fact]
+    public void PartsStopWithoutPowerEvenWhenTheEngineQueueIsEmpty()
+    {
+        using var fixture = new Fixture("earth");
+        using var world = fixture.Open();
+        var tile = world.GetRegion((ulong)fixture.Region);
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(world.Manifest) });
+        var factory = MakeDef(EngineFactoryState.BuildingId, powerKw: 10);
+        var state = new CampaignState(world, new Sim.Buildings.BuildingRegistry([factory])) { Reliability = new(0) };
+        var sim = new AgencySimulation(agency, new Dictionary<string, CampaignState> { ["earth"] = state });
+        Assert.True(state.TryPlace(factory, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var body = agency.Body("earth");
+        Assert.True(agency.TryQueuePart("earth", ProducedPartKind.Tank, "small_tank", 1, true, out _));
+        var battery = body.Grid.Batteries[body.Depot.Hex];
+        battery.EnergyKwh = 0;
+        sim.Advance(1);
+        Assert.Equal(24, Assert.Single(body.PartOrders).RemainingHours);
+        battery.EnergyKwh = 100;
+        sim.Advance(1);
+        Assert.Equal(23, Assert.Single(body.PartOrders).RemainingHours);
+    }
+
+    [Fact]
+    public void WreckRemovalReleasesOutputCapacityAndRecoversIssuedMaterialsOnce()
+    {
+        using var fixture = new Fixture("earth");
+        using var world = fixture.Open();
+        var tile = world.GetRegion((ulong)fixture.Region);
+        var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(world.Manifest) });
+        var def = MakeDef("smelter");
+        var state = fixture.CreateCampaign(world, def);
+        var sim = new AgencySimulation(agency, new Dictionary<string, CampaignState> { ["earth"] = state });
+        Assert.True(state.TryPlace(def, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
+        var body = agency.Body("earth");
+        var id = Assert.Single(state.Buildings(tile.Entry.Index)).Id;
+        body.Depot.Stock["ore"] = 10;
+        body.Orders[id] = new(id, 0);
+        sim.Advance(1);
+        Assert.Equal(0, body.Total("ore"));
+        Assert.False(state.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
+        Assert.True(state.TryDamageBuilding(tile.Entry.Index, id, FailureCatalogue.PowerSurgeId, 1).Success);
+        Assert.True(state.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
+        Assert.Empty(body.Depot.Holds);
+        Assert.Empty(body.Orders);
+        Assert.Equal(10, Assert.Single(body.Recovery).Materials["ore"]);
+        sim.Advance(2);
+        Assert.Equal(10, body.Total("ore"));
     }
 
     [Fact]
@@ -88,8 +384,11 @@ public class SupplyTests
         Assert.True(body.Depot.Holds.ContainsKey(job.Id));
         var source = state.Buildings((ulong)fixture.Region).First();
         source.Paused = true;
+        var elapsed = job.Hours;
         state.Tick(1);
-        Assert.Equal(ProductionStage.InProgress, job.Stage);
+        Assert.Equal(ProductionStage.Interrupted, job.Stage);
+        Assert.Equal(elapsed, job.Hours);
+        Assert.True(body.Depot.Holds.ContainsKey(job.Id));
         Assert.Equal("Local power deficit", smelter.StatusReason);
         source.Paused = false;
         state.Tick(1);

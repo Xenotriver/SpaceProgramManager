@@ -115,7 +115,7 @@ public sealed partial class AgencyCampaign
             else if ((capacity.Storage & def.Storage) == 0) blocked = "No gases by air.";
             else if (quantity * def.Kg > kg || quantity * def.Litres > litres) blocked = "Exceeds batch limits.";
             else if (!double.IsFinite(limit) || price > Credits || price > limit) blocked = "Insufficient budget.";
-            else if (!target.CanReserveCapacity(new() { [resource] = quantity }))
+            else if (!earth.Local(hex).Any(s => s.CanReserveCapacity(new() { [resource] = quantity })))
                 blocked = "Insufficient compatible storage.";
         }
         return new(access, city, fee, price, due, blocked);

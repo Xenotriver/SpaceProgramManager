@@ -183,10 +183,29 @@ modifiers. Mining uses a deterministic gameplay estimate. New bakes write
 oreGradeV1 as a percentage based on relief, crater coverage and biome.
 Existing bakes default to 20%. Depletion and surveys persist in the root.
 
+## Recovery
+
+Open **F4 → Inventory** at a depot to see remaining materials and work hours.
+Each depot dispatches one technician. Use **Assign technician here** to change
+priority or **Stand down recovery technician** to pause all unfinished work
+at that site. Reassigning preserves completed hours. An offline depot pauses
+work and collection. Completed lots wait for compatible local space while
+the technician moves on. Freeing part of a store allows a partial receipt.
+
+Warehouse contents, replaced parts from modernization and structural salvage
+are separate lots. A wreck and a planned dismantling share one structural
+receipt. Removing a destroyed smelter releases its reservations and queues
+the materials in its buffer. Damage reduces yield and environmental damage
+also increases losses from stored goods.
+
+A smelter can reserve inputs across connected stores before it draws power.
+An outage after issue leaves the batch interrupted with its buffer intact.
+An Earth purchase reserves one compatible store at the destination, trying
+the depot first. Cancellation releases that same reservation.
+
 ## Scope still open
 
-- C0 needs crew assignments for salvage and modernization recovery.
-  Terminal service and recipe balancing are provisional. Individual equipment
+- C0 terminal service and recipe balancing are provisional. Individual equipment
   transfers currently use surface routes only.
 - C1 supports direct rover or barge trips. Multi-leg transshipment,
   cost-ranked route selection, dedicated flow overlays and forecast-based

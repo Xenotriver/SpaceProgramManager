@@ -198,6 +198,9 @@ public sealed partial class CampaignState
         return true;
     }
 
+    private bool HasFactoryWork(BuildingInstance building) => HasEngineOrders(building)
+        || Meta.Economy is { } body && body.PartOrders.Any(o => body.Site(o.Hex) == (ulong)building.ParentHex);
+
     private bool HasEngineOrders(BuildingInstance building) =>
         building.DefId == EngineFactoryState.BuildingId
         && Meta.EngineFactories.TryGetValue(building.Id, out var factory) && factory.Orders.Count > 0;

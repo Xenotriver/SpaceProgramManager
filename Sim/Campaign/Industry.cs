@@ -20,35 +20,90 @@ public sealed record Recipe(string Name, double Hours, Dictionary<string, double
     ];
 }
 
-public enum ProductionStage { Planned, AwaitingMaterials, AwaitingStorage, InProgress, AwaitingPutaway, Completed, Cancelled }
+public enum ProductionStage { Planned, AwaitingMaterials, AwaitingStorage, InProgress, AwaitingPutaway, Completed, Cancelled, Ready, Interrupted }
 public sealed record ProductionOrder(Guid Id, int RecipeIndex)
 {
     public ProductionStage Stage { get; set; }
     public double Hours { get; set; }
     public Dictionary<string, double> Buffer { get; set; } = [];
 
-    public void Advance(Inventory store, double hours, AgencyBodyState? body = null)
-        => Advance(body?.Local(store.Hex).ToArray() ?? [store], hours, body);
+    public ulong Hex { get; set; }
 
-    internal void Advance(Inventory[] stores, double hours, AgencyBodyState? body)
+    // Reserve all inputs and one output location before issuing any stock.
+    public bool Prepare(Inventory store, AgencyBodyState? body = null)
+        => Prepare(store.Hex, body?.Local(store.Hex).ToArray() ?? [store]);
+
+    public bool Prepare(ulong hex, Inventory[] stores)
+    {
+        if (Stage is not (ProductionStage.Planned or ProductionStage.AwaitingStorage or ProductionStage.AwaitingMaterials)
+            || Hex != 0 && Hex != hex || Id == Guid.Empty) return false;
+        Hex = hex;
+        if (stores.Any(s => s.Holds.ContainsKey(Id))) return false;
+        var recipe = Recipe.Catalogue[RecipeIndex];
+        var plan = new Dictionary<Inventory, Dictionary<string, double>>();
+        foreach (var (key, required) in recipe.Inputs)
+        {
+            double remaining = required;
+            foreach (var source in stores)
+            {
+                double take = Math.Min(remaining, source.Available(key));
+                if (take <= 0) continue;
+                if (!plan.TryGetValue(source, out var lines)) plan[source] = lines = [];
+                lines[key] = take;
+                remaining -= take;
+                if (remaining <= 0) break;
+            }
+            if (remaining > 0)
+            {
+                Stage = ProductionStage.AwaitingMaterials;
+                return false;
+            }
+        }
+        var target = stores.FirstOrDefault(s => s.Reserve(Id, plan.GetValueOrDefault(s) ?? [], recipe.Outputs));
+        if (target == null)
+        {
+            Stage = ProductionStage.AwaitingStorage;
+            return false;
+        }
+        foreach (var (source, inputs) in plan)
+            if (source != target && !source.Reserve(Id, inputs, []))
+            {
+                foreach (var s in stores) s.Release(Id);
+                Stage = ProductionStage.AwaitingMaterials;
+                return false;
+            }
+        Stage = ProductionStage.Ready;
+        return true;
+    }
+
+    public void Advance(Inventory store, double hours, AgencyBodyState? body = null)
+        => Advance(store.Hex, body?.Local(store.Hex).ToArray() ?? [store], hours, body);
+
+    internal void Advance(ulong hex, Inventory[] stores, double hours, AgencyBodyState? body)
     {
         if (Stage is ProductionStage.Completed or ProductionStage.Cancelled || !double.IsFinite(hours) || hours <= 0) return;
         var recipe = Recipe.Catalogue[RecipeIndex];
+        if (Hex != 0 && Hex != hex) return;
+        Hex = hex;
+        if (Stage == ProductionStage.Interrupted) Stage = ProductionStage.InProgress;
         if (Stage is not (ProductionStage.InProgress or ProductionStage.AwaitingPutaway))
         {
-            // Reserve capacity first. No inputs move until every source line is covered.
-            if (recipe.Inputs.Any(p => stores.Sum(s => s.Available(p.Key)) < p.Value))
+            if (Stage != ProductionStage.Ready && !Prepare(hex, stores)) return;
+            var held = (body?.Inventories() ?? stores).Where(s => s.Holds.ContainsKey(Id)).ToArray();
+            if (held.Any(s => !stores.Contains(s))) return;
+            if (held.Any(s => !s.Accessible) || !held.Any(s => s.Holds[Id].Outputs.Count > 0 && s.CanReceive)
+                || recipe.Inputs.Any(p => Math.Abs(held.Sum(s => s.Holds[Id].Inputs.GetValueOrDefault(p.Key)) - p.Value) > 1e-9))
             {
-                Stage = ProductionStage.AwaitingMaterials;
+                foreach (var s in held) s.Release(Id);
+                Stage = ProductionStage.Planned;
                 return;
             }
-            if (!stores.Any(s => s.Reserve(Id, [], recipe.Outputs)))
+            foreach (var source in held)
             {
-                Stage = ProductionStage.AwaitingStorage;
-                return;
+                if (source.Holds[Id].Inputs.Count == 0) continue;
+                if (!source.Issue(Id, out _)) throw new InvalidOperationException("Reserved input missing.");
+                if (source.Holds[Id].Outputs.Count == 0) source.Release(Id);
             }
-            foreach (var (id, amount) in recipe.Inputs)
-                AgencyBodyState.Spend(stores, id, amount);
             Buffer = new(recipe.Inputs);
             Stage = ProductionStage.InProgress;
         }
@@ -71,12 +126,14 @@ public sealed record ProductionOrder(Guid Id, int RecipeIndex)
     }
 
     public bool Cancel(Inventory store, AgencyBodyState? body = null)
-        => Cancel(body?.Local(store.Hex).ToArray() ?? [store], body);
+        => (Hex == 0 || Hex == store.Hex) && Cancel(body?.Local(store.Hex).ToArray() ?? [store], body);
 
     public bool Cancel(Inventory[] stores, AgencyBodyState? body)
     {
         if (Stage is ProductionStage.Completed or ProductionStage.Cancelled or ProductionStage.AwaitingPutaway) return false;
-        if (Stage == ProductionStage.InProgress)
+        if (Stage == ProductionStage.Ready)
+            foreach (var source in body?.Inventories() ?? stores) source.Release(Id);
+        if (Stage is ProductionStage.InProgress or ProductionStage.Interrupted)
         {
             var reserved = (body?.Inventories() ?? stores).FirstOrDefault(s => s.Holds.ContainsKey(Id));
             if (reserved != null && !stores.Contains(reserved)) return false;
@@ -198,7 +255,7 @@ public sealed partial class CampaignState
             else if (c.Def.Id == "smelter")
             {
                 if (body.Orders.TryGetValue(c.Building.Id, out var order))
-                    order.Advance(ProductionStores(hex).ToArray(), work, body);
+                    order.Advance(hex, ProductionStores(hex).ToArray(), work, body);
                 continue;
             }
             else if (c.Def.ThroughputPerHour.Count == 0 || !c.Def.ThroughputPerHour.Any(p => p.Key != "power") ||

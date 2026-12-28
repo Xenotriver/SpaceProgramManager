@@ -48,6 +48,10 @@ public sealed class AgencyCampaignStore
         if (file.State.RiverDataset is { } rivers && (rivers.Length != 66 ||
             !rivers.StartsWith("1:", StringComparison.Ordinal) || !rivers.Skip(2).All(Uri.IsHexDigit)
             || !expected.ContainsKey("earth"))) throw new InvalidDataException("Invalid Earth river identity.");
+        if (file.State.Bodies == null) throw new InvalidDataException("Missing agency bodies.");
+        foreach (var body in file.State.Bodies.Values)
+            if (body?.Recovery != null && body.Recovery.All(r => r != null))
+                body.RestoreLegacyRecovery();
         Validate(file.State, expected);
         file.State.UpgradeTerminalQueues();
         file.State.UpgradeEquipment();

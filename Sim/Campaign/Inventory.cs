@@ -61,7 +61,8 @@ public sealed class Inventory
     public Dictionary<string, double> Stock { get; init; } = new();
     public Dictionary<Guid, Reservation> Holds { get; init; } = new();
 
-    public double Available(string id) => !Accessible ? 0 : Stock.GetValueOrDefault(id)
+    public double Available(string id) => !Accessible ? 0 : AvailableIgnoringAccess(id);
+    internal double AvailableIgnoringAccess(string id) => Stock.GetValueOrDefault(id)
         - Holds.Values.Sum(r => r.Inputs.GetValueOrDefault(id));
 
     public static double Mass(Dictionary<string, double> items) =>
@@ -79,6 +80,11 @@ public sealed class Inventory
     // hold across hundreds of ticks. Allow for floating point summation error.
     private static bool Exceeds(double load, double? limit) =>
         limit is { } cap && load - cap > cap * 1e-12;
+
+    [JsonIgnore] public double? FreeLitres => MaxLitres is double max
+        ? Math.Max(0, max * CapacityFraction - Occupied - Reserved) : null;
+
+    internal bool CanReceive => Accessible && Fits([]);
 
     private bool Fits(Dictionary<string, double> extra) =>
         !Exceeds(Occupied + Reserved + Volume(extra), MaxLitres * CapacityFraction)

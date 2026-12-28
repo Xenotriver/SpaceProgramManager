@@ -22,6 +22,9 @@ public sealed partial class AgencyBodyState
             foreach (var id in local) yield return Warehouses[id];
     }
 
+    public double LocalAvailable(ulong hex, string id) => Local(hex).Sum(s => s.Available(id));
+    public double LocalQuantity(ulong hex, string id) => Local(hex).Sum(s => s.Stock.GetValueOrDefault(id));
+
     internal void UpdateStorage(BuildingInstance building)
     {
         if (building.DefId is not ("storage_warehouse" or "cryogenic_tank_farm")) return;
@@ -44,12 +47,20 @@ public sealed partial class AgencyBodyState
     {
         UpdateStorage(building);
         if (!Warehouses.TryGetValue(building.Id, out var store)) return;
+        bool exposed = building.Failure is { } failure && FailureCatalogue.TryGet(failure.Cause, out var cause)
+            && cause?.Kind == DamageKind.Environmental;
         if (!Losses.TryGetValue(building.Id, out var lost)) Losses[building.Id] = lost = [];
         foreach (var (id, quantity) in store.Stock)
         {
             var def = Resources.Catalogue[id];
-            double amount = quantity * severity * (1 - def.Recovery);
+            double amount = Math.Min(quantity, quantity * severity * (1 - def.Recovery) * (exposed ? 1.25 : 1));
             if (def.Unit == "units") amount = Math.Floor(amount);
+            if (amount > store.AvailableIgnoringAccess(id))
+                foreach (var key in store.Holds.Where(p => p.Value.Inputs.ContainsKey(id)).Select(p => p.Key).ToArray())
+                {
+                    store.Release(key);
+                    InvalidateReady(key);
+                }
             store.Stock[id] -= amount;
             lost[id] = lost.GetValueOrDefault(id) + amount;
         }
@@ -67,11 +78,20 @@ public sealed partial class AgencyBodyState
         return true;
     }
 
+    private void InvalidateReady(Guid id)
+    {
+        if (Orders.GetValueOrDefault(id) is not { Stage: ProductionStage.Ready } order) return;
+        foreach (var store in Inventories()) store.Release(id);
+        order.Stage = ProductionStage.Planned;
+    }
+
     internal void DismantleStorage(Guid id, double hour)
     {
         if (!Warehouses.Remove(id, out var store)) return;
         _local.Clear();
-        if (store.Stock.Count > 0) Recovery.Add(new(id, store.Hex, hour + 1, store.Stock));
+        foreach (var order in store.Holds.Keys) InvalidateReady(order);
+        if (store.Stock.Values.Any(n => n > 0)) QueueRecovery(new(id, store.Hex, hour + 1, store.Stock, RecoveryKind.StoredGoods)
+            { RemainingHours = 1 });
     }
 
     internal void Spend(ulong hex, string id, double quantity)
