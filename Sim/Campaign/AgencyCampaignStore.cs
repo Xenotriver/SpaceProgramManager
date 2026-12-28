@@ -58,6 +58,7 @@ public sealed class AgencyCampaignStore
         file.State.FoundingDeliveryUsed ??= file.State.Delivered.Count >= 100
             || file.State.Bodies.TryGetValue("earth", out var earth) &&
                 file.State.Delivered.Any(s => s.Terminal != null && s.Hex == earth.Depot.Hex);
+        file.State.BindLedgers();
         return file.State;
     }
 
@@ -131,6 +132,8 @@ public sealed class AgencyCampaignStore
             if (!state.Fingerprints.TryGetValue(key, out var stored) || stored != fingerprint
                 || !state.Bodies.TryGetValue(key, out var body) || body is null)
                 throw new InvalidDataException($"Bake mismatch or missing body: {key}.");
+            if (body.Ledger != null && !body.Ledger.Valid(state.GameTimeHours))
+                throw new InvalidDataException($"Invalid material ledger on {key}.");
             if (body.Depot is null || body.Outposts is null || !body.Depot.Valid()
                 || body.Outposts.Any(p => p.Key == 0 || p.Key == body.Depot.Hex || p.Value == null
                     || p.Key != p.Value.Hex || !p.Value.Valid()) || body.EngineInventory is null

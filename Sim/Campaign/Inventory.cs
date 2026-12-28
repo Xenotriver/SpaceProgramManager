@@ -52,6 +52,9 @@ public sealed record Reservation(Dictionary<string, double> Inputs, Dictionary<s
 /// <summary>Stock and capacity holds are independent. Issuing stock frees physical space.</summary>
 public sealed class Inventory
 {
+    internal MaterialLedger? Log { get; set; }
+    internal Guid? Installation { get; set; }
+    internal MaterialLocation Location => new(MaterialPlace.Store, Hex, Installation);
     public ulong Hex { get; set; }
     public StorageKind Storage { get; init; } = StorageKind.All;
     public double? MaxKg { get; init; }
@@ -108,26 +111,41 @@ public sealed class Inventory
     {
         if (order == Guid.Empty || !Compatible(inputs) || !CanReserveCapacity(outputs)
             || inputs.Any(p => p.Value <= 0 || Available(p.Key) < p.Value)) return false;
-        return Holds.TryAdd(order, new(new(inputs), new(outputs)));
+        if (!Holds.TryAdd(order, new(new(inputs), new(outputs)))) return false;
+        foreach (var (id, amount) in inputs) Log?.Move(id, amount, "Reserved", Location, Location, order);
+        return true;
     }
 
-    public bool Release(Guid order) => Holds.Remove(order);
+    public bool Release(Guid order)
+    {
+        if (!Holds.Remove(order, out var hold)) return false;
+        foreach (var (id, amount) in hold.Inputs) Log?.Move(id, amount, "Released", Location, Location, order);
+        return true;
+    }
 
-    public bool Issue(Guid order, out Dictionary<string, double> cargo)
+    public bool Issue(Guid order, out Dictionary<string, double> cargo, MaterialLocation? destination = null)
     {
         cargo = [];
         if (!Accessible || !Holds.TryGetValue(order, out var hold) || hold.Inputs.Count == 0) return false;
-        foreach (var (id, amount) in hold.Inputs) Stock[id] -= amount;
+        foreach (var (id, amount) in hold.Inputs)
+        {
+            Stock[id] -= amount;
+            Log?.Move(id, amount, "Issued", Location, destination ?? new(MaterialPlace.Consumed, Hex), order);
+        }
         cargo = hold.Inputs;
         Holds[order] = hold with { Inputs = [] };
         return true;
     }
 
-    public bool Receive(Guid order)
+    public bool Receive(Guid order, MaterialLocation? source = null)
     {
         if (!Accessible || !Holds.TryGetValue(order, out var hold) || hold.Inputs.Count > 0 || !Fits([]))
             return false;
-        foreach (var (id, amount) in hold.Outputs) Stock[id] = Stock.GetValueOrDefault(id) + amount;
+        foreach (var (id, amount) in hold.Outputs)
+        {
+            Stock[id] = Stock.GetValueOrDefault(id) + amount;
+            Log?.Move(id, amount, "Received", source ?? new(MaterialPlace.External, Hex), Location, order);
+        }
         return Release(order);
     }
 
@@ -153,6 +171,7 @@ public sealed class Inventory
         blocked = amount == room && room < pending;
         if (amount <= 0) return 0;
         Stock[resource] = Stock.GetValueOrDefault(resource) + amount;
+        Log?.Move(resource, amount, "Unloaded", new(MaterialPlace.Terminal, Hex), Location, order);
         if (amount == pending)
         {
             buffer.Stock.Remove(resource);
@@ -165,7 +184,8 @@ public sealed class Inventory
         return amount;
     }
 
-    public bool TryChange(IEnumerable<KeyValuePair<string, double>> changes)
+    public bool TryChange(IEnumerable<KeyValuePair<string, double>> changes, string reason = "Stock change",
+        Guid? order = null, MaterialLocation? source = null, ulong? receivingHex = null)
     {
         if (!Accessible) return false;
         var next = new Dictionary<string, double>(Stock);
@@ -179,7 +199,14 @@ public sealed class Inventory
         var volume = Volume(next);
         if (volume > Occupied && Exceeds(volume + Reserved, MaxLitres * CapacityFraction) ||
             Exceeds(Mass(next) + Holds.Values.Sum(r => Mass(r.Outputs)), MaxKg)) return false;
-        foreach (var (key, value) in next) Stock[key] = value;
+        foreach (var (key, value) in next)
+        {
+            var delta = value - Stock.GetValueOrDefault(key);
+            Stock[key] = value;
+            if (delta > 0) Log?.Move(key, delta, reason, source ?? new(MaterialPlace.External, Hex),
+                Location with { Hex = receivingHex ?? Hex }, order);
+            if (delta < 0) Log?.Move(key, -delta, reason, Location, new(MaterialPlace.Consumed, Hex), order);
+        }
         return true;
     }
 }

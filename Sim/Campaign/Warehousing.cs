@@ -19,7 +19,7 @@ public sealed partial class AgencyBodyState
                 ids.Add(id);
             }
         if (_local.TryGetValue(hex, out var local))
-            foreach (var id in local) yield return Warehouses[id];
+            foreach (var id in local) yield return Track(Warehouses[id], id);
     }
 
     public double LocalAvailable(ulong hex, string id) => Local(hex).Sum(s => s.Available(id));
@@ -40,7 +40,7 @@ public sealed partial class AgencyBodyState
             _local.Clear();
         }
         store.Accessible = !building.Paused && building.Capacity > 0;
-        store.CapacityFraction = building.Capacity;
+        Track(store, building.Id).CapacityFraction = building.Capacity;
     }
 
     internal void DamageStorage(BuildingInstance building, double severity)
@@ -62,6 +62,7 @@ public sealed partial class AgencyBodyState
                     InvalidateReady(key);
                 }
             store.Stock[id] -= amount;
+            Ledger?.Move(id, amount, "Damage", store.Location, new(MaterialPlace.Lost, store.Hex), building.Id);
             lost[id] = lost.GetValueOrDefault(id) + amount;
         }
     }
@@ -70,10 +71,11 @@ public sealed partial class AgencyBodyState
     {
         if (!Warehouses.TryGetValue(installation, out var store) || At(store.Hex) is not { } depot
             || !Resources.Catalogue.TryGetValue(resource, out var def) || !def.Valid(amount) || amount <= 0) return false;
+        Track(store, installation);
         var source = putAway ? depot : store;
         var target = putAway ? store : depot;
         if (source.Available(resource) < amount ||
-            !target.TryChange(new Dictionary<string, double> { [resource] = amount })) return false;
+            !target.TryChange([new(resource, amount)], "Transfer", installation, source.Location)) return false;
         source.Stock[resource] -= amount;
         return true;
     }
@@ -89,6 +91,8 @@ public sealed partial class AgencyBodyState
     {
         if (!Warehouses.Remove(id, out var store)) return;
         _local.Clear();
+        foreach (var (resource, amount) in store.Stock)
+            Ledger?.Move(resource, amount, "Dismantled", store.Location, new(MaterialPlace.Recovery, store.Hex, id), id);
         foreach (var order in store.Holds.Keys) InvalidateReady(order);
         if (store.Stock.Values.Any(n => n > 0)) QueueRecovery(new(id, store.Hex, hour + 1, store.Stock, RecoveryKind.StoredGoods)
             { RemainingHours = 1 });
@@ -97,13 +101,15 @@ public sealed partial class AgencyBodyState
     internal void Spend(ulong hex, string id, double quantity)
         => Spend(Local(hex), id, quantity);
 
-    internal static void Spend(IEnumerable<Inventory> stores, string id, double quantity)
+    internal static void Spend(IEnumerable<Inventory> stores, string id, double quantity,
+        string reason = "Consumption", Guid? order = null, MaterialLocation? destination = null)
     {
         foreach (var store in stores)
         {
             var amount = Math.Min(quantity, store.Available(id));
             if (amount <= 0) continue;
             store.Stock[id] -= amount;
+            store.Log?.Move(id, amount, reason, store.Location, destination ?? new(MaterialPlace.Consumed, store.Hex), order);
             quantity -= amount;
             if (quantity <= 0) break;
         }

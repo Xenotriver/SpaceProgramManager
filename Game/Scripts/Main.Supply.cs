@@ -377,6 +377,100 @@ public partial class Main
                     });
             }
         }
+        var ledger = Page("Materials");
+        var scope = new OptionButton();
+        ledger.AddChild(scope);
+        scope.AddItem("This hex");
+        scope.AddItem("This district");
+        scope.AddItem($"Whole body · {key}");
+        var installations = _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex).ToArray();
+        foreach (var b in installations) scope.AddItem($"{b.DefId} · {b.Id.ToString("N")[..8]}");
+        var report = new VBoxContainer();
+        ledger.AddChild(report);
+        var district = _campaign.DistrictFilter(region);
+        var shortages = agency.Shortages(key, _campaign.ProductionStores).ToArray();
+        void RefreshReport(int offset = 0)
+        {
+            foreach (var child in report.GetChildren())
+            {
+                report.RemoveChild(child);
+                child.QueueFree();
+            }
+            var item = Item();
+            var def = Sim.Campaign.Resources.Catalogue[item];
+            var log = body.Ledger!;
+            Guid? installation = scope.Selected >= 3 ? installations[scope.Selected - 3].Id : null;
+            bool Includes(MaterialLocation p) => (p.Body == null || p.Body == key) && (scope.Selected switch
+            {
+                0 => p.Hex == hex,
+                1 => district(p.Hex),
+                2 => true,
+                _ => p.Installation == installation
+            });
+            var positions = agency.Positions(key, item).Where(p => Includes(p.Location)).ToArray();
+            string Total(params MaterialPlace[] places) =>
+                def.Format(positions.Where(p => places.Contains(p.Location.Place)).Sum(p => p.Physical));
+            var physical = positions.Sum(p => p.Physical);
+            Note(report, $"{item}   ·   Physical {def.Format(physical)}   ·   Free {def.Format(positions.Sum(p => p.Free))}   ·   Reserved {def.Format(positions.Sum(p => p.Reserved))}");
+            Note(report, $"In transit {Total(MaterialPlace.Vehicle, MaterialPlace.Freight)}   ·   In production {Total(MaterialPlace.Batch)}   ·   Terminal {Total(MaterialPlace.Terminal)}   ·   Recovery {Total(MaterialPlace.Recovery)}");
+            if (scope.Selected == 2)
+            {
+                var b = log.Balances.GetValueOrDefault(item) ?? new MaterialBalance();
+                Note(report, $"Opening {def.Format(b.Opening)} + receipts {def.Format(b.Received)} − use/export {def.Format(b.Used)} − losses {def.Format(b.Lost)} = {def.Format(b.Expected)}");
+                if (Math.Abs(b.Expected - physical) > 1e-6) Note(report, $"Unexplained difference {physical - b.Expected:N6} {def.Unit}");
+            }
+            if (scope.Selected == 1 && !district(hex)) Note(report, "No district administers this site.");
+            foreach (var alert in shortages.Where(a => Includes(new(MaterialPlace.Store, a.Hex, a.Installation))))
+            {
+                var unit = Sim.Campaign.Resources.Catalogue[alert.Resource];
+                var button = new Button { Text = $"Short {unit.Format(alert.Missing)} {alert.Resource} · {alert.Operation} · {alert.Hex}   ›" };
+                report.AddChild(button);
+                var detail = new VBoxContainer { Visible = false };
+                report.AddChild(detail);
+                button.Pressed += () => detail.Visible = !detail.Visible;
+                if (alert.Details.Count == 0) Note(detail, $"No reservation or incoming supply. Deliver {alert.Resource} to {alert.Hex}.");
+                foreach (var d in alert.Details)
+                    Note(detail, $"{d.Reason} · {unit.Format(d.Amount)} at {d.Hex} · order {d.Order}");
+            }
+            var entries = log.History.Reverse().Where(e => e.Resource == item &&
+                (Includes(e.From) || Includes(e.To) || installation != null && e.Order == installation)).ToArray();
+            const int pageSize = 20;
+            var navigation = new HBoxContainer();
+            report.AddChild(navigation);
+            navigation.AddChild(new Label { Text = $"History · {entries.Length} {(entries.Length == 1 ? "entry" : "entries")}",
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+            void Navigate(string title, int start)
+            {
+                var button = new Button { Text = title };
+                navigation.AddChild(button);
+                button.Pressed += () => RefreshReport(start);
+            }
+            if (offset > 0) Navigate("Newer", offset - pageSize);
+            if (offset + pageSize < entries.Length) Navigate("Older", offset + pageSize);
+            string Place(MaterialLocation p)
+            {
+                if (p.Place == MaterialPlace.Store && p.Hex == 0) return "Founding supplies";
+                var site = p.Hex == 0 ? "" : $" {p.Hex}";
+                var owner = p.Body == null ? "" : $"{p.Body} ";
+                return $"{owner}{p.Place}{site}" + (p.Installation is { } id ? $" / {id.ToString("N")[..8]}" : "");
+            }
+            if (entries.Length == 0) Note(report, "No movements for this resource in the selected scope.");
+            foreach (var e in entries.Skip(offset).Take(pageSize))
+            {
+                var reference = e.Order is { } id ? $" · {id}" : "";
+                Note(report, $"{agency.EpochUtc.AddHours(e.Hour):dd MMM yyyy HH:mm} · {e.Reason} · {def.Format(e.Amount)}{reference}\n{Place(e.From)} → {Place(e.To)}");
+            }
+        }
+        scope.ItemSelected += _ => RefreshReport();
+        resource.ItemSelected += _ => RefreshReport();
+        RefreshReport();
+        if (shortages.Any(a => a.Hex == hex))
+        {
+            var inspect = new Button { Text = "Inspect local shortages ›" };
+            inventory.AddChild(inspect);
+            inventory.MoveChild(inspect, 0);
+            inspect.Pressed += () => { scope.Select(0); RefreshReport(); tabs.CurrentTab = ledger.GetParent().GetIndex(); };
+        }
         if (DisplayServer.GetName() == "headless") window.Show();
         else window.PopupCentered();
         GD.Print($"supply: {key} {hex}");

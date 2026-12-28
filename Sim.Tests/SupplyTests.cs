@@ -607,12 +607,16 @@ public class SupplyTests
         Assert.True(result.Success, result.Message);
         Assert.Equal(240, body.Total("metals"));
         Assert.Equal(10, rover.Cargo["metals"]);
+        Assert.Equal(250, agency.Positions("earth", "metals").Sum(p => p.Physical));
+        Assert.Equal(250, body.Ledger!.Balances["metals"].Expected);
         Assert.False(state.Ship(rover.Id, region, next, "metals", 10).Success);
         sim.Advance(rover.ArrivalGameHour!.Value + 1);
         Assert.Empty(rover.Cargo);
         Assert.Empty(body.Surface);
         Assert.Equal(250, body.Total("metals"));
         Assert.Equal(10, body.At(next)!.Available("metals"));
+        Assert.Equal(250, agency.Positions("earth", "metals").Sum(p => p.Physical));
+        Assert.Equal(250, body.Ledger.Balances["metals"].Expected);
     }
 
     [Fact]
@@ -638,7 +642,10 @@ public class SupplyTests
         Assert.Equal(20, body.Losses[id]["metals"], 8);
         Assert.True(state.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
         Assert.Equal(150, body.Total("metals"));
+        Assert.Equal(230, agency.Positions("earth", "metals").Sum(p => p.Physical), 8);
+        Assert.Equal(20, body.Ledger!.Balances["metals"].Lost, 8);
         sim.Advance(2);
+        Assert.Equal(230, body.Ledger.Balances["metals"].Expected, 8);
         Assert.Empty(body.Recovery);
         Assert.Equal(230, body.Total("metals"), 8);
     }

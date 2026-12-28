@@ -218,7 +218,7 @@ public sealed partial class CampaignState
         if (stationed >= capacity)
             return new RoverActionResult(RoverActionStatus.NoCapacity, $"{facilityName} is full");
 
-        if (!TryPay(model.Cost, out var error, (ulong)facilities[0].ParentHex))
+        if (!TryPay(model.Cost, out var error, (ulong)facilities[0].ParentHex, reason: "Vehicle purchase", installation: facilities[0].Id))
             return new RoverActionResult(RoverActionStatus.CannotAfford, error);
 
         var speed = speedKmh ?? model.SpeedKmh;
@@ -486,7 +486,8 @@ public sealed partial class CampaignState
             !DepotLand(tile, hexOrdinal, localCenter))
             return PlacementResult.FailLocal("Select a land site for the founding depot.", result.LocalFootprint);
         var stores = regional && Meta.Economy is { } body ? ConstructionStores(body, hex).ToArray() : null;
-        if (!TryPay(def.Cost, out var paymentError, hex, stores, preview))
+        var installation = preview ? Guid.Empty : Guid.NewGuid();
+        if (!TryPay(def.Cost, out var paymentError, hex, stores, preview, "Construction", installation))
             return PlacementResult.FailLocal(paymentError, result.LocalFootprint);
         if (preview) return result;
 
@@ -496,6 +497,7 @@ public sealed partial class CampaignState
 
         GetRegion(regionIndex).Add(new BuildingInstance
         {
+            Id = installation,
             DefId = def.Id,
             ParentHex = tile.Cells[hexOrdinal],
             LocalCenter = localCenter,
@@ -517,9 +519,10 @@ public sealed partial class CampaignState
     /// when any line is short, so a refused placement changes no state.
     /// </summary>
     private bool TryPay(IReadOnlyDictionary<string, double> cost, out string error, ulong hex = 0,
-        Inventory[]? stores = null, bool preview = false)
+        Inventory[]? stores = null, bool preview = false, string reason = "Consumption", Guid? installation = null)
     {
         var body = Meta.Economy;
+        var destination = hex;
         if (body != null && (hex == 0 || body.Depot.Hex == 0)) hex = body.Depot.Hex;
         foreach (var (resource, amount) in cost)
         {
@@ -559,8 +562,8 @@ public sealed partial class CampaignState
                 continue;
             }
 
-            if (stores != null) AgencyBodyState.Spend(stores, resource, amount);
-            else if (body != null) body.Spend(hex, resource, amount);
+            if (body != null) AgencyBodyState.Spend(stores ?? body.Local(hex), resource, amount,
+                reason, installation, new(MaterialPlace.Consumed, destination, installation));
             else Meta.Stockpile[resource] -= amount;
         }
 
@@ -983,7 +986,8 @@ public sealed partial class CampaignState
             if (building.Paused)
                 continue;
 
-            if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _, (ulong)building.ParentHex))
+            if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _, (ulong)building.ParentHex,
+                reason: "Maintenance", installation: building.Id))
             {
                 building.Status = BuildingStatus.Idle;
                 building.StatusReason = "maintenance unpaid";

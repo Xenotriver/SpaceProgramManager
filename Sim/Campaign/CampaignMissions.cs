@@ -100,7 +100,7 @@ public sealed partial class CampaignState
         if (enginePresetId is null)
         {
             if (body == null) Meta.Stockpile[counter] -= amount;
-            else body.Spend(body.Site(hex), counter, amount);
+            else AgencyBodyState.Spend(body.Local(body.Site(hex)), counter, amount, "Contract delivery");
         }
         else
         {
@@ -217,7 +217,7 @@ public sealed partial class CampaignState
         var effect = choice.Effect;
         if (Meta.Economy is { } body && effect.Stockpile.Count != 0 &&
             !body.Depot.TryChange(effect.Stockpile.Select(p =>
-                KeyValuePair.Create(p.Key, Math.Max(-body.Depot.Available(p.Key), p.Value)))))
+                KeyValuePair.Create(p.Key, Math.Max(-body.Depot.Available(p.Key), p.Value))), "Event effect"))
             return new EventActionResult(EventActionStatus.StorageBlocked, "Local storage unavailable.");
         Meta.Credits = Math.Max(0.0, Meta.Credits + effect.Credits);
         Meta.SciencePoints = Math.Max(0.0, Meta.SciencePoints + effect.Science);

@@ -203,6 +203,31 @@ An outage after issue leaves the batch interrupted with its buffer intact.
 An Earth purchase reserves one compatible store at the destination, trying
 the depot first. Cancellation releases that same reservation.
 
+## Material history
+
+Open **F4 → Materials** and select a resource at the bottom of the window.
+The default scope is the current hex. Choose a local installation, its district
+or the active body. A district uses current headquarters assignments. A history
+line appears if either endpoint matches. Use **Older** and **Newer** to page
+through the last 512 entries per body. The body balance covers the full campaign,
+including the opening inventory of a migrated save.
+
+Physical quantities include inaccessible stock, production buffers, recovery
+lots, terminal buffers and loaded cargo. Reserved inputs remain in storage.
+Only unreserved stock in accessible stores is free. Future output capacity and
+scheduled deliveries add nothing. A surface shipment counts at its receiving
+hex once loaded. Space freight leaves the source balance at departure and
+enters the destination body in transit. An Earth purchase enters the balance
+when it reaches a dock. Conversions consume inputs and create outputs in each
+resource's native unit.
+
+**Inspect local shortages** in Inventory opens the report. Expand a warning
+to see reservations, order IDs and delivery locations. The report shows the
+largest current gap per hex and resource across SOM minimums and batches
+waiting for inputs. Warnings cover all resources in scope, even when the
+history filter selects another item. A pending delivery does not close a
+physical shortfall until the stock is available.
+
 ## Scope still open
 
 - C0 terminal service and recipe balancing are provisional. Individual equipment

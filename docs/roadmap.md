@@ -34,6 +34,10 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented. [Technician assignments](m8-supply.md#recovery), partial
   storage and separate lots survive interruptions and reloads. SupplyTests
   also covers multi-store reservations and recovery from destroyed smelters.
+- [M8.C0.5 · Material history](https://github.com/Xenotriver/SpaceProgramManager/issues/53)
+  implemented. [F4 Materials](m8-supply.md#material-history) shows physical
+  balances, filtered movements and live shortage details. `MaterialLedgerTests`
+  covers reservations, transit, conversion, rollover and v10 migration.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled

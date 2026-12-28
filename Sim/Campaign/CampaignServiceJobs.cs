@@ -123,7 +123,7 @@ public sealed partial class CampaignState
         if (kind == ServiceKind.Upgrade && !IsTechUnlocked("smelting"))
             return (false, "Requires smelting research.");
         var cost = ServiceCost(building, kind);
-        if (!TryPay(cost, out var error, (ulong)building.ParentHex)) return (false, error);
+        if (!TryPay(cost, out var error, (ulong)building.ParentHex, reason: kind.ToString(), installation: building.Id)) return (false, error);
         if (charge == null && building.Service.Pending?.Kind == kind)
             WithdrawServiceRequest(region, building, cost["credits"]);
         charge?.Invoke(cost["credits"]);

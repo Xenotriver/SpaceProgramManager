@@ -35,6 +35,10 @@ public sealed partial class AgencyBodyState
     {
         if (CollectedLots.Contains(job.Lot) || Recovery.Any(r => r.Lot == job.Lot)) return;
         Recovery.Add(job);
+        if (job.Kind != RecoveryKind.StoredGoods)
+            foreach (var (item, amount) in job.Materials)
+                Ledger?.Move(item, amount, job.Kind.ToString(), new(MaterialPlace.External, job.Hex),
+                    new(MaterialPlace.Recovery, job.Hex, job.Installation), job.Installation);
         if (!SuspendedCrews.Contains(job.Hex) && At(job.Hex) != null)
             Technician(job.Hex).Assignment ??= job.Lot;
     }
@@ -103,6 +107,9 @@ public sealed partial class AgencyBodyState
         if (!Orders.Remove(building.Id, out var order)) return;
         var hex = (ulong)building.ParentHex;
         foreach (var store in Inventories()) store.Release(order.Id);
+        foreach (var (item, amount) in order.Buffer)
+            Ledger?.Move(item, amount, "Interrupted batch", new(MaterialPlace.Batch, hex, building.Id),
+                new(MaterialPlace.Recovery, hex, building.Id), building.Id);
         if (order.Buffer.Count != 0)
             QueueRecovery(new(building.Id, hex, hour + 1, order.Buffer, RecoveryKind.StoredGoods)
                 { RemainingHours = 1 });
@@ -143,7 +150,8 @@ public sealed partial class AgencyBodyState
                         take = Math.Min(take, (max - Inventory.Mass(store.Stock)
                             - store.Holds.Values.Sum(h => Inventory.Mass(h.Outputs))) / item.Kg);
                     if (item.Unit == "units") take = Math.Floor(take);
-                    if (take > 0 && store.TryChange([new(id, take)])) job.Materials[id] -= take;
+                    if (take > 0 && store.TryChange([new(id, take)], "Recovered", job.Installation,
+                        new(MaterialPlace.Recovery, job.Hex, job.Installation))) job.Materials[id] -= take;
                 }
             }
             if (job.Materials.Values.Any(n => n > 0)) continue;

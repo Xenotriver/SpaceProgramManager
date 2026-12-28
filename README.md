@@ -25,7 +25,9 @@ has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
 dock and the progress of unloading. Use **F4 → Logistics** at the receiving
 site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars).
 In **F4 → Inventory**, assign a technician to a [recovery job](docs/m8-supply.md#recovery)
-or pause work while keeping its progress.
+or pause work while keeping its progress. **F4 → Materials** shows the
+[material balance and order history](docs/m8-supply.md#material-history)
+and identifies reservations and incoming deliveries behind shortages.
 The [supply guide](docs/m8-supply.md) covers local stock, orders,
 freight, energy, mining and current limitations. Earlier slots remain archived.
 

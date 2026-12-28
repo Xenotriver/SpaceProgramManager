@@ -148,7 +148,7 @@ public sealed partial class CampaignState
                 MaintenanceActionStatus.UnknownCause, $"unknown failure cause: {failure.Cause}");
 
         var cost = LocalRepairCost(building, cause, failure);
-        if (!TryPay(cost, out var error, (ulong)building.ParentHex))
+        if (!TryPay(cost, out var error, (ulong)building.ParentHex, reason: "Repair", installation: building.Id))
             return new MaintenanceActionResult(MaintenanceActionStatus.CannotAfford, error);
 
         if (recordCharge == null) WithdrawServiceRequest(regionIndex, building, cost["credits"]);

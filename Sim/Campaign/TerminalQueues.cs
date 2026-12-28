@@ -81,6 +81,9 @@ public sealed partial class AgencyCampaign
             };
             if (!buffer.TryChange(s.Manifest)) throw new InvalidDataException("Invalid terminal manifest.");
             h.Buffer = buffer;
+            foreach (var (item, amount) in s.Manifest)
+                Body(s.Destination).Ledger?.Move(item, amount, "Market arrival",
+                    new(MaterialPlace.External, 0), new(MaterialPlace.Terminal, s.Hex), s.Id);
         }
         var start = Math.Max(Math.Max(freeAt, s.Arrival), h.LastHour);
         h.LastHour = GameTimeHours;

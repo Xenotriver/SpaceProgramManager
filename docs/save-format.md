@@ -96,6 +96,22 @@ all input lines and one output location. Interrupted batches retain issued
 inputs. The receiving inventory for an Earth order is identified by its
 unique hold at the destination hex, including older depot-only orders.
 
+### M8.C0.5 Material history (additive v10)
+
+Each body can carry a `ledger` with `balances` by resource (opening, received,
+used including exports, lost) and a FIFO `history` of at most 512 entries.
+Entries retain game hours, resource, amount, reason, endpoints and an optional
+order ID. Endpoints identify the location kind, hex, optional installation
+and remote body. Internal transfers and holds have no net effect on totals.
+Current physical quantities always come from simulation state. Shortage
+details are derived on request.
+
+For a missing ledger, after ordinary v10 validation and queue migration,
+use physical quantities as the opening balance, including active manifests,
+buffers and recovery lots exactly once. Start with empty history and persist
+on the next normal save. Reject invalid quantities, times, location kinds and
+oversized histories. Existing generation, bake and body-shard checks still apply.
+
 ## Historical M7.C15 hydrology
 
 M7.C15 used root v9 when creating agencies with matching Earth river data. The

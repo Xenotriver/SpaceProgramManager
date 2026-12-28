@@ -19,7 +19,7 @@ public sealed partial class AgencyBodyState
 
     internal void Deploy(Inventory store, ulong hex)
     {
-        store.Hex = hex;
+        Track(store).Hex = hex;
         if (store != Depot) Outposts.Add(hex, store);
         Grid.Batteries.TryAdd(hex, new Battery { CapacityKwh = 1000, EnergyKwh = 100, MaxKw = 100 });
     }
@@ -107,6 +107,7 @@ public sealed partial class AgencyCampaign
         if (campaign.Bodies.TryGetValue("earth", out var earth))
             foreach (var (resource, amount) in CampaignDefaults.StartingStockpile)
                 earth.Stockpile.Add(resource, amount);
+        campaign.BindLedgers();
         return campaign;
     }
 
@@ -187,7 +188,7 @@ public sealed partial class AgencyCampaign
             reason = $"Fuelling requires {fuel:N0} local chemicals.";
             return false;
         }
-        body.Spend(body.Site(hex), "chemicals", fuel);
+        AgencyBodyState.Spend(body.Local(body.Site(hex)), "chemicals", fuel, "Fuelling", proposed.Id);
         foreach (var unit in selected) body.Move(unit, EquipmentStatus.Installed, "Installed", proposed.Id);
         body.Register(EquipmentKind.Launcher, proposed.Name, hex, proposed.Id, "Assembled");
         body.Launchers.Add(proposed);

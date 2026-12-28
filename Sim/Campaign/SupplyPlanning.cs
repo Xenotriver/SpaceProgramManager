@@ -26,7 +26,7 @@ public sealed partial class AgencyCampaign
         if (TerminalUpgrade(hex, kind) is not { Affordable: true } upgrade) return false;
         int i = Terminals.FindIndex(t => t.Hex == hex && t.Kind == kind);
         Credits -= upgrade.Credits;
-        Body("earth").At(hex)!.Stock["metals"] -= upgrade.Metals;
+        AgencyBodyState.Spend([Body("earth").At(hex)!], "metals", upgrade.Metals, "Terminal upgrade");
         var site = new TerminalFacility(hex, kind, upgrade.Level, GameTimeHours + 720);
         if (i < 0) Terminals.Add(site);
         else Terminals[i] = site;

@@ -58,7 +58,7 @@ public sealed partial class CampaignState
         {
             if (Meta.Economy is { } body)
             {
-                if (!body.Depot.TryChange(new Dictionary<string, double> { [id] = amount - body.Stockpile.GetValueOrDefault(id) }))
+                if (!body.Depot.TryChange([new(id, amount - body.Stockpile.GetValueOrDefault(id))], "Sandbox adjustment"))
                 {
                     message = "Test amount conflicts with depot capacity, reservations or units.";
                     return false;

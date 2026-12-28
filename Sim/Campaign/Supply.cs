@@ -124,7 +124,10 @@ public sealed partial class AgencyCampaign
             if (s.Stage == ShipmentStage.Scheduled)
             {
                 var source = Body(s.Source).Depot;
-                if (!source.Issue(s.Id, out _)) continue;
+                if (!source.Issue(s.Id, out _, new(MaterialPlace.External, s.Hex, Body: s.Destination))) continue;
+                foreach (var (item, amount) in s.Manifest)
+                    Body(s.Destination).Ledger?.Move(item, amount, "Freight departure",
+                        new(MaterialPlace.External, s.Origin, Body: s.Source), new(MaterialPlace.Freight, s.Hex), s.Id);
                 source.Release(s.Id);
                 s.Stage = ShipmentStage.InTransit;
             }
@@ -138,14 +141,17 @@ public sealed partial class AgencyCampaign
                 target = body.Depot.Hex == 0 ? body.Depot : new Inventory();
                 var cargo = new Dictionary<string, double>(s.Manifest);
                 cargo["module"]--;
-                if (!target.TryChange(cargo)) continue;
+                if (!body.Track(target).TryChange(cargo, "Freight arrival", s.Id,
+                    new(MaterialPlace.Freight, s.Hex), s.Hex)) continue;
+                body.Ledger?.Move("module", 1, "Depot deployment", new(MaterialPlace.Freight, s.Hex),
+                    new(MaterialPlace.Consumed, s.Hex), s.Id);
                 body.Deploy(target, s.Hex);
             }
             else
             {
                 if (!target.Holds.ContainsKey(s.Id) && (s.Manifest.GetValueOrDefault("module") < 1
                     || !target.Reserve(s.Id, [], s.Manifest))) continue;
-                if (!target.Receive(s.Id)) continue;
+                if (!target.Receive(s.Id, new(MaterialPlace.Freight, s.Hex))) continue;
             }
             CompleteShipment(s);
         }
@@ -229,10 +235,11 @@ public sealed partial class CampaignState
             target.Release(id);
             return result;
         }
-        if (body.At(hex) == null) body.Outposts.Add(hex, target);
+        if (body.At(hex) == null) body.Outposts.Add(hex, body.Track(target));
         foreach (var (resource, amount) in items)
         {
             source.Stock[resource] -= amount;
+            body.Ledger?.Move(resource, amount, "Loaded", source.Location, new(MaterialPlace.Vehicle, hex), id);
             rover.Cargo.Add(resource, amount);
         }
         if (unit != null) body.Move(unit, EquipmentStatus.InTransit, "Loaded", id);
@@ -264,7 +271,7 @@ public sealed partial class CampaignState
             if (order.EquipmentId != null && (unit?.Status != EquipmentStatus.InTransit || !body.CanHandle(order.Hex))) continue;
             if (order.UnloadHour > Meta.GameTimeHours || body.At(order.Hex) is not { } store || !store.Holds.TryGetValue(order.Id, out var hold)
                 || !rover.Cargo.OrderBy(p => p.Key).SequenceEqual(hold.Outputs.OrderBy(p => p.Key))
-                || !store.Receive(order.Id)) continue;
+                || !store.Receive(order.Id, new(MaterialPlace.Vehicle, order.Hex))) continue;
             if (unit != null) body.Move(unit, EquipmentStatus.Stored, "Unloaded", order.Id, order.Hex);
             rover.Cargo.Clear();
             body.Surface.Remove(order);

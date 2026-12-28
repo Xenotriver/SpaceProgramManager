@@ -42,11 +42,12 @@ public sealed partial class AgencyCampaign
             return false;
         }
         Credits -= credits;
-        AgencyBodyState.Spend(stores, "metals", metals);
-        if (electronics > 0) AgencyBodyState.Spend(stores, "electronics", electronics);
+        var orderId = Guid.NewGuid();
+        AgencyBodyState.Spend(stores, "metals", metals, "Part production", orderId);
+        if (electronics > 0) AgencyBodyState.Spend(stores, "electronics", electronics, "Part production", orderId);
         // A single factory produces one part at a time; each queued order is FIFO.
         var hoursPerUnit = kind == ProducedPartKind.Tank ? 24 : 48;
-        body.PartOrders.Add(new PartProductionOrder(Guid.NewGuid(), kind, partId,
+        body.PartOrders.Add(new PartProductionOrder(orderId, kind, partId,
             quantity, hoursPerUnit * quantity, hex));
         reason = "Production order queued and paid.";
         return true;

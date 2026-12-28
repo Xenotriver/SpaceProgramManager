@@ -80,7 +80,7 @@ public sealed partial class CampaignState
 
         var bill = AssemblyCost(structureMassKg, propellantMassKg);
         if (!TryPay(new Dictionary<string, double>
-            { ["metals"] = bill.Metals, ["chemicals"] = bill.Chemicals }, out message, hex)) return false;
+            { ["metals"] = bill.Metals, ["chemicals"] = bill.Chemicals }, out message, hex, reason: "Rocket assembly")) return false;
 
         rocket = new RocketState(Guid.NewGuid(), preset.Id, structureMassKg, propellantMassKg, diameterM);
         if (body != null)
