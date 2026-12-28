@@ -38,6 +38,10 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented. [F4 Materials](m8-supply.md#material-history) shows physical
   balances, filtered movements and live shortage details. `MaterialLedgerTests`
   covers reservations, transit, conversion, rollover and v10 migration.
+- [M8.C0.6 · Supply calibration](https://github.com/Xenotriver/SpaceProgramManager/issues/54)
+  implemented. [Terminal comparisons](m8-supply.md#choosing-a-terminal) and
+  [first production](m8-supply.md#first-earth-smelt) are covered by
+  `SupplyCalibrationTests`. Earth lab and smelter costs now fit a remote start.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled

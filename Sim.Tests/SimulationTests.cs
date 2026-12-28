@@ -864,7 +864,7 @@ public class SimulationTests
         private const int RegionResolution = 3;
         private readonly string _bodyKey;
 
-        public Fixture(string bodyKey = "sim-test")
+        public Fixture(string bodyKey = "sim-test", string biomeId = "test.buildable")
         {
             _bodyKey = bodyKey;
             Region = HexGrid.FromLatLon(0.41590091884368713, 0.23004777276206262, RegionResolution);
@@ -888,7 +888,7 @@ public class SimulationTests
 
             Root = Path.Combine(Path.GetTempPath(), "spm-sim-tests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(Root, _bodyKey));
-            Save();
+            Save(biomeId);
         }
 
         public H3Index Region { get; }
@@ -925,7 +925,7 @@ public class SimulationTests
             }
         }
 
-        private void Save()
+        private void Save(string biomeId)
         {
             var biomes = new byte[Cells.Count];
             var elevations = new short[Cells.Count];
@@ -965,7 +965,7 @@ public class SimulationTests
                 tilesFile = "fine.bin",
                 biomes = new object[]
                 {
-                    new { code = 0, id = "test.buildable", displayName = "Buildable", elevationRank = 1, buildable = true },
+                    new { code = 0, id = biomeId, displayName = "Buildable", elevationRank = 1, buildable = true },
                 },
                 sources = new Dictionary<string, string>(),
                 regions = new object[]

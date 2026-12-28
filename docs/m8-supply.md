@@ -99,6 +99,71 @@ both limits by level + 1 and divides the interval and freight rate by
 the same factor. Service lasts 720 game hours and renewal costs 5,000
 credits. On expiry, only locally available civilian service remains.
 
+### Choosing a terminal
+
+Civilian examples assume empty queues, an accessible depot, booking at hour
+zero and 15-minute simulation steps. Times include unloading. Check the
+actual due date in **F4 → Terminals** since departures follow fixed slots.
+
+| Use | Order | Mass / volume | Cost | Fully received |
+|---|---|---:|---:|---:|
+| Air for an emergency | 5 spare parts | 5 kg / 10 L | 275 cr | 6.25 h |
+| Rail for routine supplies | 5 spare parts | 5 kg / 10 L | 185 cr | 24.25 h |
+| Rail for a daily batch | 8,000 kg metals | 8,000 kg / 1,600 L | 136,100 cr | 32 h |
+| Port for bulk purchases | 40,000 kg metals | 40,000 kg / 8,000 L | 520,100 cr | 213 h |
+
+Air saves 18 hours for 90 cr in the parts example. Two modules weigh
+500 kg but need 1,600 L, so they cannot fly together. Five consecutive
+rail orders deliver the same 40 tonnes as one ship by hour 128 for
+680,500 cr. Choose the ship if waiting another 85 hours is worth 160,400 cr.
+
+The 10,000 L starting depot holds 612.5 L of initial supplies. Its remaining
+9,387.5 L fits 46,937 whole kg of metals. A general warehouse adds 2,500 L
+for compatible goods. A cryogenic farm has 600 L. Each booking needs one
+receiver. The displayed whole-unit limit accounts for dock mass and volume,
+storage class, damage and existing holds before the credit check. A depot
+with 400 L free and a warehouse with 500 L free cannot jointly accept a
+single 800 L module.
+
+| Level | Upgrade cost | Interval and freight rate | Mass and volume limits |
+|---|---:|---:|---:|
+| 1 | 250,000 cr + 20 kg metals | 1/2 | ×2 |
+| 2 | 500,000 cr + 40 kg metals | 1/3 | ×3 |
+| 3 | 750,000 cr + 60 kg metals | 1/4 | ×4 |
+
+Each multiplier is relative to civilian service. A level 1 rail delivery of
+8,000 kg metals costs 108,000 cr, saving 28,100 cr per load. Nine such loads
+cover the cash build cost within the first 720 h if stock is used between
+deliveries. A later 5,000 cr renewal costs less than one load's savings.
+This comparison excludes the value of the 20 kg construction materials.
+For isolated small orders, prefer available civilian terminals.
+
+### First Earth smelt
+
+The Earth lab costs 1,500,000 cr and the Earth smelter costs 5,000,000 cr.
+Their previous combined price of 30,000,000 cr exceeded the starting
+10,000,000 cr before power or logistics. Other bodies retain their prices.
+Material requirements, research gates, construction times and starting
+inventory are unchanged.
+
+`SupplyCalibrationTests` uses flat, sunny inland plains without civilian
+service. Use the same site for every installation. Times count from start.
+
+1. Found the depot. Place two large solar arrays at (-2, 0) and (2, -2)
+   and the lab at (0, 0). The remaining budget is 7,500,000 cr.
+2. Use the paid founding rail delivery for 10 kg ore (270 cr). At hour 25,
+   build level 1 rail. Book 400 kg metals, 50 kg electronics and 80 kg
+   composites in that order. The three bookings cost 7,155 cr together.
+   They arrive at hours 36, 48 and 60. By hour 61 all holds have cleared.
+3. At hour 720 spend 40 science on Nuclear Power and 90 on Smelting.
+   Place the smelter at (0, 2). The remaining budget is 2,242,575 cr.
+   The first service period covers all four shipments. Renewal is optional
+   until another agency shipment is needed.
+4. After 1,344 hours of construction, choose **F4 → Industry → Smelt ore**.
+   Allow two powered hours. Within a day the reference site has 48 kg metals
+   (40 remaining plus 8 produced), 2 kg minerals, no ore and no open holds.
+   Solar output, local terrain and interruptions can change these times.
+
 ## Unloading and queues
 
 Each Earth site has one dock per transport mode. Orders on a dock use
@@ -230,7 +295,7 @@ physical shortfall until the stock is available.
 
 ## Scope still open
 
-- C0 terminal service and recipe balancing are provisional. Individual equipment
+- C0 recipe balancing remains provisional. Individual equipment
   transfers currently use surface routes only.
 - C1 supports direct rover or barge trips. Multi-leg transshipment,
   cost-ranked route selection, dedicated flow overlays and forecast-based

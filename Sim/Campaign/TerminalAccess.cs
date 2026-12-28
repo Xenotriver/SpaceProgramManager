@@ -61,6 +61,8 @@ public sealed record PurchaseQuote(TerminalAccess Access, Settlement? City, doub
     double Price, double Arrival, string? Blocked)
 {
     public bool Allowed => Blocked == null;
+    /// <summary>Whole resource units fitting one dock and one receiver, before budget checks.</summary>
+    public double BatchLimit { get; init; }
 }
 
 public sealed partial class AgencyCampaign
@@ -108,6 +110,13 @@ public sealed partial class AgencyCampaign
         var previous = Shipments.Where(s => s.Terminal == kind && s.Hex == hex)
             .Select(s => s.Arrival).DefaultIfEmpty(0).Max();
         var due = (Math.Floor(Math.Max(previous, GameTimeHours) / hours) + 1) * hours;
+        double batchLimit = 0;
+        if (blocked == null && target is { Accessible: true } && (capacity.Storage & def.Storage) != 0)
+        {
+            // A booking is never split across stores. Holds already reduce each receiver's free space.
+            var room = earth.Local(hex).Max(store => store.ReceivingLimit(def));
+            batchLimit = Math.Floor(Math.Min(Math.Min(kg / def.Kg, litres / def.Litres), room) + 1e-9);
+        }
         if (blocked == null)
         {
             if (target == null) blocked = "A local depot or receiving store is required.";
@@ -118,6 +127,6 @@ public sealed partial class AgencyCampaign
             else if (!earth.Local(hex).Any(s => s.CanReserveCapacity(new() { [resource] = quantity })))
                 blocked = "Insufficient compatible storage.";
         }
-        return new(access, city, fee, price, due, blocked);
+        return new(access, city, fee, price, due, blocked) { BatchLimit = batchLimit };
     }
 }

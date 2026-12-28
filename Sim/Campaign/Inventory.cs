@@ -89,6 +89,18 @@ public sealed class Inventory
 
     internal bool CanReceive => Accessible && Fits([]);
 
+    internal double ReceivingLimit(ResourceDefinition resource)
+    {
+        if (!CanReceive || (Storage & resource.Storage) == 0) return 0;
+        var limit = (FreeLitres ?? double.PositiveInfinity) / resource.Litres;
+        if (MaxKg is { } kg)
+        {
+            var free = kg - Mass(Stock) - Holds.Values.Sum(h => Mass(h.Outputs));
+            limit = Math.Min(limit, free / resource.Kg);
+        }
+        return Math.Max(0, limit);
+    }
+
     private bool Fits(Dictionary<string, double> extra) =>
         !Exceeds(Occupied + Reserved + Volume(extra), MaxLitres * CapacityFraction)
         && !Exceeds(Mass(Stock) + Holds.Values.Sum(r => Mass(r.Outputs)) + Mass(extra), MaxKg);

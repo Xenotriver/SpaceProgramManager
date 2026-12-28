@@ -57,6 +57,15 @@ public partial class Main
         row.AddChild(new Label { Text = "Quantity" });
         row.AddChild(amount);
         string Item() => resource.GetItemText(resource.Selected);
+        // Upgraded docks and compressed gases can exceed the old input ceiling.
+        void UpdateAmountLimit()
+        {
+            if (key != "earth") return;
+            var largest = Enum.GetValues<Terminal>().Max(t => agency.QuotePurchase(hex, t, Item(), 1).BatchLimit);
+            amount.MaxValue = Math.Max(50000, largest);
+        }
+        resource.ItemSelected += _ => UpdateAmountLimit();
+        UpdateAmountLimit();
         var saving = _campaignService.Store != null;
         var message = new Label { Text = saving
             ? "Changes are saved on success. Close this window to resume."
@@ -146,6 +155,7 @@ public partial class Main
         {
             var terminals = Page("Terminals");
             Note(terminals, "Civilian service covers the city and adjacent land. Search by city with / on the globe.");
+            Note(terminals, "One order must fit a single store. Agency upgrades include 720 h of service. Renewal costs 5,000 cr.");
             foreach (var terminal in Enum.GetValues<Terminal>())
             {
                 terminals.AddChild(new HSeparator());
@@ -167,6 +177,8 @@ public partial class Main
                 if (offer.Access != TerminalAccess.Unavailable)
                 {
                     Note(terminals, $"Every {hours:N1} h   ·   {kg:N0} kg / {litres:N0} L   ·   {offer.Fee:N0} cr access + 10 cr/unit + {rate:0.##} cr/kg");
+                    var load = new Label();
+                    terminals.AddChild(load);
                     var handling = new Label();
                     terminals.AddChild(handling);
                     var order = ActionButton(terminals, "", () => agency.Purchase(hex, terminal, Item(), amount.Value));
@@ -174,6 +186,8 @@ public partial class Main
                     {
                         var quote = agency.QuotePurchase(hex, terminal, Item(), amount.Value);
                         var def = Sim.Campaign.Resources.Catalogue[Item()];
+                        load.Text = $"Load   {amount.Value * def.Kg:N2} kg / {amount.Value * def.Litres:N2} L" +
+                            $"   ·   Fits per order   {quote.BatchLimit:N0} {def.Unit} before budget";
                         const double step = Sim.Time.SimulationClock.FixedStepHours;
                         var minutes = 60 * step * Math.Ceiling(amount.Value / capacity.UnitsPerHour(def) / step);
                         handling.Text = $"Unload   {capacity.KgPerHour:N0} kg/h   ·   {capacity.LitresPerHour:N0} L/h" +

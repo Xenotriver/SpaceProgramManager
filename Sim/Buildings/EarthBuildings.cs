@@ -21,6 +21,14 @@ public static class EarthBuildings
         var translated = MoonBuildings.All
             .Select(def => def with
             {
+                // Earth can source civil works locally. Keep the off-world material
+                // bills and technology gates, but fit the first chain into 10M cr.
+                Cost = def.Id switch
+                {
+                    "science_lab" => new Dictionary<string, double>(def.Cost) { ["credits"] = 1_500_000 },
+                    "smelter" => new Dictionary<string, double>(def.Cost) { ["credits"] = 5_000_000 },
+                    _ => def.Cost
+                },
                 AllowedBiomeIds = Translate(def.AllowedBiomeIds),
                 ForbiddenBiomeIds = Translate(def.ForbiddenBiomeIds),
             })
