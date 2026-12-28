@@ -968,8 +968,8 @@ public partial class ManagementView : Node2D
         var groups = _campaign!.Buildings(_tile.Entry.Index).GroupBy(b => (ulong)b.ParentHex)
             .Where(g => _ordinalByIndex.ContainsKey(g.Key)).ToArray();
         Vector2 Center(int i) => ToScreen(_isoCenters[i], scale);
-        _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g), Center(_ordinalByIndex[g.Key]))),
-            _cities, Center, _cellRadius * scale, CameraDegrees);
+        _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g), _ordinalByIndex[g.Key])),
+            _cities, _corners, Center, _cellRadius * scale, CameraDegrees);
         foreach (var group in groups)
         {
             if (!_ordinalByIndex.TryGetValue(group.Key, out var ordinal))

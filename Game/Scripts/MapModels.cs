@@ -72,8 +72,19 @@ internal sealed class MapModels(Node2D map)
     /// <summary>True while a 3D model is actually drawn on the current map frame.</summary>
     public bool Shown(ulong hex) => _shown.Contains(hex);
 
-    public void Draw(CampaignState campaign, IEnumerable<(BuildingInstance Building, Vector2 Center)> sites,
-        CityMarkers cities, Func<int, Vector2> screenForCell, float radius, int? isoDegrees = null)
+    private static float CellYaw(Vector2[] corners)
+    {
+        var orientation = new HexOrientation();
+        for (var i = 0; i < corners.Length; i++)
+        {
+            var edge = corners[(i + 1) % corners.Length] - corners[i];
+            orientation.AddEdge(edge.X, edge.Y);
+        }
+        return orientation.Yaw;
+    }
+
+    public void Draw(CampaignState campaign, IEnumerable<(BuildingInstance Building, int Cell)> sites,
+        CityMarkers cities, Vector2[][] corners, Func<int, Vector2> screenForCell, float radius, int? isoDegrees = null)
     {
         _shown.Clear();
         _sites.Clear();
@@ -105,7 +116,7 @@ internal sealed class MapModels(Node2D map)
             return new Vector3(offset.X, 0f, offset.Y / sinPitch);
         }
 
-        foreach (var (building, center) in sites)
+        foreach (var (building, cell) in sites)
         {
             if (building.Span != null)
                 continue;
@@ -141,8 +152,9 @@ internal sealed class MapModels(Node2D map)
             if (view.Model is null || view.Tier < 0)
                 continue;
 
+            var center = screenForCell(cell);
             var projected = view.Bounds.ToScreenRect(center);
-            // Linked modules can rotate to any socket facing; a projected sphere covers every yaw.
+            // A projected sphere covers every local cell orientation.
             var padded = projected.Grow(Mathf.Max(CullPaddingPixels, view.CullRadius));
             if (!cullRect.Intersects(padded))
                 continue;
@@ -153,8 +165,7 @@ internal sealed class MapModels(Node2D map)
                 Model = view.Model,
                 Tier = view.Tier,
                 Origin = origin,
-                Yaw = baseYaw,
-                Transform = MakeTransform(origin, baseYaw, unit),
+                Yaw = baseYaw + CellYaw(corners[cell]),
             };
 
             _siteIndex[hex] = _sites.Count;
@@ -176,8 +187,10 @@ internal sealed class MapModels(Node2D map)
                 {
                     if (_shown.Contains(hex)) continue;
                     var center = screenForCell(index);
-                    if (cullRect.Intersects(bounds.ToScreenRect(center)))
-                        AddInstance(key, MakeTransform(OriginFor(center), baseYaw, cityUnit));
+                    var yaw = baseYaw + CellYaw(corners[index]);
+                    var rotated = ModelProjection.Project(city.Bounds, cityUnit, pitch, yaw);
+                    if (cullRect.Intersects(rotated.ToScreenRect(center)))
+                        AddInstance(key, MakeTransform(OriginFor(center), yaw, cityUnit));
                 }
             }
         }
@@ -194,9 +207,9 @@ internal sealed class MapModels(Node2D map)
                 || !to.Model.TryPort(connection.End.Index, out _))
                 continue;
 
-            // All sockets of one module share its north-relative yaw, so repeated links agree.
-            from.Yaw = baseYaw + (float)connection.Start.Yaw;
-            to.Yaw = baseYaw + (float)connection.End.Yaw;
+            var delta = to.Origin - from.Origin;
+            from.Yaw = HexOrientation.FaceSocket(from.Yaw, connection.Start.Index, delta.X, delta.Z);
+            to.Yaw = HexOrientation.FaceSocket(to.Yaw, connection.End.Index, -delta.X, -delta.Z);
             _sites[fromIndex] = from;
             _sites[toIndex] = to;
             _links.Add(new LinkDraw(fromIndex, toIndex, connection.Start.Index, connection.End.Index));

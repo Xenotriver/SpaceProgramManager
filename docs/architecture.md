@@ -31,6 +31,12 @@ runs when no models are visible. Status pins return to their centred normal form
 model is not shown. Simulation and status markers work without either model source, and the
 renderer uses the same socket ordering as the simulation.
 
+`HexOrientation` fits the model base to the cell's tangent-plane edges before
+camera rotation and relief. It averages edge angles modulo 60° by length,
+including split edges at H3 face boundaries. Linked modules use an equivalent
+60° turn to point the assigned socket at the neighbour. The fit only rotates
+the model, so irregular cells can still have uneven margins.
+
 `CityMarkers` indexes Earth settlement sites in Region, Management and Area.
 `MapModels` batches `res://Models/City.glb` with the same camera, yaw and cell
 anchors as buildings, retaining the previous city scale. A visible building model

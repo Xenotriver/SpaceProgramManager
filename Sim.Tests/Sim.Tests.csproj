@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Sim\Sim.csproj" />
     <Compile Include="..\Game\Scripts\ReliefMath.cs" Link="ReliefMath.cs" />
+    <Compile Include="..\Game\Scripts\HexOrientation.cs" Link="HexOrientation.cs" />
   </ItemGroup>
 
 </Project>

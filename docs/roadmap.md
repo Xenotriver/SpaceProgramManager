@@ -42,7 +42,8 @@ now places central installations and displays kit models with batched
 screen-space LOD in Region, isometric Colony and Area views. Model lookup
 prefers `Game/Models` LOD tiers and falls back to the optional external kit;
 below the LOD cutoff the maps keep their 2D status pins. Earth settlement sites
-share the building renderer and camera rotation across those maps. Adjacent modules share
+share the building renderer across those maps. Both cities and modules follow
+local H3 edge orientation in flat and isometric views. Adjacent modules share
 power and production storage after completion.
 
 [Free construction](development.md#free-construction) is available for

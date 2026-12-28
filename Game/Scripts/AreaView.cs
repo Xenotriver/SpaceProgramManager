@@ -1400,7 +1400,7 @@ public partial class AreaView : Node2D
         var scale = CurrentScale;
         float cellRadius = (UsesIsometric && _diorama != null ? _diorama.CellRadius : _flatCellRadius) * scale;
         Vector2 Center(int i) => ScreenForCell(i, scale, _centers[i]);
-        _models.Draw(_campaign, groups.Select(p => (p.Representative, Center(p.Cell))), _cities, Center, cellRadius,
+        _models.Draw(_campaign, groups.Select(p => (p.Representative, p.Cell)), _cities, _corners, Center, cellRadius,
             UsesIsometric ? _diorama?.CameraDegrees : null);
         foreach (var (cell, representative, installations) in groups)
         {
