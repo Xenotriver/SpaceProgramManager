@@ -497,7 +497,7 @@ public partial class AreaView : Node2D
             _regionBorders[regionIndex] = regionBorder.ToArray();
         }
 
-        _cities.Load(this, _world, _campaign, _centerIndexByCellByRegion.Values);
+        _cities.Load(_world, _campaign, _centerIndexByCellByRegion.Values);
         _centers = centers.ToArray();
         _corners = corners.ToArray();
         _flatCellRadius = _corners.Length == 0 || _corners[0].Length == 0
@@ -852,8 +852,6 @@ public partial class AreaView : Node2D
                 DrawMultiline(hoverBorder, HoverShade, 1.5f, false);
         }
 
-        _cities.Draw(this, (UsesIsometric ? _diorama!.CellRadius : _flatCellRadius) * CurrentScale,
-            i => ScreenForCell(i, CurrentScale, _centers[i]));
         DrawBuildingMarkers();
         DrawRoverTracks();
         DrawRoverMarkers();
@@ -1401,8 +1399,8 @@ public partial class AreaView : Node2D
         var groups = SiteGroups();
         var scale = CurrentScale;
         float cellRadius = (UsesIsometric && _diorama != null ? _diorama.CellRadius : _flatCellRadius) * scale;
-        _models.Draw(_campaign, groups.Select(p => (p.Representative,
-            ScreenForCell(p.Cell, scale, _centers[p.Cell]))), cellRadius,
+        Vector2 Center(int i) => ScreenForCell(i, scale, _centers[i]);
+        _models.Draw(_campaign, groups.Select(p => (p.Representative, Center(p.Cell))), _cities, Center, cellRadius,
             UsesIsometric ? _diorama?.CameraDegrees : null);
         foreach (var (cell, representative, installations) in groups)
         {

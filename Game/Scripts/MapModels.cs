@@ -73,7 +73,7 @@ internal sealed class MapModels(Node2D map)
     public bool Shown(ulong hex) => _shown.Contains(hex);
 
     public void Draw(CampaignState campaign, IEnumerable<(BuildingInstance Building, Vector2 Center)> sites,
-        float radius, int? isoDegrees = null)
+        CityMarkers cities, Func<int, Vector2> screenForCell, float radius, int? isoDegrees = null)
     {
         _shown.Clear();
         _sites.Clear();
@@ -98,6 +98,12 @@ internal sealed class MapModels(Node2D map)
         var sizeF = new Vector2(size.X, size.Y);
         var halfSize = sizeF * 0.5f;
         var cullRect = new Rect2(Vector2.Zero, sizeF).Grow(CullPaddingPixels);
+
+        Vector3 OriginFor(Vector2 center)
+        {
+            var offset = center - halfSize;
+            return new Vector3(offset.X, 0f, offset.Y / sinPitch);
+        }
 
         foreach (var (building, center) in sites)
         {
@@ -141,8 +147,7 @@ internal sealed class MapModels(Node2D map)
             if (!cullRect.Intersects(padded))
                 continue;
 
-            var offset = center - halfSize;
-            var origin = new Vector3(offset.X, 0f, offset.Y / sinPitch);
+            var origin = OriginFor(center);
             var site = new SiteDraw
             {
                 Model = view.Model,
@@ -157,11 +162,24 @@ internal sealed class MapModels(Node2D map)
             _shown.Add(hex);
         }
 
-        if (_sites.Count == 0)
+        // Cities share the camera and batches but have no status pins or campaign sockets.
+        if (cities.Sites.Count > 0 && _catalog.Resolve("City") is { } city)
         {
-            HideBatches();
-            _hasCached = false;
-            return;
+            // Preserve the old marker's pixel scale (34 model units across its texture).
+            var cityUnit = Mathf.Max(12f, radius * 2.15f) / 34f;
+            var bounds = ModelProjection.Project(city.Bounds, cityUnit, pitch, baseYaw);
+            var tier = city.ResolveTier(Math.Min(_lod.Select(city.Id, bounds.Extent), ColonyModelCatalog.Lod3Tier));
+            if (tier >= 0)
+            {
+                var key = new BatchKey(city, tier);
+                foreach (var (hex, index) in cities.Sites)
+                {
+                    if (_shown.Contains(hex)) continue;
+                    var center = screenForCell(index);
+                    if (cullRect.Intersects(bounds.ToScreenRect(center)))
+                        AddInstance(key, MakeTransform(OriginFor(center), baseYaw, cityUnit));
+                }
+            }
         }
 
         foreach (var connection in campaign.Connections)

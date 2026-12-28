@@ -347,7 +347,7 @@ public partial class RegionView : Node2D
         _ordinalByIndex.Clear();
         for (var i = 0; i < cells.Count; i++)
             _ordinalByIndex[(ulong)cells[i]] = i;
-        _cities.Load(this, _world, _campaign, [_ordinalByIndex]);
+        _cities.Load(_world, _campaign, [_ordinalByIndex]);
         ClearRoute();
         _cellRadius = EstimateCellRadius();
 
@@ -453,7 +453,6 @@ public partial class RegionView : Node2D
             }
         }
 
-        _cities.Draw(this, _cellRadius * scale, i => ToScreen(_centers[i], scale));
         DrawSiteMarkers(scale);
 
         if (_routeFrom >= 0 && _route is null)
@@ -534,9 +533,10 @@ public partial class RegionView : Node2D
     private void DrawSiteMarkers(float scale)
     {
         var groups = _buildings.GroupBy(b => (ulong)b.ParentHex).Where(g => _ordinalByIndex.ContainsKey(g.Key)).ToArray();
+        Vector2 Center(int i) => ToScreen(_centers[i], scale);
         if (_campaign != null)
-            _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g),
-                ToScreen(_centers[_ordinalByIndex[g.Key]], scale))), _cellRadius * scale);
+            _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g), Center(_ordinalByIndex[g.Key]))),
+                _cities, Center, _cellRadius * scale);
         foreach (var group in groups)
         {
             if (!_ordinalByIndex.TryGetValue(group.Key, out var ordinal))

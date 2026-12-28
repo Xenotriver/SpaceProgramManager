@@ -286,8 +286,8 @@ Region, Colony and Area views prefer colony GLBs and `_LOD1`–`_LOD3` tiers in
 `Solar System Colonies/assets/colony/` kit. They batch models by tier, switch to
 the lower detail tiers as the map zooms out, and keep their status pins when no
 model or tier is above the pin cutoff. See [map model LOD](docs/development.md#map-model-lod).
-On Earth, visible settlement sites also reuse a cached `Game/Models/City.glb`
-overlay in those maps.
+On Earth, settlement sites use `Game/Models/City.glb` with the same map camera
+and rotation as buildings.
 
 On the site score overlay, **annual usable sun** is the percentage of time
 the Sun clears the 5° threshold and any modelled lunar terrain. It averages

@@ -27,15 +27,16 @@ hysteresis); below the cutoff the 2D status pin is the lowest tier. Instances ar
 model and tier into `MultiMesh` batches, culled with rotation-safe projected bounds, and
 drawn without shadows or MSAA. The viewport texture is cached and re-rendered only when the
 viewport, camera, scale/pan, occupancy/connections or LOD assignments change, and no 3D pass
-runs when every site is at pin detail. Status pins return to their centred normal form when a
+runs when no models are visible. Status pins return to their centred normal form when a
 model is not shown. Simulation and status markers work without either model source, and the
 renderer uses the same socket ordering as the simulation.
 
-`CityMarkers` marks visible Earth settlement sites in the Region, Management and Area
-maps with `res://Models/City.glb`. It renders the model once into a transparent 384×384
-`SubViewport` texture and reuses that texture as a 2D overlay, so cities add no per-site
-3D passes. Non-Earth bodies and headless runs skip it, and a missing model leaves the rest
-of the map unchanged.
+`CityMarkers` indexes Earth settlement sites in Region, Management and Area.
+`MapModels` batches `res://Models/City.glb` with the same camera, yaw and cell
+anchors as buildings, retaining the previous city scale. A visible building model
+takes precedence on a shared hex. Cities have no status pin, so they keep their
+lowest available model tier at distant zoom. Non-Earth bodies and headless runs
+skip cities.
 
 ## M8 economy
 
