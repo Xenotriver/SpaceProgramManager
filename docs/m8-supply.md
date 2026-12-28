@@ -39,6 +39,32 @@ from v1 through v9 remain archived for use with earlier versions.
 The supply window pauses the clock. A successful command closes the window
 and requests a save. Use F4 again to check the result.
 
+## Equipment and local hangars
+
+Open a site to select its hangar. Outside site view the equipment panels
+default to the primary depot. A factory needs a receiving store at its hex.
+Send a surface delivery to open one. Engine factories can still draw materials
+over production links. Tank and payload orders use local materials and advance
+in FIFO order at each hex while a factory there has power. The agency allows
+eight outstanding part orders per body.
+
+**F4 → Inventory** lists available equipment by design and short serial number.
+To move one item, park an empty rover or barge at the origin and open
+**F4 → Logistics** at the destination. Select the vehicle and serial number.
+This uses the normal surface route, travel and handling times. The packed
+volume estimate is one litre per kg. A rover can carry 500 kg and a barge
+10,000 kg. Oversized vehicles must be assembled at the launch site.
+Equipment uses the site's hangar separately from bulk resource capacity.
+Industrial components remain interchangeable units in local resource stores.
+
+During transit the item is unavailable at both ends. Qualification, contract
+delivery, assembly and payload integration use available local stock. A
+launcher with external tanks takes one unit of chemicals per 100 kg of tank
+capacity, rounded up at assembly. Existing vehicles and unplaced scenarios
+are pre-fuelled. Test rockets use their selected propellant load. Installed
+parts follow their vehicle, and disassembling a test rocket returns the
+original engine at the current site. A launch requires a pad at that site.
+
 ## Earth market access
 
 On the Earth globe, press **/** and enter a city name. Try `Gdańsk`,
@@ -159,10 +185,9 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 ## Scope still open
 
-- C0 needs crew assignments for salvage, modernization recovery and unified cargo
-  handling for individually
-  tracked equipment. Existing hardware inventories are tied to the primary
-  depot. Terminal service and recipe balancing are provisional.
+- C0 needs crew assignments for salvage and modernization recovery.
+  Terminal service and recipe balancing are provisional. Individual equipment
+  transfers currently use surface routes only.
 - C1 supports direct rover or barge trips. Multi-leg transshipment,
   cost-ranked route selection, dedicated flow overlays and forecast-based
   scheduling remain open. SOM thresholds are percentages of each target.

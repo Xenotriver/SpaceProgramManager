@@ -25,12 +25,21 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented. Physical buffers, partial unloading, cancellation, outages
   and save/resume are covered by the [queue guide](m8-supply.md#unloading-and-queues)
   and `TerminalQueueTests`.
+- [M8.C0.3 · Equipment](https://github.com/Xenotriver/SpaceProgramManager/issues/51)
+  implemented. [Local hangars](m8-supply.md#equipment-and-local-hangars)
+  track serials through production, surface transport, assembly, fuelling,
+  qualification, contract delivery and flight. `EquipmentTests` covers
+  in-transit resume and additive v10 migration.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled
 low and high bridges. [Region construction](m8-supply.md#region-construction)
-now places central installations and displays the kit in Region, isometric Colony and Area
-views. Adjacent modules share power and production storage after completion.
+now places central installations and displays kit models with batched
+screen-space LOD in Region, isometric Colony and Area views. Model lookup
+prefers `Game/Models` LOD tiers and falls back to the optional external kit;
+below the LOD cutoff the maps keep their 2D status pins. Earth settlement sites
+reuse a cached `City.glb` overlay across those maps. Adjacent modules share
+power and production storage after completion.
 
 [Free construction](development.md#free-construction) is available for
 testing layouts in temporary sessions with `--free-build`.

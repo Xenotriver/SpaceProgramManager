@@ -15,10 +15,27 @@ Automatic cables participate in grid allocation without entering the
 persisted manual link list. See [supply rules](m8-supply.md#region-construction).
 
 `MapModels` draws a transparent orthographic viewport over the Region, Colony and Area maps,
-anchored to projected cell centres. Scale is schematic. A multi-building
-site shows its central module or one representative with a count.
-The external GLB kit is optional. Simulation and status markers work
-without it. The renderer uses the same socket ordering as the simulation.
+anchored to projected cell centres. Scale is schematic. A multi-building site shows its
+central module or one representative with a count. The shared `ColonyModelCatalog` resolves
+`<id>.glb` plus optional `_LOD1`–`_LOD3` tiers from `res://Models` first, then falls back to
+the optional `Solar System Colonies/assets/colony` kit; `habitat_module_large` aliases
+`living-quarters`, and missing tiers use the nearest available tier, preferring finer detail.
+GLB meshes are
+merged once per material into shared `ArrayMesh` resources with cached `Marker_*` sockets.
+`ModelLodPolicy` picks LOD0–LOD3 from projected screen extent (160/64/24/10 px with 0.8
+hysteresis); below the cutoff the 2D status pin is the lowest tier. Instances are grouped by
+model and tier into `MultiMesh` batches, culled with rotation-safe projected bounds, and
+drawn without shadows or MSAA. The viewport texture is cached and re-rendered only when the
+viewport, camera, scale/pan, occupancy/connections or LOD assignments change, and no 3D pass
+runs when every site is at pin detail. Status pins return to their centred normal form when a
+model is not shown. Simulation and status markers work without either model source, and the
+renderer uses the same socket ordering as the simulation.
+
+`CityMarkers` marks visible Earth settlement sites in the Region, Management and Area
+maps with `res://Models/City.glb`. It renders the model once into a transparent 384×384
+`SubViewport` texture and reuses that texture as a 2D overlay, so cities add no per-site
+3D passes. Non-Earth bodies and headless runs skip it, and a missing model leaves the rest
+of the map unchanged.
 
 ## M8 economy
 
@@ -836,8 +853,10 @@ projected cell centre within a radius, not polygon containment.
   `TechCatalogue` holds static definitions and `CampaignState.TryPurchaseTech`
   spends `sciencePoints` immediately to set an unlocked id. `UnlockTech` remains
   the low-level marker used by code, tests and migration.
-- Building models are still procedural prisms. 3D assets and the fixed 2.5D art
-  pipeline remain deferred (roadmap questions 11–12).
+- Building models in Region, Colony and Area use the optional shared colony
+  catalog (`res://Models`, then the external kit) with batched screen-space LOD
+  and 2D status-pin fallback; see Regional modules. SiteView assets and the fixed
+  2.5D art pipeline remain open (roadmap questions 11–12).
 - `Main.cs` owns world HUD/input, simulation clock, mode wiring and startup;
   `ShellOverlay` owns the menu/pause/time/settings screens since M2 and the M6
   hardware designer screen. `HardwareDesigner.cs` is a transient, engine-facing

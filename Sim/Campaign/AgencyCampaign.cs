@@ -87,7 +87,7 @@ public sealed partial class AgencyCampaign
     public static AgencyCampaign Create(IReadOnlyDictionary<string, BakeFingerprint> fingerprints)
     {
         ArgumentNullException.ThrowIfNull(fingerprints);
-        var campaign = new AgencyCampaign { FoundingDeliveryUsed = false, TerminalQueueVersion = 1 };
+        var campaign = new AgencyCampaign { FoundingDeliveryUsed = false, TerminalQueueVersion = 1, EquipmentVersion = 1 };
         foreach (var (body, fingerprint) in fingerprints)
         {
             if (string.IsNullOrWhiteSpace(body) || fingerprint.BodyKey != body)
@@ -117,7 +117,7 @@ public sealed partial class AgencyCampaign
 
     /// <summary>Sandbox-only shortcut: adds a complete vehicle without consuming inventory.</summary>
     public bool TryGrantTestLauncher(string bodyKey, string presetId,
-        out LauncherAsset? launcher, out string reason)
+        out LauncherAsset? launcher, out string reason, ulong hex = 0)
     {
         launcher = null;
         if (!Bodies.TryGetValue(bodyKey, out var body))
@@ -131,7 +131,7 @@ public sealed partial class AgencyCampaign
             reason = "Test launcher is not available on this body.";
             return false;
         }
-        if (body.Launchers.Count >= 64)
+        if (!body.CanHandle(hex) || body.Launchers.Count >= 64)
         {
             reason = "The launcher hangar is full.";
             return false;
@@ -140,6 +140,7 @@ public sealed partial class AgencyCampaign
             preset.Stages.ToArray(), preset.PayloadPartId);
         try { _ = VehicleAssembly.Manifest(proposed); }
         catch (ArgumentException ex) { reason = ex.Message; return false; }
+        body.Register(EquipmentKind.Launcher, proposed.Name, hex, proposed.Id, "Assembled");
         body.Launchers.Add(proposed);
         launcher = proposed;
         reason = $"{preset.Name} is ready with {preset.PayloadPartId}.";
@@ -148,7 +149,7 @@ public sealed partial class AgencyCampaign
 
     public bool TryAssembleLauncher(string bodyKey, string name,
         IReadOnlyList<VehicleStageAssembly> stages, out LauncherAsset? launcher,
-        out string reason)
+        out string reason, ulong hex = 0)
     {
         launcher = null;
         if (!Bodies.TryGetValue(bodyKey, out var body))
@@ -169,14 +170,26 @@ public sealed partial class AgencyCampaign
         var tanks = stages.Where(stage => stage.TankPartId is not null)
             .GroupBy(stage => stage.TankPartId!, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Sum(stage => stage.TankCount), StringComparer.Ordinal);
-        if (engines.Any(part => body.EngineInventory.GetValueOrDefault(part.Key) < part.Value)
-            || tanks.Any(part => body.TankInventory.GetValueOrDefault(part.Key) < part.Value))
+        if (body.Site(hex) == body.Depot.Hex) body.ImportDepot();
+        var available = body.StoredAt(hex).ToLookup(u => (u.Kind, u.DesignId));
+        var selected = engines.SelectMany(p => available[(EquipmentKind.Engine, p.Key)].Take(p.Value))
+            .Concat(tanks.SelectMany(p => available[(EquipmentKind.Tank, p.Key)].Take(p.Value))).ToArray();
+        if (selected.Length != engines.Values.Sum() + tanks.Values.Sum())
         {
-            reason = "Finished engines or tanks are missing on this body.";
+            reason = "Finished engines or tanks are missing at this site.";
             return false;
         }
-        foreach (var (id, count) in engines) body.EngineInventory[id] -= count;
-        foreach (var (id, count) in tanks) body.TankInventory[id] -= count;
+        // Use the test hangar's chemical units. Unplaced scenario inventories start pre-fuelled.
+        var fuel = body.Depot.Hex == 0 ? 0 : Math.Ceiling(stages.Sum(stage =>
+            (MissionParts.Tank(stage.TankPartId)?.PropellantCapacityKg ?? 0) * stage.TankCount) / 100);
+        if (body.Local(body.Site(hex)).Sum(s => s.Available("chemicals")) < fuel)
+        {
+            reason = $"Fuelling requires {fuel:N0} local chemicals.";
+            return false;
+        }
+        body.Spend(body.Site(hex), "chemicals", fuel);
+        foreach (var unit in selected) body.Move(unit, EquipmentStatus.Installed, "Installed", proposed.Id);
+        body.Register(EquipmentKind.Launcher, proposed.Name, hex, proposed.Id, "Assembled");
         body.Launchers.Add(proposed);
         launcher = proposed;
         reason = "Launcher assembled and awaiting payload integration.";
@@ -184,27 +197,30 @@ public sealed partial class AgencyCampaign
     }
 
     public bool TryIntegratePayload(string bodyKey, Guid launcherId, string payloadId,
-        out string reason, int count = 1, double phaseSeparationDeg = 60)
+        out string reason, int count = 1, double phaseSeparationDeg = 60, ulong hex = 0)
     {
         if (!Bodies.TryGetValue(bodyKey, out var body)
             || body.Launchers.FirstOrDefault(item => item.Id == launcherId) is not { } launcher
-            || launcher.Launched || launcher.PayloadPartId is not null)
+            || !body.VehicleAt(launcherId, hex) || launcher.Launched || launcher.PayloadPartId is not null)
         {
             reason = "Select an unlaunched launcher awaiting a payload.";
             return false;
         }
         var payload = MissionParts.Payload(payloadId);
+        if (body.Site(hex) == body.Depot.Hex) body.ImportDepot();
+        var parts = body.StoredAt(hex).Where(u => u.Kind == EquipmentKind.Payload && u.DesignId == payloadId)
+            .Take(count).ToArray();
         if (payload is null || count is < 1 or > 8
             || count > 1 && payload.Kind != PayloadKind.Satellite
             || !double.IsFinite(phaseSeparationDeg)
             || phaseSeparationDeg is <= 0 or > 360
             || !OrbitGeometry.HasUniquePhases(count, phaseSeparationDeg)
-            || body.PayloadInventory.GetValueOrDefault(payloadId) < count)
+            || parts.Length != count)
         {
-            reason = "Invalid payload cluster or not enough finished payloads on this body.";
+            reason = "Invalid payload cluster or not enough finished payloads at this site.";
             return false;
         }
-        body.PayloadInventory[payloadId] -= count;
+        foreach (var part in parts) body.Move(part, EquipmentStatus.Installed, "Integrated", launcherId);
         body.Launchers[body.Launchers.IndexOf(launcher)] = launcher with
         {
             PayloadPartId = payloadId,

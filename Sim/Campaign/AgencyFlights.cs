@@ -62,11 +62,11 @@ public sealed partial class AgencyCampaign
         double launchLongitudeDeg, double diameterM, bool operationalPad,
         bool overridePrediction, out LunarFlightRecord? flight, out string reason,
         Func<DateTimeOffset, string?>? waitForWindow = null, LunarLandingSite? landingTarget = null,
-        LunarOrbitAim? orbitAim = null)
+        LunarOrbitAim? orbitAim = null, ulong hex = 0)
     {
         flight = null;
         if (!Bodies.TryGetValue(KnownBodies.Earth, out var earth)
-            || earth.Launchers.FirstOrDefault(item => item.Id == launcherId) is not { } launcher
+            || !earth.VehicleAt(launcherId, hex) || earth.Launchers.FirstOrDefault(item => item.Id == launcherId) is not { } launcher
             || launcher.Launched || launcher.PayloadPartId is null || launcher.PayloadCount != 1)
         {
             reason = "Select a complete, unlaunched Earth vehicle.";
@@ -234,6 +234,7 @@ public sealed partial class AgencyCampaign
                 : insertionPoint is null ? actualApproach.Samples
                 : actualApproach.Samples.TakeWhile(sample => sample.HoursAfterBurn <= insertionPoint.HoursAfterBurn).ToArray(),
         };
+        earth.RecordLaunch(launcherId);
         earth.Launchers[earth.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
         LunarFlights.Add(flight);
         AdvanceFlightTime(arrivalHours);
@@ -309,11 +310,11 @@ public sealed partial class AgencyCampaign
         double launchLatitudeDeg, double launchLongitudeDeg, double diameterM,
         bool operationalPad, bool overridePrediction, out MissionFlightRecord? flight,
         out string reason, string? contractId = null, ulong? targetAreaRegion = null,
-        bool joinConstellation = false)
+        bool joinConstellation = false, ulong hex = 0)
     {
         flight = null;
         if (!Bodies.TryGetValue(bodyKey, out var body)
-            || body.Launchers.FirstOrDefault(item => item.Id == launcherId) is not { } launcher
+            || !body.VehicleAt(launcherId, hex) || body.Launchers.FirstOrDefault(item => item.Id == launcherId) is not { } launcher
             || launcher.Launched || launcher.PayloadPartId is null)
         {
             reason = "Select a complete, unlaunched vehicle on this body.";
@@ -392,6 +393,7 @@ public sealed partial class AgencyCampaign
             Recovery = recovery,
             ConstellationId = program?.Id,
         };
+        body.RecordLaunch(launcherId);
         body.Launchers[body.Launchers.IndexOf(launcher)] = launcher with { Launched = true };
         Flights.Add(flight);
         AdvanceFlightTime(Math.Ceiling(result.DurationSeconds / 3600 + (recovery?.Hours ?? 0)));

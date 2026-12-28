@@ -50,6 +50,29 @@ can have a buffer. The list preserves FIFO order across saves. Completed
 receipts keep the original manifest and no live buffer. Space freight
 keeps its existing representation. Existing numeric stages 0–3 are stable.
 
+### M8.C0.3 Equipment (additive v10)
+
+New roots write `equipmentVersion` 1. Each body's `equipment` list records
+serial ID, kind, design ID (including custom engine revision), hex, status,
+installed parent and ordered history. Launcher and test rocket serials match
+the existing vehicle IDs. The three count dictionaries describe available
+primary hangar stock only. They must match the stored serials. A part order
+records its production hex. Zero follows the founding depot.
+
+An equipment surface trip stores the serial in `equipmentId`. Its empty
+resource hold identifies the receiving site and vehicle. The serial remains
+in transit until unloading succeeds. Installed parts reference the carrier
+vehicle and move with it. Validation rejects duplicate IDs, missing parents,
+unmatched transit records, inconsistent counts and unknown equipment versions.
+
+For a missing or zero version, validate the original v10 data and reject
+mixed formats. Expand old depot counts into individual imported units in
+memory and keep queued orders at the primary depot. Assign existing launchers
+to that hangar and register old test rockets when attaching the v7 body
+metadata. Preserve vehicle IDs and flight status. Historical component
+serials were never recorded. The next normal save persists the assigned IDs.
+The body shard format, generation and bake checks are unchanged.
+
 The following sections document historical layouts and the inherited
 hydrology, region and vehicle contracts.
 

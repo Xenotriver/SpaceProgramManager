@@ -50,6 +50,7 @@ public sealed class AgencyCampaignStore
             || !expected.ContainsKey("earth"))) throw new InvalidDataException("Invalid Earth river identity.");
         Validate(file.State, expected);
         file.State.UpgradeTerminalQueues();
+        file.State.UpgradeEquipment();
         file.State.FoundingDeliveryUsed ??= file.State.Delivered.Count >= 100
             || file.State.Bodies.TryGetValue("earth", out var earth) &&
                 file.State.Delivered.Any(s => s.Terminal != null && s.Hex == earth.Depot.Hex);
@@ -166,7 +167,7 @@ public sealed class AgencyCampaignStore
                 try { _ = VehicleAssembly.Manifest(launcher); }
                 catch (ArgumentException ex) { throw new InvalidDataException($"Invalid launcher on {key}.", ex); }
             }
-            if (body.PartOrders.Count > 8 || body.PartOrders.Any(order => order.Id == Guid.Empty
+            if (body.PartOrders.Count > 8 || body.PartOrders.Any(order => order == null || order.Id == Guid.Empty
                 || order.Quantity is < 1 or > 32 || !double.IsFinite(order.RemainingHours)
                 || order.RemainingHours <= 0
                 || (order.Kind == ProducedPartKind.Tank ? MissionParts.Tank(order.PartId) is null
@@ -320,6 +321,7 @@ public sealed class AgencyCampaignStore
                 throw new InvalidDataException("Invalid lunar injection burn record.");
         }
         state.ValidateSupply();
+        state.ValidateEquipment();
     }
 
     private static bool ValidVector(Vector3d vector)

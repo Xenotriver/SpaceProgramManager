@@ -133,9 +133,9 @@ public sealed partial class CampaignState
             return false;
         }
 
-        if (Meta.Economy is { Depot.Hex: not 0 } body && (ulong)factory.ParentHex != body.Depot.Hex)
+        if (Meta.Economy is { } body && !body.CanHandle((ulong)factory.ParentHex))
         {
-            message = "Engine assembly requires the local agency hangar at the primary depot.";
+            message = "Open a receiving store at the factory site first.";
             return false;
         }
         var preset = Meta.ResolveEngine(presetId);
@@ -202,7 +202,7 @@ public sealed partial class CampaignState
         building.DefId == EngineFactoryState.BuildingId
         && Meta.EngineFactories.TryGetValue(building.Id, out var factory) && factory.Orders.Count > 0;
 
-    private void AdvanceFactory(Guid installationId, double hours)
+    private void AdvanceFactory(Guid installationId, double hours, ulong hex = 0)
     {
         if (!Meta.EngineFactories.TryGetValue(installationId, out var factory))
             return;
@@ -211,7 +211,7 @@ public sealed partial class CampaignState
         {
             var order = factory.Orders[0];
             var count = Meta.EngineInventory.GetValueOrDefault(order.PresetId);
-            if (count == long.MaxValue) return;
+            if (count == long.MaxValue || Meta.Economy?.CanHandle(hex) == false) return;
 
             if (order.Reservation != null)
             {
@@ -224,7 +224,8 @@ public sealed partial class CampaignState
                 return;
             }
 
-            Meta.EngineInventory[order.PresetId] = count + 1;
+            if (Meta.Economy is { } body) body.Register(EquipmentKind.Engine, order.PresetId, hex);
+            else Meta.EngineInventory[order.PresetId] = count + 1;
             factory.Orders.RemoveAt(0);
             if (factory.ToolingPresetId == order.PresetId && factory.CompletedWithTooling < EngineFactoryState.LearningUnits)
                 factory.CompletedWithTooling++;

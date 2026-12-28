@@ -5,15 +5,15 @@ namespace Sim.Campaign;
 public enum ProducedPartKind { Tank, Payload }
 
 public sealed record PartProductionOrder(Guid Id, ProducedPartKind Kind, string PartId,
-    int Quantity, double RemainingHours);
+    int Quantity, double RemainingHours, ulong Hex = 0);
 
 public sealed partial class AgencyCampaign
 {
     public bool TryQueuePart(string bodyKey, ProducedPartKind kind, string partId,
-        int quantity, bool hasOperationalFactory, out string reason)
+        int quantity, bool hasOperationalFactory, out string reason, ulong hex = 0)
     {
         if (!Bodies.TryGetValue(bodyKey, out var body)
-            || !hasOperationalFactory || body.PartOrders.Count >= 8)
+            || !body.CanHandle(hex) || !hasOperationalFactory || body.PartOrders.Count >= 8)
         {
             reason = "An operational local factory and a free queue slot are required.";
             return false;
@@ -33,19 +33,21 @@ public sealed partial class AgencyCampaign
         var credits = (long)(tank?.CreditsCost ?? payload!.CreditsCost) * quantity;
         var metals = (long)(tank?.MetalsCost ?? payload!.MetalsCost) * quantity;
         var electronics = (long)(payload?.ElectronicsCost ?? 0) * quantity;
-        if (Credits < credits || body.Depot.Available("metals") < metals
-            || body.Depot.Available("electronics") < electronics)
+        hex = body.Site(hex);
+        var stores = body.Local(hex).ToArray();
+        if (Credits < credits || stores.Sum(s => s.Available("metals")) < metals
+            || stores.Sum(s => s.Available("electronics")) < electronics)
         {
             reason = "Insufficient local materials or agency credits.";
             return false;
         }
         Credits -= credits;
-        body.Stockpile["metals"] -= metals;
-        if (electronics > 0) body.Stockpile["electronics"] -= electronics;
+        AgencyBodyState.Spend(stores, "metals", metals);
+        if (electronics > 0) AgencyBodyState.Spend(stores, "electronics", electronics);
         // A single factory produces one part at a time; each queued order is FIFO.
         var hoursPerUnit = kind == ProducedPartKind.Tank ? 24 : 48;
         body.PartOrders.Add(new PartProductionOrder(Guid.NewGuid(), kind, partId,
-            quantity, hoursPerUnit * quantity));
+            quantity, hoursPerUnit * quantity, hex));
         reason = "Production order queued and paid.";
         return true;
     }
@@ -53,29 +55,34 @@ public sealed partial class AgencyCampaign
     public void AdvanceProduction(double hours, Func<string, bool> factoryOperational)
     {
         ArgumentNullException.ThrowIfNull(factoryOperational);
-        AdvanceProductionAtCapacity(hours, key => factoryOperational(key) ? 1 : 0);
+        AdvanceProductionAtCapacity(hours, (key, _) => factoryOperational(key) ? 1 : 0);
     }
 
-    internal void AdvanceProductionAtCapacity(double hours, Func<string, double> capacity)
+    internal void AdvanceProductionAtCapacity(double hours, Func<string, ulong, double> capacity)
     {
         if (!double.IsFinite(hours) || hours < 0)
             throw new ArgumentOutOfRangeException(nameof(hours));
         foreach (var (bodyKey, body) in Bodies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            var remaining = hours * capacity(bodyKey);
-            while (remaining > 0 && body.PartOrders.Count > 0)
+            if (body.PartOrders.Count == 0) continue;
+            foreach (var hex in body.PartOrders.Select(o => body.Site(o.Hex)).Distinct().ToArray())
             {
-                var order = body.PartOrders[0];
-                if (order.RemainingHours > remaining)
+                var remaining = hours * capacity(bodyKey, hex);
+                while (remaining > 0 && body.CanHandle(hex))
                 {
-                    body.PartOrders[0] = order with { RemainingHours = order.RemainingHours - remaining };
-                    break;
+                    var index = body.PartOrders.FindIndex(o => body.Site(o.Hex) == hex);
+                    if (index < 0) break;
+                    var order = body.PartOrders[index];
+                    if (order.RemainingHours > remaining)
+                    {
+                        body.PartOrders[index] = order with { RemainingHours = order.RemainingHours - remaining };
+                        break;
+                    }
+                    remaining -= order.RemainingHours;
+                    body.PartOrders.RemoveAt(index);
+                    var kind = order.Kind == ProducedPartKind.Tank ? EquipmentKind.Tank : EquipmentKind.Payload;
+                    for (var i = 0; i < order.Quantity; i++) body.Register(kind, order.PartId, hex);
                 }
-                remaining -= order.RemainingHours;
-                body.PartOrders.RemoveAt(0);
-                var inventory = order.Kind == ProducedPartKind.Tank
-                    ? body.TankInventory : body.PayloadInventory;
-                inventory[order.PartId] = checked(inventory.GetValueOrDefault(order.PartId) + order.Quantity);
             }
         }
         GameTimeHours += hours;

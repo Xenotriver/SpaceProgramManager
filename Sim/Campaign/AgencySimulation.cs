@@ -72,11 +72,12 @@ public sealed class AgencySimulation
             var idled = 0;
             var arrived = 0;
             var developed = new List<string>(_states.Count);
-            var partCapacity = new Dictionary<string, double>(StringComparer.Ordinal);
+            var partCapacity = new Dictionary<(string, ulong), double>();
             for (var remaining = hours; remaining > 1e-9; steps++)
             {
                 var step = Math.Min(remaining, CampaignState.MaxTickHours);
                 developed.Clear();
+                partCapacity.Clear();
                 foreach (var (key, state) in _states)
                 {
                     Refresh(key);
@@ -88,19 +89,21 @@ public sealed class AgencySimulation
                     if (report.Completed > 0) Notified?.Invoke(key, $"Construction completed: {report.Completed}");
                     Capture(key);
                     var body = _agency.Body(key);
-                    double capacity = 0;
+                    body.PartFactoryOperational = false;
                     if (state.DevelopedRegions.Count > 0) developed.Add(key);
                     foreach (var region in state.DevelopedRegions)
                     {
                         foreach (var b in state.Buildings(region))
-                            if (b.DefId == EngineFactoryState.BuildingId && (body.Depot.Hex == 0 || (ulong)b.ParentHex == body.Depot.Hex) && b.Status == BuildingStatus.Operational && !b.Paused)
-                                capacity = Math.Max(capacity, b.Capacity);
+                            if (b.DefId == EngineFactoryState.BuildingId && b.Status == BuildingStatus.Operational && !b.Paused)
+                            {
+                                var site = (key, (ulong)b.ParentHex);
+                                partCapacity[site] = Math.Max(partCapacity.GetValueOrDefault(site), b.Capacity);
+                                body.PartFactoryOperational |= b.Capacity > 0;
+                            }
                     }
-                    body.PartFactoryOperational = capacity > 0;
-                    partCapacity[key] = capacity;
                 }
 
-                _agency.AdvanceProductionAtCapacity(step, key => partCapacity[key]);
+                _agency.AdvanceProductionAtCapacity(step, (key, hex) => partCapacity.GetValueOrDefault((key, hex)));
                 _agency.AdvanceSupply();
                 if (Math.Floor(_agency.GameTimeHours) > Math.Floor(_agency.GameTimeHours - step))
                     foreach (var state in _states.Values) state.PlanSupply(_agency);
@@ -166,26 +169,28 @@ public sealed class AgencySimulation
     {
         var state = _states[key];
         if (_agency.Body(key).Manager is not { } manager
-            || !state.Buildings(manager.Region).Any(building => building.Id == manager.FactoryId
-                && building.Status == BuildingStatus.Operational && !building.Paused)
+            || state.Buildings(manager.Region).FirstOrDefault(building => building.Id == manager.FactoryId
+                && building.Status == BuildingStatus.Operational && !building.Paused) is not { } plant
             || state.Factory(manager.FactoryId) is not { } factory
             || factory.ToolingPresetId != manager.PresetId)
             return;
         Refresh(key);
-        if (state.EngineInventory.GetValueOrDefault(manager.PresetId) > 0
+        var hex = (ulong)plant.ParentHex;
+        var body = _agency.Body(key);
+        if (body.Counts(EquipmentKind.Engine, hex).GetValueOrDefault(manager.PresetId) > 0
             && !_agency.EngineQualifications.Any(test => test.BodyKey == key
                 && test.PresetId == manager.PresetId && test.Outcome == EngineTestOutcome.Nominal))
         {
             var last = _agency.EngineQualifications.LastOrDefault(test =>
                 test.BodyKey == key && test.PresetId == manager.PresetId);
             if ((last is null || state.Meta.GameTimeHours >= last.GameHour + 24)
-                && _agency.TryQualifyEngine(key, manager.PresetId, out var reason))
+                && _agency.TryQualifyEngine(key, manager.PresetId, out var reason, hex))
             {
                 Refresh(key);
                 Notified?.Invoke(key, reason);
             }
         }
-        if (state.EngineInventory.GetValueOrDefault(manager.PresetId)
+        if (body.Counts(EquipmentKind.Engine, hex).GetValueOrDefault(manager.PresetId)
             + factory.Queue.Count(order => order.PresetId == manager.PresetId) < 2)
             state.TryQueueEngine(manager.Region, manager.FactoryId, manager.PresetId, out _);
         Capture(key);

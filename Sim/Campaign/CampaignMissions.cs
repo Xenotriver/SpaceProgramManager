@@ -60,7 +60,7 @@ public sealed partial class CampaignState
     /// Delivers stockpile or finished engines to one contract counter. With no counter named, the
     /// first short counter (ordered by id) is used. Partial deliveries are kept.
     /// </summary>
-    public ContractActionResult TryDeliverContract(string contractId, string? counterId = null)
+    public ContractActionResult TryDeliverContract(string contractId, string? counterId = null, ulong hex = 0)
     {
         var contract = FindContract(contractId);
         if (contract is null || !ContractCatalogue.TryGet(contract.DefId, out var def) || def is null)
@@ -86,9 +86,11 @@ public sealed partial class CampaignState
                 "Complete this objective with the required flight.");
 
         var enginePresetId = ContractCatalogue.EnginePresetId(counter);
+        var body = Meta.Economy;
+        var engine = enginePresetId == null ? null : body?.FindPart(EquipmentKind.Engine, enginePresetId, hex);
         var stored = enginePresetId is null
-            ? Meta.Economy?.Depot.Available(counter) ?? Meta.Stockpile.GetValueOrDefault(counter)
-            : Meta.EngineInventory.GetValueOrDefault(enginePresetId);
+            ? body?.Local(body.Site(hex)).Sum(s => s.Available(counter)) ?? Meta.Stockpile.GetValueOrDefault(counter)
+            : body == null ? Meta.EngineInventory.GetValueOrDefault(enginePresetId) : engine == null ? 0 : 1;
         if (stored <= 1e-9)
             return new ContractActionResult(
                 ContractActionStatus.InsufficientStock,
@@ -96,18 +98,18 @@ public sealed partial class CampaignState
 
         var amount = Math.Min(remaining, stored);
         if (enginePresetId is null)
-            Meta.Stockpile[counter] -= amount;
+        {
+            if (body == null) Meta.Stockpile[counter] -= amount;
+            else body.Spend(body.Site(hex), counter, amount);
+        }
         else
         {
             // Deliver exactly one finished engine per action, even if several are stocked.
             amount = Math.Min(1, Math.Floor(amount));
             if (amount < 1)
                 return new ContractActionResult(ContractActionStatus.NothingToDeliver, $"{counter} needs a whole engine");
-            var left = Meta.EngineInventory[enginePresetId] - (long)amount;
-            if (left == 0)
-                Meta.EngineInventory.Remove(enginePresetId);
-            else
-                Meta.EngineInventory[enginePresetId] = left;
+            if (engine != null) body!.Move(engine, EquipmentStatus.Delivered, $"Contract {contractId}");
+            else if (--Meta.EngineInventory[enginePresetId] == 0) Meta.EngineInventory.Remove(enginePresetId);
         }
         contract.Progress[counter] = Math.Min(target, contract.Progress.GetValueOrDefault(counter) + amount);
         Meta.UpdatedUtc = DateTimeOffset.UtcNow;

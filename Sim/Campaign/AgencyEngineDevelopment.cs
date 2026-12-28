@@ -33,12 +33,12 @@ public sealed partial class AgencyCampaign
         return tests;
     }
 
-    public bool TryQualifyEngine(string bodyKey, string presetId, out string reason)
+    public bool TryQualifyEngine(string bodyKey, string presetId, out string reason, ulong hex = 0)
     {
         const double testCost = 25_000;
         var preset = EnginePresetCatalogue.Find(presetId);
         if (preset is null || !Bodies.TryGetValue(bodyKey, out var body)
-            || body.EngineInventory.GetValueOrDefault(preset.Id) < 1 || Credits < testCost)
+            || body.FindPart(EquipmentKind.Engine, preset.Id, hex) is not { } engine || Credits < testCost)
         {
             reason = "Qualification requires a finished local engine and 25,000 credits.";
             return false;
@@ -52,7 +52,8 @@ public sealed partial class AgencyCampaign
 
         Credits -= testCost;
         if (test.Outcome != EngineTestOutcome.Nominal)
-            body.EngineInventory[preset.Id]--;
+            body.Move(engine, EquipmentStatus.Scrapped, "Qualification failed");
+        else engine.History.Add(new("Qualified", body.Site(hex)));
         EngineQualifications.Add(new EngineQualification(bodyKey, preset.Id, GameTimeHours, test.Outcome));
         reason = test.Outcome == EngineTestOutcome.Nominal
             ? $"{preset.Name} passed qualification." : $"{preset.Name} failed qualification and was scrapped.";
