@@ -635,6 +635,50 @@ Headless `--shot` is deliberately not used because it
 hangs in automation; the frame-gate run is the smoke and exit-code check. No
 `data/` is committed.
 
+### Focused checks
+
+Run from the repository root with the pipeline Python environment active.
+The runner reuses existing bakes under `SPM_DATA` (default `data/`). For CI
+coverage prepare the synthetic fixtures listed above, including the river,
+imagery and fluid sidecars. Use the same fixtures across comparisons.
+Set `GODOT_BIN` to the Godot .NET executable or put `godot` on PATH.
+
+| Command | Coverage |
+|---|---|
+| `python tools/check.py focus supply` | Filtered xUnit supply, recovery, ledger and terminal tests |
+| `python tools/check.py focus rendering` | Build and check Moon globe, Mars region and Earth area |
+| `python tools/check.py focus pipeline` | Python pipeline tests |
+| `python tools/check.py perf` | Existing Release supply benchmark on synthetic Earth |
+| `python tools/check.py full` | Pipeline, solution build, all xUnit tests and the CI Godot suite |
+
+The full run uses [the shared smoke script](../tools/smoke.sh) with Bash,
+grep, tee and python on PATH (Git Bash on Windows). Run it separately from
+CPU-heavy work. Each invocation prints its temporary log directory and one
+summary per stage. On failure inspect the named log before retrying. The
+runner stops on the first failure. CI still provisions clean fixtures and
+runs all mandatory checks.
+
+### Codex Plus workflow
+
+Local and cloud sessions [share the allowance](https://developers.openai.com/codex/pricing/).
+Use local sessions for iterative edits and hardware checks. Reserve cloud
+sessions for self-contained packages or independent verification. Reuse
+results for the same revision, inputs and environment. Avoid repeating a
+whole local run in a second chat just to summarize it.
+
+Start at Standard speed. Where selectable, use a small model and low effort
+for bounded edits, medium effort for routine implementation and a stronger
+model with high effort for architecture, determinism and difficult failures.
+These are session choices. Repository instructions cannot set account limits
+or automatically switch the active model.
+
+To compare workflows, record the remaining five-hour percentage in Usage
+before and after each package, along with local/cloud, model, effort, test
+result and follow-up fixes. Exclude windows crossing a reset or overlapping
+other usage. Compare median percentage points spent per completed package
+across at least three comparable samples per workflow. Include rework and
+check that regression rates have not increased.
+
 ## 7. Repository conventions
 
 - **LF line endings.** Git may warn that LF will become CRLF; ignore the warning.

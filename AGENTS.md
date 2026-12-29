@@ -10,6 +10,27 @@ into H3 tiles, an engine-free C# simulation core (`Sim`) owns game state, and a
 Godot 4.7 .NET project (`Game`) renders it. Moon, Mars and Earth are baked and
 playable; Earth is the launch default when its bake exists.
 
+## Efficient sessions
+
+- Group related issues in one session. Start with the relevant symbols and
+  tests. Read log excerpts around failures and report concise results.
+- Work solo by default. Delegate only independent work with separate files,
+  a narrow brief and a clear saving. Use at most two agents by default.
+- During iteration use `python tools/check.py focus <area>` from the repo root.
+
+| Area | Start here | Check |
+|---|---|---|
+| Supply, recovery, terminals | `Sim/Campaign`, `Sim.Tests` | `focus supply` |
+| Views and input | `Game/Scripts` | `focus rendering` |
+| Bakes and imagery | `pipeline` | `focus pipeline` |
+| Other simulation | Relevant `Sim` namespace | Filter xUnit by test class |
+
+Run the full regression once after integrating a package with
+`python tools/check.py full` when CI fixtures and tools are available.
+Keep required build and test checks. See [check setup](docs/development.md#focused-checks)
+for prerequisites. At a thread boundary pass on the SHA, changes, checks,
+remaining risk and next action.
+
 ## Commands
 
 ```powershell
