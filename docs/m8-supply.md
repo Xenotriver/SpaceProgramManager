@@ -99,6 +99,42 @@ both limits by level + 1 and divides the interval and freight rate by
 the same factor. Service lasts 720 game hours and renewal costs 5,000
 credits. On expiry, only locally available civilian service remains.
 
+## Starting orders and terminal choices
+
+A new Earth agency has 10,000,000 credits, 250 kg of metals, 50 kg each of
+electronics and composites, 20 kg of chemicals, 500 L of oxygen, 200 L of
+water and 100 kg of food. These take 612.5 L of the depot's 10,000 L.
+Warehouse capacity adds 2,500 L of dry storage or 600 L of cryogenic storage
+per installation. Market deliveries reserve space at the receiving depot.
+Move existing stock into compatible warehouses before booking a large load.
+
+For a reproducible start, found a depot on suitable land and order 50 kg
+of metals by rail for 950 credits. Build an engine factory at the same hex
+for 350,000 credits, 20 kg of metals and 4 kg of electronics. After 24.25 h
+the factory and delivery are ready. Tool and queue the first XLR11 for a
+combined 150,000 credits and 18 kg of metals. Twelve hours at 5 kW fit in
+the founding charge with no competing loads. The agency now has one engine,
+9,499,050 credits and 262 kg of metals. Install generation for repeat runs.
+
+At a city with all three civilian services, these orders fit together.
+Times start from hour zero with clear docks and include quarter-hour rounding.
+
+| Purpose | Load | Mass | Volume | Price | Available by |
+|---|---|---:|---:|---:|---:|
+| Emergency air | Electronics | 10 kg | 20 L | 450 cr | 6.25 h |
+| Full rail batch | Metals | 8,000 kg | 1,600 L | 136,100 cr | 32 h |
+| Bulk by sea | Metals | 30,000 kg | 6,000 L | 390,100 cr | 201.75 h |
+
+Rail would cost 270 credits for the emergency load and arrive at hour 24.
+Air cannot take the rail batch. Four civilian trains could bring the bulk
+order earlier for 510,400 credits. Food fills the volume limit first at
+6,000 kg by rail or 40,000 kg by sea, before checking depot space.
+
+Level 1 rail cuts an 8,000 kg bill to 108,000 credits. Nine such loads save
+252,900 credits against the 250,000-credit construction fee, before pricing
+the 20 kg of metals. Continued service costs 5,000 credits every 720 hours.
+A single small order saves little. Keep civilian access for occasional use.
+
 ## Unloading and queues
 
 Each Earth site has one dock per transport mode. Orders on a dock use

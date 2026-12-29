@@ -38,6 +38,10 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented locally. The [ledger](m8-supply.md#material-ledger) tracks
   physical changes, reservations, shortages and live buffers across v10 saves.
   See `MaterialLedgerTests` for coverage of remote recovery during unloading.
+- [M8.C0.6 · Calibration](https://github.com/Xenotriver/SpaceProgramManager/issues/54)
+  verified locally. [Starting orders](m8-supply.md#starting-orders-and-terminal-choices)
+  and `SupplyCalibrationTests` cover first production, emergency air service,
+  bulk loads, upgrades and renewal at the existing rates.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled
