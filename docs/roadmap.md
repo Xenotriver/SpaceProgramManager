@@ -31,21 +31,21 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   qualification, contract delivery and flight. `EquipmentTests` covers
   in-transit resume and additive v10 migration.
 - [M8.C0.4 · Recovery](https://github.com/Xenotriver/SpaceProgramManager/issues/52)
-  implemented locally. [Recovery crews](m8-supply.md#recovery-crews) handle
+  implemented. [Recovery crews](m8-supply.md#recovery-crews) handle
   surviving cargo, dismantled structures and replaced parts. `RecoveryTests`
   covers interruption, loss of staff and resuming a blocked batch.
 - [M8.C0.5 · Accounting](https://github.com/Xenotriver/SpaceProgramManager/issues/53)
-  implemented locally. The [ledger](m8-supply.md#material-ledger) tracks
+  implemented. The [ledger](m8-supply.md#material-ledger) tracks
   physical changes, reservations, shortages and live buffers across v10 saves.
   See `MaterialLedgerTests` for coverage of remote recovery during unloading.
 - [M8.C0.6 · Calibration](https://github.com/Xenotriver/SpaceProgramManager/issues/54)
-  verified locally. [Starting orders](m8-supply.md#starting-orders-and-terminal-choices)
+  verified. [Starting orders](m8-supply.md#starting-orders-and-terminal-choices)
   and `SupplyCalibrationTests` cover first production, emergency air service,
   bulk loads, upgrades and renewal at the existing rates.
 
 ### M8 integration order
 
-C0 has six implemented tasks on this branch. Issues #52–54 await integration.
+All six C0 tasks (#49–54) are implemented.
 C1–C5 remain open. Track dependencies by package to keep the current supply
 loop playable during development.
 
