@@ -34,6 +34,10 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented locally. [Recovery crews](m8-supply.md#recovery-crews) handle
   surviving cargo, dismantled structures and replaced parts. `RecoveryTests`
   covers interruption, loss of staff and resuming a blocked batch.
+- [M8.C0.5 · Accounting](https://github.com/Xenotriver/SpaceProgramManager/issues/53)
+  implemented locally. The [ledger](m8-supply.md#material-ledger) tracks
+  physical changes, reservations, shortages and live buffers across v10 saves.
+  See `MaterialLedgerTests` for coverage of remote recovery during unloading.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled

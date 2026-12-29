@@ -59,7 +59,8 @@ public sealed partial class AgencyCampaign
 
         foreach (var (key, b) in Bodies)
         {
-            if (b.Warehouses == null || b.Losses == null || b.Recovery == null
+            if (b.Ledger == null || !b.Ledger.Valid(this, key)
+                || b.Warehouses == null || b.Losses == null || b.Recovery == null
                 || b.Warehouses.Any(p => p.Value == null || !p.Value.Valid() || !ValidHex(key, p.Value.Hex))
                 || b.Recovery.Any(r => r == null || !ValidHex(key, r.Hex) || !Valid(r.ReadyHour)
                     || r.Materials == null || r.Materials.Any(p => !Resources.Catalogue.TryGetValue(p.Key, out var d)

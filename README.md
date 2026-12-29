@@ -25,6 +25,8 @@ has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
 dock and the progress of unloading. Use **F4 → Logistics** at the receiving
 site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars).
 Assign [recovery crews](docs/m8-supply.md#recovery-crews) in **F4 → Inventory**.
+Use **F4 → Ledger** to [trace a material shortage](docs/m8-supply.md#material-ledger)
+or check the body balance.
 The [supply guide](docs/m8-supply.md) covers local stock, orders,
 freight, energy, mining and current limitations. Earlier slots remain archived.
 
@@ -471,7 +473,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--projection=flat\|iso` | Select the area projection (`iso` aliases `isometric`); `G` toggles it at runtime |
 | `--rot=<degrees>` | Colony or isometric-area camera angle, quantised to the nearest 60° |
 | `--relief=<scale>` | Colony or isometric-area relief exaggeration (default `1.0`) |
-| `--supply` | Open supply management at the selected site |
+| `--supply` | Open supply management at the selected site. Add `--supply-ledger` for the body balance. |
 | `--active=<defId>` | Select the building definition to place; site view only |
 | `--place=<q>,<r>[,<building-id>]` | Place at a local grid cell; optional building id selects the building; repeat the flag for more installations; requires `--view=site` |
 | `--route=<from>,<to>` | Plan a rover route between two fine-hex ordinals in the region view |

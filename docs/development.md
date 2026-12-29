@@ -669,12 +669,12 @@ hangs in automation; the frame-gate run is the smoke and exit-code check. No
 ## M8 supply checks
 
 Use F4 on a site or run the CI smoke with
-`--body=earth --view=site --region=590500691156402175 --hex=61 --supply`.
+`--body=earth --view=site --region=590500691156402175 --hex=61 --supply --supply-ledger`.
 Run the supply tests and optional Release workload with the synthetic
 Earth bake available in SPM_DATA.
 
 ```bash
-dotnet test Sim.Tests --filter FullyQualifiedName~SupplyTests
+dotnet test Sim.Tests --filter 'FullyQualifiedName~Supply|FullyQualifiedName~RecoveryTests|FullyQualifiedName~MaterialLedgerTests|FullyQualifiedName~TerminalQueueTests'
 SPM_SUPPLY_BENCHMARK=1 dotnet test Sim.Tests -c Release --filter FullyQualifiedName~SupplyScaleTests --logger 'console;verbosity=detailed'
 ```
 

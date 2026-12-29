@@ -78,11 +78,12 @@ public sealed partial class CampaignState
             return false;
         }
 
+        var rocketId = Guid.NewGuid();
         var bill = AssemblyCost(structureMassKg, propellantMassKg);
         if (!TryPay(new Dictionary<string, double>
-            { ["metals"] = bill.Metals, ["chemicals"] = bill.Chemicals }, out message, hex)) return false;
+            { ["metals"] = bill.Metals, ["chemicals"] = bill.Chemicals }, out message, hex, order: rocketId)) return false;
 
-        rocket = new RocketState(Guid.NewGuid(), preset.Id, structureMassKg, propellantMassKg, diameterM);
+        rocket = new RocketState(rocketId, preset.Id, structureMassKg, propellantMassKg, diameterM);
         if (body != null)
         {
             body.Register(EquipmentKind.TestRocket, preset.Id, hex, rocket.Id, "Assembled");

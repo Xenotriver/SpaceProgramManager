@@ -358,11 +358,13 @@ public class SupplyTests
         Assert.True(state.TryDamageBuilding(region, id, FailureCatalogue.PowerSurgeId, 1).Success);
         Assert.False(body.Transfer(id, "metals", 1, false));
         Assert.Equal(20, body.Losses[id]["metals"], 8);
+        Assert.Equal(20, body.Ledger.Balances["metals"].Lost, 8);
         Assert.True(state.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
         Assert.Equal(150, body.Total("metals"));
         sim.Advance(2);
         Assert.Empty(body.Recovery);
         Assert.Equal(230, body.Total("metals"), 8);
+        Assert.Equal(body.Total("metals"), body.Ledger.Balances["metals"].Expected, 8);
     }
 
     [Fact]

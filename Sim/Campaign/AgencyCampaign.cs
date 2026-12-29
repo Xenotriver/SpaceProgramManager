@@ -6,6 +6,7 @@ namespace Sim.Campaign;
 /// <summary>One body's physical inventory in a campaign shared by all three bodies.</summary>
 public sealed partial class AgencyBodyState
 {
+    public MaterialLedger Ledger { get; init; } = new();
     public List<Demand> Demands { get; init; } = [];
     public List<SurfaceShipment> Surface { get; init; } = [];
     public PowerGrid Grid { get; init; } = new();
@@ -20,6 +21,7 @@ public sealed partial class AgencyBodyState
     internal void Deploy(Inventory store, ulong hex)
     {
         store.Hex = hex;
+        store.Ledger = Ledger;
         if (store != Depot) Outposts.Add(hex, store);
         Grid.Batteries.TryAdd(hex, new Battery { CapacityKwh = 1000, EnergyKwh = 100, MaxKw = 100 });
     }
@@ -107,6 +109,7 @@ public sealed partial class AgencyCampaign
         if (campaign.Bodies.TryGetValue("earth", out var earth))
             foreach (var (resource, amount) in CampaignDefaults.StartingStockpile)
                 earth.Stockpile.Add(resource, amount);
+        campaign.BindLedgers();
         return campaign;
     }
 
@@ -187,7 +190,7 @@ public sealed partial class AgencyCampaign
             reason = $"Fuelling requires {fuel:N0} local chemicals.";
             return false;
         }
-        body.Spend(body.Site(hex), "chemicals", fuel);
+        body.Spend(body.Site(hex), "chemicals", fuel, MaterialReason.Fuel, proposed.Id);
         foreach (var unit in selected) body.Move(unit, EquipmentStatus.Installed, "Installed", proposed.Id);
         body.Register(EquipmentKind.Launcher, proposed.Name, hex, proposed.Id, "Assembled");
         body.Launchers.Add(proposed);

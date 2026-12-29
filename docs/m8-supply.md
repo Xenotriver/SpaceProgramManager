@@ -169,6 +169,36 @@ An upgrade displaces at most the original quantity of each resource in its
 replacement bill and takes one crew hour to salvage. The new parts remain
 installed. Credits have no salvage value.
 
+## Material ledger
+
+Open **F4 → Ledger**, choose a resource and select the site, its SOM district,
+the whole body or a local installation. District totals use the headquarters
+that owns the region. An unclaimed region has no district total. A warehouse
+shows its own stock. A production installation shows its batch buffer and
+related movements, including issues from connected stores.
+
+**Stored** includes inaccessible and reserved stock. **Free** excludes both.
+An incoming capacity hold is a promise of space, even before departure.
+Transit counts actual surface cargo, inbound space manifests after departure
+and uncleared dock contents at the destination. Production and recovery
+buffers are separate. Adding reservations to physical quantities would
+double-count material.
+
+The body balance starts with founding stock or the stationary contents of
+an earlier v10 save. Receipts increase it. Issues and warehouse losses
+decrease it. A transfer records the two sides at their respective stores.
+A production order issues inputs when work starts and posts a receipt on
+putaway or cancellation. The last 256 movements per body include game time,
+reason, route, amount and an order or installation ID when applicable.
+The balance includes older movements after they leave the list.
+
+A shortage appears when free stock falls below an SOM minimum or a batch
+lacks an input. The ledger shows the largest current shortfall per resource
+and destination, with a blocking hold or incoming order when available.
+Open its delivery site to arrange transport. Match the short order ID to the
+terminal queue. Reopening the ledger refreshes the same shortage until the
+material is available.
+
 ## Accounting and simulation
 
 The agency owns a primary depot, secondary receiving stores, installation
@@ -205,9 +235,8 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 ## Scope still open
 
-- C0 needs material history and shortage diagnostics.
-  Terminal service and recipe balancing are provisional. Individual equipment
-  transfers currently use surface routes only.
+- C0 covers the founding supply loop. Individual equipment transfers
+  currently use surface routes only. Long campaign balance belongs to C5.
 - C1 supports direct rover or barge trips. Multi-leg transshipment,
   cost-ranked route selection, dedicated flow overlays and forecast-based
   scheduling remain open. SOM thresholds are percentages of each target.

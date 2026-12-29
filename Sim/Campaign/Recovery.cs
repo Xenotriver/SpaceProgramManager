@@ -121,7 +121,7 @@ public sealed partial class CampaignState
                 job.RemainingHours = Math.Max(0, job.RemainingHours.Value - hours);
                 if (job.RemainingHours > 0) continue;
             }
-            if (body.Local(job.Hex).Any(store => store.TryChange(job.Materials)))
+            if (body.Local(job.Hex).Any(store => store.TryChange(job.Materials, MaterialReason.Recovery, job.Installation)))
                 body.Recovery.RemoveAt(i--);
         }
     }
