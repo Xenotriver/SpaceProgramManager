@@ -73,6 +73,31 @@ metadata. Preserve vehicle IDs and flight status. Historical component
 serials were never recorded. The next normal save persists the assigned IDs.
 The body shard format, generation and bake checks are unchanged.
 
+### M8.C0.4 Recovery (additive v10)
+
+Each recovery stores its batch kind, remaining crew hours, optional district
+specialist ID and pause flag. A null specialist selects the depot crew.
+Zero hours means the whole batch awaits local storage. A new batch is unique
+by installation and kind. Earlier v10 jobs have no kind and may contain
+two entries per warehouse. Keep both quantities intact and convert the
+original deadline to remaining work at the start of the first resumed step.
+
+### M8.C0.5 Material ledger (additive v10)
+
+Each body saves a `ledger` with a FIFO `history` of up to 256 signed
+stationary stock changes and cumulative `balances` by resource. A positive
+delta is a receipt at the recorded store. A negative delta is an issue or
+loss. Hex zero can represent unplaced founding stock. The other endpoint
+of a space shipment can belong to a different bake. Reservations, live
+shortages and report totals are read from their existing authoritative
+records. Inventory references to the ledger are runtime-only.
+
+Roots without a ledger start with empty history and the current physical
+stock of the depot, outposts and warehouses as opening quantities. No
+historical transactions are inferred. Reconnecting a loaded ledger never
+replays movements. Invalid quantities, references to unknown resources and
+oversized histories fail validation before the existing slot is replaced.
+
 The following sections document historical layouts and the inherited
 hydrology, region and vehicle contracts.
 

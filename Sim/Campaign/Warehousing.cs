@@ -30,7 +30,7 @@ public sealed partial class AgencyBodyState
             bool cold = building.DefId == "cryogenic_tank_farm";
             Warehouses[building.Id] = store = new Inventory
             {
-                Hex = (ulong)building.ParentHex,
+                Hex = (ulong)building.ParentHex, Ledger = Ledger, Warehouse = building.Id,
                 Storage = cold ? StorageKind.Cryogenic : StorageKind.General | StorageKind.Bulk | StorageKind.Equipment,
                 MaxLitres = cold ? 600 : 2500
             };
@@ -50,7 +50,7 @@ public sealed partial class AgencyBodyState
             var def = Resources.Catalogue[id];
             double amount = quantity * severity * (1 - def.Recovery);
             if (def.Unit == "units") amount = Math.Floor(amount);
-            store.Stock[id] -= amount;
+            store.Debit(id, amount, MaterialReason.Loss, building.Id);
             lost[id] = lost.GetValueOrDefault(id) + amount;
         }
     }
@@ -62,8 +62,9 @@ public sealed partial class AgencyBodyState
         var source = putAway ? depot : store;
         var target = putAway ? store : depot;
         if (source.Available(resource) < amount ||
-            !target.TryChange(new Dictionary<string, double> { [resource] = amount })) return false;
-        source.Stock[resource] -= amount;
+            !target.TryChange(new Dictionary<string, double> { [resource] = amount },
+                MaterialReason.Transfer, installation, store.Hex, source.Warehouse)) return false;
+        source.Debit(resource, amount, MaterialReason.Transfer, installation, store.Hex, target.Warehouse);
         return true;
     }
 
@@ -71,19 +72,24 @@ public sealed partial class AgencyBodyState
     {
         if (!Warehouses.Remove(id, out var store)) return;
         _local.Clear();
-        if (store.Stock.Count > 0) Recovery.Add(new(id, store.Hex, hour + 1, store.Stock));
+        foreach (var (resource, amount) in store.Stock)
+            Ledger.Record(store, resource, -amount, MaterialReason.Dismantle, id);
+        if (store.Stock.Values.Any(v => v > 0))
+            Recovery.Add(new(id, store.Hex, hour + 1, store.Stock)
+                { Kind = RecoveryKind.Contents, RemainingHours = 1 });
     }
 
-    internal void Spend(ulong hex, string id, double quantity)
-        => Spend(Local(hex), id, quantity);
+    internal void Spend(ulong hex, string id, double quantity, MaterialReason reason, Guid? order = null)
+        => Spend(Local(hex), id, quantity, reason, order);
 
-    internal static void Spend(IEnumerable<Inventory> stores, string id, double quantity)
+    internal static void Spend(IEnumerable<Inventory> stores, string id, double quantity,
+        MaterialReason reason, Guid? order = null, ulong destination = 0)
     {
         foreach (var store in stores)
         {
             var amount = Math.Min(quantity, store.Available(id));
             if (amount <= 0) continue;
-            store.Stock[id] -= amount;
+            store.Debit(id, amount, reason, order, destination);
             quantity -= amount;
             if (quantity <= 0) break;
         }

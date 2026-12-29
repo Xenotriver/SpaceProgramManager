@@ -201,6 +201,27 @@ public class SupplyTests
     }
 
     [Fact]
+    public void ConnectedBatteriesServeLocalLoadsAfterGenerationAndShareOnlyTheDeficit()
+    {
+        var grid = new PowerGrid();
+        Assert.True(grid.Connect(Home, Remote, 8, 0));
+        foreach (var hex in new[] { Home, Remote })
+            grid.Batteries[hex] = new() { CapacityKwh = 10, EnergyKwh = 10, MaxKw = 5, Efficiency = 1 };
+        grid.Begin(1, new Dictionary<ulong, double> { [Remote] = 4 });
+        Assert.True(grid.Supply(Home, 4));
+        Assert.Equal(10, grid.Batteries[Home].EnergyKwh);
+        grid.Finish();
+        grid.Begin(1, new Dictionary<ulong, double>());
+        Assert.True(grid.Supply(Home, 3));
+        Assert.Equal(0, grid.Links.Single().FlowKw);
+        Assert.False(grid.Supply(Home, 8));
+        Assert.True(grid.Supply(Home, 4));
+        Assert.Equal(2, grid.Links.Single().FlowKw);
+        Assert.Equal(5, grid.Batteries[Home].EnergyKwh);
+        Assert.Equal(8, grid.Batteries[Remote].EnergyKwh);
+    }
+
+    [Fact]
     public void NetworkRespectsLossLimitsIsolationAndBatteryEfficiency()
     {
         var grid = new PowerGrid();
@@ -337,11 +358,13 @@ public class SupplyTests
         Assert.True(state.TryDamageBuilding(region, id, FailureCatalogue.PowerSurgeId, 1).Success);
         Assert.False(body.Transfer(id, "metals", 1, false));
         Assert.Equal(20, body.Losses[id]["metals"], 8);
+        Assert.Equal(20, body.Ledger.Balances["metals"].Lost, 8);
         Assert.True(state.TryRemove(tile, fixture.CenterOrdinal, LocalGrid.Center, out _));
         Assert.Equal(150, body.Total("metals"));
         sim.Advance(2);
         Assert.Empty(body.Recovery);
         Assert.Equal(230, body.Total("metals"), 8);
+        Assert.Equal(body.Total("metals"), body.Ledger.Balances["metals"].Expected, 8);
     }
 
     [Fact]

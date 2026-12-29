@@ -30,6 +30,38 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   track serials through production, surface transport, assembly, fuelling,
   qualification, contract delivery and flight. `EquipmentTests` covers
   in-transit resume and additive v10 migration.
+- [M8.C0.4 · Recovery](https://github.com/Xenotriver/SpaceProgramManager/issues/52)
+  implemented. [Recovery crews](m8-supply.md#recovery-crews) handle
+  surviving cargo, dismantled structures and replaced parts. `RecoveryTests`
+  covers interruption, loss of staff and resuming a blocked batch.
+- [M8.C0.5 · Accounting](https://github.com/Xenotriver/SpaceProgramManager/issues/53)
+  implemented. The [ledger](m8-supply.md#material-ledger) tracks
+  physical changes, reservations, shortages and live buffers across v10 saves.
+  See `MaterialLedgerTests` for coverage of remote recovery during unloading.
+- [M8.C0.6 · Calibration](https://github.com/Xenotriver/SpaceProgramManager/issues/54)
+  verified. [Starting orders](m8-supply.md#starting-orders-and-terminal-choices)
+  and `SupplyCalibrationTests` cover first production, emergency air service,
+  bulk loads, upgrades and renewal at the existing rates.
+
+### M8 integration order
+
+All six C0 tasks (#49–54) are implemented.
+C1–C5 remain open. Track dependencies by package to keep the current supply
+loop playable during development.
+
+| Package | Next dependency |
+|---|---|
+| Surface transport #55–59 | Start with multi-leg handoffs (#55). Route selection and rescue both need stable shipment identity. Forecasts use C0.5 and route selection. |
+| Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling also needs #55. Diversion needs surface rescue. |
+| Power #60–64 and industry #65–69 | Terrain generation and geology can start independently. Line work uses C0.4. Industrial planning needs surface forecasts, automated power and recipes. |
+| Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
+
+[Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)
+has a continuous versus reloaded comparison for simultaneous terminal unloading,
+production and salvage. Multi-leg transfers and physical cargo flights still
+need their own checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
+has a local battery fast path and [industrial measurements](development.md#m8-supply-checks).
+Fleet, multi-district and rendered iGPU coverage remain open.
 
 The standalone [Model Lab](development.md#model-lab) supports visual checks of
 complete models, individual parts, a three-building colony and assembled

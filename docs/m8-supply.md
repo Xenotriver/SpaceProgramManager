@@ -99,6 +99,42 @@ both limits by level + 1 and divides the interval and freight rate by
 the same factor. Service lasts 720 game hours and renewal costs 5,000
 credits. On expiry, only locally available civilian service remains.
 
+## Starting orders and terminal choices
+
+A new Earth agency has 10,000,000 credits, 250 kg of metals, 50 kg each of
+electronics and composites, 20 kg of chemicals, 500 L of oxygen, 200 L of
+water and 100 kg of food. These take 612.5 L of the depot's 10,000 L.
+Warehouse capacity adds 2,500 L of dry storage or 600 L of cryogenic storage
+per installation. Market deliveries reserve space at the receiving depot.
+Move existing stock into compatible warehouses before booking a large load.
+
+For a reproducible start, found a depot on suitable land and order 50 kg
+of metals by rail for 950 credits. Build an engine factory at the same hex
+for 350,000 credits, 20 kg of metals and 4 kg of electronics. After 24.25 h
+the factory and delivery are ready. Tool and queue the first XLR11 for a
+combined 150,000 credits and 18 kg of metals. Twelve hours at 5 kW fit in
+the founding charge with no competing loads. The agency now has one engine,
+9,499,050 credits and 262 kg of metals. Install generation for repeat runs.
+
+At a city with all three civilian services, these orders fit together.
+Times start from hour zero with clear docks and include quarter-hour rounding.
+
+| Purpose | Load | Mass | Volume | Price | Available by |
+|---|---|---:|---:|---:|---:|
+| Emergency air | Electronics | 10 kg | 20 L | 450 cr | 6.25 h |
+| Full rail batch | Metals | 8,000 kg | 1,600 L | 136,100 cr | 32 h |
+| Bulk by sea | Metals | 30,000 kg | 6,000 L | 390,100 cr | 201.75 h |
+
+Rail would cost 270 credits for the emergency load and arrive at hour 24.
+Air cannot take the rail batch. Four civilian trains could bring the bulk
+order earlier for 510,400 credits. Food fills the volume limit first at
+6,000 kg by rail or 40,000 kg by sea, before checking depot space.
+
+Level 1 rail cuts an 8,000 kg bill to 108,000 credits. Nine such loads save
+252,900 credits against the 250,000-credit construction fee, before pricing
+the 20 kg of metals. Continued service costs 5,000 credits every 720 hours.
+A single small order saves little. Keep civilian access for occasional use.
+
 ## Unloading and queues
 
 Each Earth site has one dock per transport mode. Orders on a dock use
@@ -149,6 +185,56 @@ reconnection. F4 in Site View shows connections under Power and storage
 access under Industry. Removing a module cuts its automatic links.
 Only the underlying installations and existing inventory records are saved.
 
+## Recovery crews
+
+**F4 → Inventory** lists local recovery jobs. A body has one mobile crew
+based at its primary depot. It works in queue order while the depot is
+accessible. Assign the district specialist to handle a second job. A change
+of specialist, loss of jurisdiction or unpaid staff stops that job until
+coverage returns or you assign another crew. Choose a crew to resume a
+paused job. Completed batches wait for a compatible store on the work hex
+and release the crew immediately. Free space or deliver a local store there.
+
+Warehouse damage applies the catalogue loss once. Dismantling moves the
+survivors into a separate one-hour job. Finish or cancel outstanding storage
+reservations first. Structural recovery takes a quarter of construction time
+with a minimum of one hour. Multiply the original bill by each resource's
+recovery fraction and the remaining condition (15% for wrecks). Environmental
+damage reduces this yield by another quarter. Round whole items down.
+An upgrade displaces at most the original quantity of each resource in its
+replacement bill and takes one crew hour to salvage. The new parts remain
+installed. Credits have no salvage value.
+
+## Material ledger
+
+Open **F4 → Ledger**, choose a resource and select the site, its SOM district,
+the whole body or a local installation. District totals use the headquarters
+that owns the region. An unclaimed region has no district total. A warehouse
+shows its own stock. A production installation shows its batch buffer and
+related movements, including issues from connected stores.
+
+**Stored** includes inaccessible and reserved stock. **Free** excludes both.
+An incoming capacity hold is a promise of space, even before departure.
+Transit counts actual surface cargo, inbound space manifests after departure
+and uncleared dock contents at the destination. Production and recovery
+buffers are separate. Adding reservations to physical quantities would
+double-count material.
+
+The body balance starts with founding stock or the stationary contents of
+an earlier v10 save. Receipts increase it. Issues and warehouse losses
+decrease it. A transfer records the two sides at their respective stores.
+A production order issues inputs when work starts and posts a receipt on
+putaway or cancellation. The last 256 movements per body include game time,
+reason, route, amount and an order or installation ID when applicable.
+The balance includes older movements after they leave the list.
+
+A shortage appears when free stock falls below an SOM minimum or a batch
+lacks an input. The ledger shows the largest current shortfall per resource
+and destination, with a blocking hold or incoming order when available.
+Open its delivery site to arrange transport. Match the short order ID to the
+terminal queue. Reopening the ledger refreshes the same shortage until the
+material is available.
+
 ## Accounting and simulation
 
 The agency owns a primary depot, secondary receiving stores, installation
@@ -185,9 +271,8 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 ## Scope still open
 
-- C0 needs crew assignments for salvage and modernization recovery.
-  Terminal service and recipe balancing are provisional. Individual equipment
-  transfers currently use surface routes only.
+- C0 covers the founding supply loop. Individual equipment transfers
+  currently use surface routes only. Long campaign balance belongs to C5.
 - C1 supports direct rover or barge trips. Multi-leg transshipment,
   cost-ranked route selection, dedicated flow overlays and forecast-based
   scheduling remain open. SOM thresholds are percentages of each target.

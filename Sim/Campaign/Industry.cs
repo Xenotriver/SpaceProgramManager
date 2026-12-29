@@ -30,7 +30,7 @@ public sealed record ProductionOrder(Guid Id, int RecipeIndex)
     public void Advance(Inventory store, double hours, AgencyBodyState? body = null)
         => Advance(body?.Local(store.Hex).ToArray() ?? [store], hours, body);
 
-    internal void Advance(Inventory[] stores, double hours, AgencyBodyState? body)
+    internal void Advance(Inventory[] stores, double hours, AgencyBodyState? body, ulong site = 0)
     {
         if (Stage is ProductionStage.Completed or ProductionStage.Cancelled || !double.IsFinite(hours) || hours <= 0) return;
         var recipe = Recipe.Catalogue[RecipeIndex];
@@ -48,7 +48,7 @@ public sealed record ProductionOrder(Guid Id, int RecipeIndex)
                 return;
             }
             foreach (var (id, amount) in recipe.Inputs)
-                AgencyBodyState.Spend(stores, id, amount);
+                AgencyBodyState.Spend(stores, id, amount, MaterialReason.Processing, Id, site);
             Buffer = new(recipe.Inputs);
             Stage = ProductionStage.InProgress;
         }
@@ -61,9 +61,9 @@ public sealed record ProductionOrder(Guid Id, int RecipeIndex)
         }
         var reserved = (body?.Inventories() ?? stores).FirstOrDefault(s => s.Holds.ContainsKey(Id));
         if (reserved != null && !stores.Contains(reserved)) return;
-        if (reserved?.Receive(Id) != true)
+        if (reserved?.Receive(Id, MaterialReason.Processing, site) != true)
         {
-            if (!stores.Any(s => s != reserved && s.TryChange(Buffer))) return;
+            if (!stores.Any(s => s != reserved && s.TryChange(Buffer, MaterialReason.Processing, Id, site))) return;
             reserved?.Release(Id);
         }
         Buffer.Clear();
@@ -82,7 +82,7 @@ public sealed record ProductionOrder(Guid Id, int RecipeIndex)
             if (reserved != null && !stores.Contains(reserved)) return false;
             Reservation? hold = null;
             reserved?.Holds.Remove(Id, out hold);
-            if (!stores.Any(s => s.TryChange(Buffer)))
+            if (!stores.Any(s => s.TryChange(Buffer, MaterialReason.Cancellation, Id)))
             {
                 if (reserved != null && hold != null) reserved.Holds.Add(Id, hold);
                 return false;
@@ -115,14 +115,14 @@ public sealed class Deposit
         };
     }
 
-    public bool Extract(Inventory store, bool ice, double hours)
+    public bool Extract(Inventory store, bool ice, double hours, Guid? installation = null, ulong hex = 0)
     {
         if (!(hours > 0) || !double.IsFinite(hours)) return false;
         var rock = ice ? 0 : Math.Min(RegolithKg, (100 - OreGrade) * .1 * hours);
         var ore = ice ? 0 : Math.Min(OreKg, OreGrade * .1 * hours);
         var water = ice ? Math.Min(IceKg, 5 * hours) : 0;
         if (rock + ore + water <= 0 || !store.TryChange(new Dictionary<string, double>
-            { ["regolith"] = rock, ["ore"] = ore, ["ice"] = water })) return false;
+            { ["regolith"] = rock, ["ore"] = ore, ["ice"] = water }, MaterialReason.Extraction, installation, hex)) return false;
         RegolithKg -= rock;
         OreKg -= ore;
         IceKg -= water;
@@ -192,18 +192,18 @@ public sealed partial class CampaignState
             {
                 if (!body.Deposits.TryGetValue(hex, out var deposit))
                     body.Deposits[hex] = deposit = Prospect(hex);
-                if (ProductionStores(hex).Any(store => deposit.Extract(store, c.Def.Id == "ice_extractor", work))) continue;
+                if (ProductionStores(hex).Any(store => deposit.Extract(store, c.Def.Id == "ice_extractor", work, c.Building.Id, hex))) continue;
                 c.Building.StatusReason = "Deposit depleted or storage full";
             }
             else if (c.Def.Id == "smelter")
             {
                 if (body.Orders.TryGetValue(c.Building.Id, out var order))
-                    order.Advance(ProductionStores(hex).ToArray(), work, body);
+                    order.Advance(ProductionStores(hex).ToArray(), work, body, hex);
                 continue;
             }
             else if (c.Def.ThroughputPerHour.Count == 0 || !c.Def.ThroughputPerHour.Any(p => p.Key != "power") ||
                 ProductionStores(hex).Any(store => store.TryChange(c.Def.ThroughputPerHour.Where(p => p.Key != "power").Select(p =>
-                    KeyValuePair.Create(p.Key, p.Value * work)))))
+                    KeyValuePair.Create(p.Key, p.Value * work)), MaterialReason.Processing, c.Building.Id, hex)))
             {
                 Meta.SciencePoints += c.Def.SciencePerHour * work;
                 if (c.Def.Id == EngineFactoryState.BuildingId) AdvanceFactory(c.Building.Id, work, hex);

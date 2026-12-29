@@ -26,6 +26,7 @@ public sealed class PowerGrid
     private readonly Dictionary<ulong, double> _available = [];
     private readonly Dictionary<ulong, double> _discharged = [];
     private double _hours;
+    private bool _hasGeneration;
     private IReadOnlyList<ModuleConnection>? _connectors;
 
     public bool Connect(ulong a, ulong b, double kw = 50, double loss = .04)
@@ -45,7 +46,12 @@ public sealed class PowerGrid
         _hours = hours;
         _discharged.Clear();
         _available.Clear();
-        foreach (var (hex, kw) in generation) _available.Add(hex, kw);
+        _hasGeneration = false;
+        foreach (var (hex, kw) in generation)
+        {
+            _available.Add(hex, kw);
+            _hasGeneration |= kw > 0;
+        }
         bool rebuild = _adjacent.Count == 0 || !ReferenceEquals(_connectors, connectors);
         if (rebuild)
         {
@@ -86,17 +92,22 @@ public sealed class PowerGrid
             if (kw > 0) _available[target] -= kw;
             return true;
         }
-        // An isolated site needs no graph traversal or rollback allocations.
-        if (!_adjacent.ContainsKey(target))
+        // With no generation, the local cell is first in BFS order even on a
+        // connected grid. Only traverse it if we need another source.
+        bool isolated = !_adjacent.ContainsKey(target);
+        if (isolated || !_hasGeneration)
         {
             var deficit = kw - _available.GetValueOrDefault(target);
-            if (!Batteries.TryGetValue(target, out var local) ||
-                deficit > local.MaxKw - _discharged.GetValueOrDefault(target)
-                || deficit * _hours > local.EnergyKwh * local.Efficiency) return false;
-            _available[target] = 0;
-            local.EnergyKwh = Math.Max(0, local.EnergyKwh - deficit * _hours / local.Efficiency);
-            _discharged[target] = _discharged.GetValueOrDefault(target) + deficit;
-            return true;
+            if (Batteries.TryGetValue(target, out var local)
+                && deficit <= local.MaxKw - _discharged.GetValueOrDefault(target)
+                && deficit * _hours <= local.EnergyKwh * local.Efficiency)
+            {
+                _available[target] = 0;
+                local.EnergyKwh = Math.Max(0, local.EnergyKwh - deficit * _hours / local.Efficiency);
+                _discharged[target] = _discharged.GetValueOrDefault(target) + deficit;
+                return true;
+            }
+            if (isolated) return false;
         }
         var parent = new Dictionary<ulong, (ulong Next, PowerLink Link)>();
         var nodes = new List<ulong> { target };

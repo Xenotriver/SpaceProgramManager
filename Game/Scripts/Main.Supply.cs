@@ -127,7 +127,18 @@ public partial class Main
             ActionButton(inventory, "Return to depot", () => body.Transfer(id, Item(), amount.Value, false));
         }
         foreach (var job in body.Recovery.Where(j => j.Hex == hex))
-            Note(inventory, $"Recovery    {Inventory.Mass(job.Materials):N1} kg    ready at hour {job.ReadyHour:N1}");
+        {
+            var work = job.RemainingHours ?? Math.Max(0, job.ReadyHour - agency.GameTimeHours);
+            var crew = job.SpecialistId is { } person ? $"district specialist {person.ToString("N")[..8]}" : "depot crew";
+            var status = job.Paused ? "Paused" : work == 0 ? "Awaiting local storage"
+                : !_campaign.HasRecoveryCrew(job) ? "Crew unavailable" : $"{work:N2} crew hours left";
+            Note(inventory, $"Recovery · {job.Kind} · {Inventory.Mass(job.Materials):N1} kg · {crew} · {status}");
+            var controls = new HBoxContainer();
+            inventory.AddChild(controls);
+            ActionButton(controls, "Assign depot crew", () => _campaign.AssignRecovery(job, false));
+            ActionButton(controls, "Assign district specialist", () => _campaign.AssignRecovery(job, true));
+            if (!job.Paused) ActionButton(controls, "Pause", () => _campaign.AssignRecovery(job, false, pause: true));
+        }
         if (key == "earth")
         {
             var terminals = Page("Terminals");
@@ -210,7 +221,7 @@ public partial class Main
                         _ => "Scheduled"
                     };
                     var status = h.Paused ? "Paused" : state;
-                    Note(queue, $"{++position}.   {item}   ·   {def.Format(total)}   ·   {h.Access}   ·   {status}");
+                    Note(queue, $"{++position}.   {shipment.Id.ToString("N")[..8]}   ·   {item}   ·   {def.Format(total)}   ·   {h.Access}   ·   {status}");
                     Note(queue, $"Due {agency.EpochUtc.AddHours(shipment.Arrival):dd MMM yyyy HH:mm}   ·   paid {shipment.Cost:N2} cr");
                     if (h.Buffer is { } buffer)
                     {
@@ -360,6 +371,80 @@ public partial class Main
                         return true;
                     });
             }
+        }
+        var ledger = Page("Ledger");
+        var scope = new OptionButton();
+        ledger.AddChild(scope);
+        scope.AddItem("This hex");
+        scope.AddItem("SOM district");
+        scope.AddItem($"Whole body · {key}");
+        var installations = _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex).ToArray();
+        foreach (var b in installations) scope.AddItem($"{b.DefId} · {b.Id.ToString("N")[..8]}");
+        var details = new VBoxContainer();
+        ledger.AddChild(details);
+        void RefreshLedger()
+        {
+            if (tabs.GetCurrentTabControl() != ledger.GetParent()) return;
+            foreach (var child in details.GetChildren())
+            {
+                details.RemoveChild(child);
+                child.QueueFree();
+            }
+            var item = Item();
+            var def = Sim.Campaign.Resources.Catalogue[item];
+            var selection = (MaterialScope)Math.Min(scope.Selected, 3);
+            var view = _campaign.Materials(item, hex, selection,
+                scope.Selected >= 3 ? installations[scope.Selected - 3].Id : null);
+            Note(details, $"{item} · stored {def.Format(view.Physical)} · free {def.Format(view.Free)} · held {def.Format(view.Reserved)}");
+            Note(details, $"Incoming space held for {def.Format(view.IncomingCapacity)} · in transit / dock {def.Format(view.InTransit)} · production {def.Format(view.InProduction)} · recovery {def.Format(view.InRecovery)}");
+            if (selection == MaterialScope.Body && body.Ledger.Balances.TryGetValue(item, out var balance))
+                Note(details, $"Opening {def.Format(balance.Opening)} + receipts {def.Format(balance.Received)} − issues {def.Format(balance.Issued)} − losses {def.Format(balance.Lost)} = {def.Format(balance.Expected)}");
+            if (selection == MaterialScope.District && !_campaign.Jurisdiction().ContainsKey(region))
+                Note(details, "No SOM district claims this region.");
+            foreach (var shortage in view.Shortages)
+            {
+                var shipment = agency.Shipments.Find(s => s.Id == shortage.Reservation);
+                var held = shortage.Reservation is { } id ? $" · order {id.ToString("N")[..8]}" : "";
+                Note(details, $"Short {def.Format(shortage.Missing)} at {shortage.Hex}{held}");
+                if (shipment != null)
+                    Note(details, $"{shipment.Source} → {shipment.Destination} {shipment.Hex} · {shipment.Stage} · ETA {shipment.Arrival:N2} h");
+                var locate = new Button { Text = $"Open delivery site · H3 {shortage.DeliveryHex}" };
+                details.AddChild(locate);
+                locate.Pressed += () =>
+                {
+                    var location = _world.Geography.Resolve(new H3.H3Index(shortage.DeliveryHex));
+                    Close();
+                    ShowRegion(location.Region);
+                    ShowSite(location.Ordinal);
+                };
+            }
+            details.AddChild(new HSeparator());
+            Note(details, $"Recent movements · {view.History.Count} matching entries · time in game hours");
+            static string Endpoint(ulong h, Guid? id) =>
+                (h == 0 ? "" : h.ToString()) + (id is { } value ? $" #{value.ToString("N")[..8]}" : "");
+            // Use one text node for the bounded history even during sustained extraction.
+            var lines = view.History.Select(m =>
+            {
+                var local = Endpoint(m.Hex, m.Warehouse);
+                if (local.Length == 0) local = "Founding stock";
+                var other = Endpoint(m.OtherHex, m.Installation);
+                if (other.Length == 0) other = m.Reason.ToString();
+                if (other == local) other = m.Reason.ToString();
+                var route = m.Delta < 0 ? $"{local} → {other}" : $"{other} → {local}";
+                var order = m.Order is { } id ? $" · {id.ToString("N")[..8]}" : "";
+                return $"{m.Hour:N2} · {m.Reason} · {def.Format(Math.Abs(m.Delta))} · {route}{order}";
+            });
+            Note(details, string.Join("\n", lines));
+        }
+        tabs.TabChanged += _ => RefreshLedger();
+        scope.ItemSelected += _ => RefreshLedger();
+        resource.ItemSelected += _ => RefreshLedger();
+        if (HasArgument("--supply-ledger"))
+        {
+            tabs.CurrentTab = tabs.GetTabCount() - 1;
+            scope.Select((int)MaterialScope.Body);
+            RefreshLedger();
+            GD.Print($"supply ledger: {key} {Item()}");
         }
         if (DisplayServer.GetName() == "headless") window.Show();
         else window.PopupCentered();

@@ -52,6 +52,16 @@ public sealed record Reservation(Dictionary<string, double> Inputs, Dictionary<s
 /// <summary>Stock and capacity holds are independent. Issuing stock frees physical space.</summary>
 public sealed class Inventory
 {
+    internal MaterialLedger? Ledger { get; set; }
+    internal Guid? Warehouse { get; set; }
+
+    internal void Debit(string id, double amount, MaterialReason reason, Guid? order = null,
+        ulong otherHex = 0, Guid? installation = null)
+    {
+        Stock[id] -= amount;
+        Ledger?.Record(this, id, -amount, reason, order, otherHex, installation);
+    }
+
     public ulong Hex { get; set; }
     public StorageKind Storage { get; init; } = StorageKind.All;
     public double? MaxKg { get; init; }
@@ -107,21 +117,25 @@ public sealed class Inventory
 
     public bool Release(Guid order) => Holds.Remove(order);
 
-    public bool Issue(Guid order, out Dictionary<string, double> cargo)
+    public bool Issue(Guid order, out Dictionary<string, double> cargo, ulong destination = 0)
     {
         cargo = [];
         if (!Accessible || !Holds.TryGetValue(order, out var hold) || hold.Inputs.Count == 0) return false;
-        foreach (var (id, amount) in hold.Inputs) Stock[id] -= amount;
+        foreach (var (id, amount) in hold.Inputs) Debit(id, amount, MaterialReason.Freight, order, destination);
         cargo = hold.Inputs;
         Holds[order] = hold with { Inputs = [] };
         return true;
     }
 
-    public bool Receive(Guid order)
+    public bool Receive(Guid order, MaterialReason reason = MaterialReason.Adjustment, ulong origin = 0)
     {
         if (!Accessible || !Holds.TryGetValue(order, out var hold) || hold.Inputs.Count > 0 || !Fits([]))
             return false;
-        foreach (var (id, amount) in hold.Outputs) Stock[id] = Stock.GetValueOrDefault(id) + amount;
+        foreach (var (id, amount) in hold.Outputs)
+        {
+            Stock[id] = Stock.GetValueOrDefault(id) + amount;
+            Ledger?.Record(this, id, amount, reason, order, origin);
+        }
         return Release(order);
     }
 
@@ -147,6 +161,7 @@ public sealed class Inventory
         blocked = amount == room && room < pending;
         if (amount <= 0) return 0;
         Stock[resource] = Stock.GetValueOrDefault(resource) + amount;
+        Ledger?.Record(this, resource, amount, MaterialReason.Market, order);
         if (amount == pending)
         {
             buffer.Stock.Remove(resource);
@@ -159,7 +174,9 @@ public sealed class Inventory
         return amount;
     }
 
-    public bool TryChange(IEnumerable<KeyValuePair<string, double>> changes)
+    public bool TryChange(IEnumerable<KeyValuePair<string, double>> changes,
+        MaterialReason reason = MaterialReason.Adjustment, Guid? order = null, ulong otherHex = 0,
+        Guid? installation = null)
     {
         if (!Accessible) return false;
         var next = new Dictionary<string, double>(Stock);
@@ -173,7 +190,12 @@ public sealed class Inventory
         var volume = Volume(next);
         if (volume > Occupied && Exceeds(volume + Reserved, MaxLitres * CapacityFraction) ||
             Exceeds(Mass(next) + Holds.Values.Sum(r => Mass(r.Outputs)), MaxKg)) return false;
-        foreach (var (key, value) in next) Stock[key] = value;
+        foreach (var (key, value) in next)
+        {
+            if (Ledger != null && value != Stock.GetValueOrDefault(key))
+                Ledger.Record(this, key, value - Stock.GetValueOrDefault(key), reason, order, otherHex, installation);
+            Stock[key] = value;
+        }
         return true;
     }
 }

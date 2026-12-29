@@ -123,13 +123,17 @@ public sealed partial class CampaignState
         if (kind == ServiceKind.Upgrade && !IsTechUnlocked("smelting"))
             return (false, "Requires smelting research.");
         var cost = ServiceCost(building, kind);
-        if (!TryPay(cost, out var error, (ulong)building.ParentHex)) return (false, error);
+        if (!TryPay(cost, out var error, (ulong)building.ParentHex,
+            reason: MaterialReason.Maintenance, order: building.Id)) return (false, error);
         if (charge == null && building.Service.Pending?.Kind == kind)
             WithdrawServiceRequest(region, building, cost["credits"]);
         charge?.Invoke(cost["credits"]);
         if (kind == ServiceKind.Restock)
             foreach (var (resource, target) in ServiceReserves)
                 Meta.Stockpile[resource] = Math.Max(target, Meta.Stockpile.GetValueOrDefault(resource));
+        if (kind == ServiceKind.Upgrade && Meta.Economy is { } body
+            && _registry.TryGet(building.DefId, out var def) && def != null)
+            body.BeginSalvage(building, building.Span?.Scale(def) ?? def, Meta.GameTimeHours, cost);
         var state = building.Service;
         building.Service = state with
         {

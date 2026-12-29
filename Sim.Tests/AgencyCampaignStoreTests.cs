@@ -50,6 +50,12 @@ public class AgencyCampaignStoreTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]
     [InlineData(9)]
@@ -63,11 +69,11 @@ public class AgencyCampaignStoreTests
             store.Save(agency);
             var legacy = JsonNode.Parse(File.ReadAllText(store.MetaPath))!.AsObject();
             legacy["version"] = version;
-            var bytes = legacy.ToJsonString();
-            File.WriteAllText(store.MetaPath, bytes);
+            var bytes = System.Text.Encoding.UTF8.GetBytes(legacy.ToJsonString());
+            File.WriteAllBytes(store.MetaPath, bytes);
             Assert.Throws<InvalidDataException>(() => store.Load(Fingerprints()));
             Assert.Throws<InvalidDataException>(() => store.Save(agency));
-            Assert.Equal(bytes, File.ReadAllText(store.MetaPath));
+            Assert.Equal(bytes, File.ReadAllBytes(store.MetaPath));
         }
         finally
         {

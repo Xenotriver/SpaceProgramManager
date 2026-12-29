@@ -124,7 +124,7 @@ public sealed partial class AgencyCampaign
             if (s.Stage == ShipmentStage.Scheduled)
             {
                 var source = Body(s.Source).Depot;
-                if (!source.Issue(s.Id, out _)) continue;
+                if (!source.Issue(s.Id, out _, s.Hex)) continue;
                 source.Release(s.Id);
                 s.Stage = ShipmentStage.InTransit;
             }
@@ -138,14 +138,20 @@ public sealed partial class AgencyCampaign
                 target = body.Depot.Hex == 0 ? body.Depot : new Inventory();
                 var cargo = new Dictionary<string, double>(s.Manifest);
                 cargo["module"]--;
-                if (!target.TryChange(cargo)) continue;
+                target.Ledger = body.Ledger;
+                target.Hex = s.Hex;
+                if (!target.TryChange(cargo, MaterialReason.Freight, s.Id, s.Origin))
+                {
+                    target.Hex = 0;
+                    continue;
+                }
                 body.Deploy(target, s.Hex);
             }
             else
             {
                 if (!target.Holds.ContainsKey(s.Id) && (s.Manifest.GetValueOrDefault("module") < 1
                     || !target.Reserve(s.Id, [], s.Manifest))) continue;
-                if (!target.Receive(s.Id)) continue;
+                if (!target.Receive(s.Id, MaterialReason.Freight, s.Origin)) continue;
             }
             CompleteShipment(s);
         }
@@ -216,7 +222,7 @@ public sealed partial class CampaignState
         var barge = rover.DefId == RoverCatalogue.Barge.Id;
         if (!double.IsFinite(kg) || kg <= 0 || kg > (barge ? 10000 : 500) || litres > (barge ? 20000 : 800))
             return new(RoverActionStatus.NoCapacity, "Vehicle load limit exceeded.");
-        var target = body.At(hex) ?? new Inventory { Hex = hex, MaxLitres = 10000 };
+        var target = body.At(hex) ?? new Inventory { Hex = hex, MaxLitres = 10000, Ledger = body.Ledger };
         if (!Guid.TryParse(rover.Id, out var id) || !new H3Index(hex).IsValidCell
             || new H3Index(hex).Resolution != _world.FineResolution
             || (ulong)HexGrid.Region(new H3Index(hex), _world.RegionResolution) != region)
@@ -232,7 +238,7 @@ public sealed partial class CampaignState
         if (body.At(hex) == null) body.Outposts.Add(hex, target);
         foreach (var (resource, amount) in items)
         {
-            source.Stock[resource] -= amount;
+            source.Debit(resource, amount, MaterialReason.Surface, id, hex);
             rover.Cargo.Add(resource, amount);
         }
         if (unit != null) body.Move(unit, EquipmentStatus.InTransit, "Loaded", id);
@@ -264,7 +270,7 @@ public sealed partial class CampaignState
             if (order.EquipmentId != null && (unit?.Status != EquipmentStatus.InTransit || !body.CanHandle(order.Hex))) continue;
             if (order.UnloadHour > Meta.GameTimeHours || body.At(order.Hex) is not { } store || !store.Holds.TryGetValue(order.Id, out var hold)
                 || !rover.Cargo.OrderBy(p => p.Key).SequenceEqual(hold.Outputs.OrderBy(p => p.Key))
-                || !store.Receive(order.Id)) continue;
+                || !store.Receive(order.Id, MaterialReason.Surface, order.Origin)) continue;
             if (unit != null) body.Move(unit, EquipmentStatus.Stored, "Unloaded", order.Id, order.Hex);
             rover.Cargo.Clear();
             body.Surface.Remove(order);
