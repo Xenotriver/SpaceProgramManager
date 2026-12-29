@@ -130,6 +130,9 @@ public sealed partial class CampaignState
         if (kind == ServiceKind.Restock)
             foreach (var (resource, target) in ServiceReserves)
                 Meta.Stockpile[resource] = Math.Max(target, Meta.Stockpile.GetValueOrDefault(resource));
+        if (kind == ServiceKind.Upgrade && Meta.Economy is { } body
+            && _registry.TryGet(building.DefId, out var def) && def != null)
+            body.BeginSalvage(building, building.Span?.Scale(def) ?? def, Meta.GameTimeHours, cost);
         var state = building.Service;
         building.Service = state with
         {

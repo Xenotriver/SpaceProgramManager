@@ -15,6 +15,15 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C0.4 Recovery (additive v10)
+
+Each recovery stores its batch kind, remaining crew hours, optional district
+specialist ID and pause flag. A null specialist selects the depot crew.
+Zero hours means the whole batch awaits local storage. A new batch is unique
+by installation and kind. Earlier v10 jobs have no kind and may contain
+two entries per warehouse. Keep both quantities intact and convert the
+original deadline to remaining work at the start of the first resumed step.
+
 ### M8.C0.1 Earth access (additive v10)
 
 The settlement directory ships with Sim. City names, linked cells and terrain

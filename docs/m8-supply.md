@@ -149,6 +149,26 @@ reconnection. F4 in Site View shows connections under Power and storage
 access under Industry. Removing a module cuts its automatic links.
 Only the underlying installations and existing inventory records are saved.
 
+## Recovery crews
+
+**F4 → Inventory** lists local recovery jobs. A body has one mobile crew
+based at its primary depot. It works in queue order while the depot is
+accessible. Assign the district specialist to handle a second job. A change
+of specialist, loss of jurisdiction or unpaid staff stops that job until
+coverage returns or you assign another crew. Choose a crew to resume a
+paused job. Completed batches wait for a compatible store on the work hex
+and release the crew immediately. Free space or deliver a local store there.
+
+Warehouse damage applies the catalogue loss once. Dismantling moves the
+survivors into a separate one-hour job. Finish or cancel outstanding storage
+reservations first. Structural recovery takes a quarter of construction time
+with a minimum of one hour. Multiply the original bill by each resource's
+recovery fraction and the remaining condition (15% for wrecks). Environmental
+damage reduces this yield by another quarter. Round whole items down.
+An upgrade displaces at most the original quantity of each resource in its
+replacement bill and takes one crew hour to salvage. The new parts remain
+installed. Credits have no salvage value.
+
 ## Accounting and simulation
 
 The agency owns a primary depot, secondary receiving stores, installation
@@ -185,7 +205,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 ## Scope still open
 
-- C0 needs crew assignments for salvage and modernization recovery.
+- C0 needs material history and shortage diagnostics.
   Terminal service and recipe balancing are provisional. Individual equipment
   transfers currently use surface routes only.
 - C1 supports direct rover or barge trips. Multi-leg transshipment,

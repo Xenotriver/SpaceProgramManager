@@ -890,7 +890,7 @@ public sealed partial class CampaignState
         CheckRoutes();
         arrived += CompleteRoverArrivals();
         UnloadCargo();
-        Meta.Economy?.Recover(Meta.GameTimeHours);
+        Recover(hours);
         if (settleAgency)
         {
             SettleExpiredContracts();

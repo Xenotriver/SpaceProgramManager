@@ -24,6 +24,7 @@ Civilian terminals serve the city hex and neighbouring land. A remote start
 has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
 dock and the progress of unloading. Use **F4 → Logistics** at the receiving
 site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars).
+Assign [recovery crews](docs/m8-supply.md#recovery-crews) in **F4 → Inventory**.
 The [supply guide](docs/m8-supply.md) covers local stock, orders,
 freight, energy, mining and current limitations. Earlier slots remain archived.
 

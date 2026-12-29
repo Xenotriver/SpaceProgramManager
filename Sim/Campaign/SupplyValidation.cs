@@ -64,6 +64,7 @@ public sealed partial class AgencyCampaign
                 || b.Recovery.Any(r => r == null || !ValidHex(key, r.Hex) || !Valid(r.ReadyHour)
                     || r.Materials == null || r.Materials.Any(p => !Resources.Catalogue.TryGetValue(p.Key, out var d)
                         || !d.Valid(p.Value)))
+                || !b.ValidRecovery()
                 || b.Depot.Hex != 0 && !ValidHex(key, b.Depot.Hex) || b.Outposts.Keys.Any(h => !ValidHex(key, h))
                 || b.Grid == null || b.Grid.Batteries == null || b.Grid.Links == null || b.Grid.Priorities == null
                 || b.Grid.Batteries.Any(p => !ValidHex(key, p.Key) || p.Value is not { } cell

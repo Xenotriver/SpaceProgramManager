@@ -71,7 +71,9 @@ public sealed partial class AgencyBodyState
     {
         if (!Warehouses.Remove(id, out var store)) return;
         _local.Clear();
-        if (store.Stock.Count > 0) Recovery.Add(new(id, store.Hex, hour + 1, store.Stock));
+        if (store.Stock.Values.Any(v => v > 0))
+            Recovery.Add(new(id, store.Hex, hour + 1, store.Stock)
+                { Kind = RecoveryKind.Contents, RemainingHours = 1 });
     }
 
     internal void Spend(ulong hex, string id, double quantity)

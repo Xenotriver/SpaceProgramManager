@@ -127,7 +127,18 @@ public partial class Main
             ActionButton(inventory, "Return to depot", () => body.Transfer(id, Item(), amount.Value, false));
         }
         foreach (var job in body.Recovery.Where(j => j.Hex == hex))
-            Note(inventory, $"Recovery    {Inventory.Mass(job.Materials):N1} kg    ready at hour {job.ReadyHour:N1}");
+        {
+            var work = job.RemainingHours ?? Math.Max(0, job.ReadyHour - agency.GameTimeHours);
+            var crew = job.SpecialistId is { } person ? $"district specialist {person.ToString("N")[..8]}" : "depot crew";
+            var status = job.Paused ? "Paused" : work == 0 ? "Awaiting local storage"
+                : !_campaign.HasRecoveryCrew(job) ? "Crew unavailable" : $"{work:N2} crew hours left";
+            Note(inventory, $"Recovery · {job.Kind} · {Inventory.Mass(job.Materials):N1} kg · {crew} · {status}");
+            var controls = new HBoxContainer();
+            inventory.AddChild(controls);
+            ActionButton(controls, "Assign depot crew", () => _campaign.AssignRecovery(job, false));
+            ActionButton(controls, "Assign district specialist", () => _campaign.AssignRecovery(job, true));
+            if (!job.Paused) ActionButton(controls, "Pause", () => _campaign.AssignRecovery(job, false, pause: true));
+        }
         if (key == "earth")
         {
             var terminals = Page("Terminals");
