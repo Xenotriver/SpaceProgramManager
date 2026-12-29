@@ -628,8 +628,8 @@ tile fixtures plus imagery sidecars and the Earth fluid sidecar,
 runs all Python sidecar unit tests, builds and tests .NET, then downloads the
 pinned Godot 4.7.2 mono Linux archive
 (SHA-256 `129f82db7bafd54ae14bb5bb284041c73860e8c7a009a3a026ca5e946cbff247`).
-The Godot step runs 53 `--frame-budget=20 --frames=30` smokes covering
-surface overlays, navigation and management views, hardware and factory
+The Godot step runs 59 `--frame-budget=20 --frames=30` smokes covering
+surface overlays, navigation, the supply ledger, hardware and factory
 persistence, Mission Control, the lunar preview and the three orbital maps.
 Headless `--shot` is deliberately not used because it
 hangs in automation; the frame-gate run is the smoke and exit-code check. No
@@ -686,3 +686,18 @@ the cloud runner measured 0.40–0.65 ms per step at 1,000 installations,
 9.69–10.40 ms at 10,000 and 61.74–73.42 ms at 50,000. These measurements
 do not establish a performance gate. A large synchronous step can still
 stall a frame. Fleet and district workloads require separate benchmarks.
+
+With connected modules and the C0.5 ledger, a Linux cloud run (AMD EPYC
+9V74, two CPU quota, .NET 8.0.34, Release, synthetic Earth) measured
+1.15, 10.56 and 96.03 ms per step respectively. A connected site with
+sufficient local battery power now skips graph traversal when the grid
+has no generation. The original connected Debug workload was stopped
+after three minutes. The earlier Release figures used a different setup,
+so there is no matched before/after speedup measurement.
+
+Run the Godot smokes separately from CPU-heavy tests on this runner.
+The Moon tech view measured 21.14 ms p95 with xUnit active and 7.05 ms
+when repeated alone. All 59 final headless checks passed the 20 ms gate
+with Godot 4.7.2 .NET. The Earth ledger measured 7.13 ms p95 and the
+highest p95 was 19.56 ms in Earth Region colour mode. These frame checks
+exclude real iGPU presentation and large active fleets.
