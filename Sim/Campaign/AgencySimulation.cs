@@ -35,6 +35,7 @@ public sealed class AgencySimulation
             if (key == "earth") agency.EarthTerrain = state.TerminalSite;
             state.MaintenanceNotice += message => Notified?.Invoke(key, message);
             Refresh(key);
+            state.ValidateSurfaceCargo();
         }
         foreach (var pending in agency.PendingEvents)
             pending.BodyKey ??= agency.ActiveBodyKey;

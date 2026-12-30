@@ -1,4 +1,5 @@
 using H3;
+using Sim.Hex;
 
 namespace Sim.Campaign;
 
@@ -85,14 +86,47 @@ public sealed partial class AgencyCampaign
                         ProductionStage.AwaitingPutaway => !Equal(order.Buffer, Recipe.Catalogue[order.RecipeIndex].Outputs),
                         _ => order.Buffer.Count != 0
                     }))
-                || b.Surface == null || b.Surface.Any(s => s == null || !ValidHex(key, s.Origin)
-                    || !ValidHex(key, s.Hex) || !Valid(s.RetryHour) || s.UnloadHour is { } time && !Valid(time)
-                    || b.At(s.Hex)?.Holds.ContainsKey(s.Id) != true)
+                || b.Surface == null
                 || b.Demands == null || b.Demands.Any(d => d == null || !ValidHex(key, d.Hex)
                     || d.Resource == null || !Resources.Catalogue.ContainsKey(d.Resource) || !Valid(d.Minimum)
                     || !Valid(d.Target) || !Valid(d.Maximum) || d.Minimum > d.Target || d.Target > d.Maximum
-                    || !Valid(d.SafetyStock)))
+                    || !Enum.IsDefined(d.Routing) || !Valid(d.SafetyStock)))
                 throw new InvalidDataException($"Invalid supply infrastructure on {key}.");
+            var carriers = new HashSet<Guid>();
+            foreach (var s in b.Surface)
+            {
+                if (s == null || s.Id == Guid.Empty || !ids.Add(s.Id) || !ValidHex(key, s.Origin)
+                    || !ValidHex(key, s.Hex) || s.Origin == s.Hex || !Valid(s.RetryHour)
+                    || s.Region != (ulong)HexGrid.Region(new H3Index(s.Hex), Fingerprints[key].RegionResolution)
+                    || !Enum.IsDefined(s.Routing) || s.Ports == null || s.Ports.Length is not (0 or 2)
+                    || s.Ports.Length > 0 && (key != "earth" || RiverDataset == null
+                        || s.Ports.Any(p => p == null || !ValidHex(key, p.Hex) || p.Hex == s.Hex
+                            || p.Hex == s.Origin || p.Land < 0 || p.Water < 0 || p.Water == p.Land)
+                        || s.Ports[0].Hex == s.Ports[1].Hex)
+                    || (uint)s.Leg > s.Ports.Length
+                    || s.UnloadHour is { } time && (!Valid(time) || s.Collecting || s.RoverId == null)
+                    || s.RoverId == null && (s.Leg == 0 || s.Collecting)
+                    || s.RoverId != null && (!Guid.TryParse(s.RoverId, out var carrier)
+                        || carrier == Guid.Empty || !carriers.Add(carrier))
+                    || b.At(s.Hex)?.Holds.GetValueOrDefault(s.Id) is not { Inputs.Count: 0 } destination
+                    || (s.EquipmentId == null) != (destination.Outputs.Count > 0)
+                    || destination.Outputs.Values.Any(n => n <= 0))
+                    throw new InvalidDataException($"Invalid surface shipment on {key}.");
+
+                var buffered = s.Collecting || s.RoverId == null;
+                var pickup = b.At(s.Pickup())?.Holds.GetValueOrDefault(s.Id);
+                if (buffered ? pickup == null || pickup.Outputs.Count != 0 || !Equal(pickup.Inputs, destination.Outputs)
+                    : pickup != null)
+                    throw new InvalidDataException($"Inconsistent reserved surface cargo on {key}.");
+                for (int i = 0; i < s.Ports.Length; i++)
+                {
+                    if (i == s.Leg - 1) continue; // Already checked as pickup.
+                    var hold = b.At(s.Ports[i].Hex)?.Holds.GetValueOrDefault(s.Id);
+                    if (i < s.Leg ? hold != null : hold == null || hold.Inputs.Count != 0
+                        || !Equal(hold.Outputs, destination.Outputs))
+                        throw new InvalidDataException($"Invalid port capacity on {key}.");
+                }
+            }
         }
     }
 

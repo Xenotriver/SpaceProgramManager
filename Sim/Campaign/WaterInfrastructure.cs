@@ -212,7 +212,7 @@ public sealed partial class CampaignState
                 var hex = rover.DestinationHex!.Value;
                 rover.DestinationHex = rover.DestinationRegion = null;
                 rover.ArrivalGameHour = rover.DepartureGameHour = null;
-                var result = DispatchRover(rover.Id, region, hex, rover.DestinationPart);
+                var result = DispatchVehicle(rover.Id, region, hex, rover.DestinationPart);
                 RouteChanged?.Invoke($"{rover.Name} · crossing closed · " + (result.Success ? "rerouted" : "stopped"));
                 break;
             }

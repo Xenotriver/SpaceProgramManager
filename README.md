@@ -23,7 +23,9 @@ Open **F4 → Terminals** to preview access, then found a depot in **Inventory**
 Civilian terminals serve the city hex and neighbouring land. A remote start
 has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
 dock and the progress of unloading. Use **F4 → Logistics** at the receiving
-site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars).
+site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars)
+or [route cargo through two river ports](docs/m8-supply.md#surface-deliveries).
+SOM can compare fleet cost and delivery time, combine loads and use return trips.
 Assign [recovery crews](docs/m8-supply.md#recovery-crews) in **F4 → Inventory**.
 Use **F4 → Ledger** to [trace a material shortage](docs/m8-supply.md#material-ledger)
 or check the body balance.

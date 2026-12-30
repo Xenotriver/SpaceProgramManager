@@ -34,14 +34,15 @@ public sealed partial class CampaignState
             l.DistanceKm / (l.Hours * speed), l.Hours)).ToArray(), plan.TotalDistanceKm, plan.TotalHours);
     }
 
-    private RegionalRoutePlan? SurfacePlan(RoverState rover, ulong region, ulong hex, int? target)
+    private RegionalRoutePlan? SurfacePlan(RoverState rover, ulong region, ulong hex, int? target,
+        double maxHours = double.PositiveInfinity)
     {
         var start = new SurfaceNode(rover.LocationHex!.Value, rover.LocationPart);
         if (Rivers == null)
             return RegionalRoutePlanner.Plan(_world, rover.LocationRegion!.Value, start.Hex,
                 region, hex, rover.SpeedKmh, TerrainModeFor(rover));
         return new WaterRoutes(_world, Rivers, Crossings.ToArray(), TerrainModeFor(rover), rover.SpeedKmh)
-            .Plan(start, region, hex, target);
+            .Plan(start, region, hex, target, maxHours);
     }
 }
 
@@ -128,7 +129,8 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
         }
     }
 
-    public RegionalRoutePlan? Plan(SurfaceNode start, ulong region, ulong hex, int? part)
+    public RegionalRoutePlan? Plan(SurfaceNode start, ulong region, ulong hex, int? part,
+        double maxHours = double.PositiveInfinity)
     {
         if (!new H3Index(hex).IsValidCell || new H3Index(hex).Resolution != world.FineResolution
             || Load(hex).Region != region) return null;
@@ -160,7 +162,7 @@ internal sealed class WaterRoutes(BodyWorld world, RiverNetwork rivers, Crossing
             foreach (var (dest, km, hours, bridge) in Edges(node))
             {
                 double cost = best[node] + hours;
-                if (cost >= best.GetValueOrDefault(dest, double.PositiveInfinity)) continue;
+                if (cost > maxHours || cost >= best.GetValueOrDefault(dest, double.PositiveInfinity)) continue;
                 best[dest] = cost;
                 var b = Load(dest.Hex);
                 prev[dest] = new(Load(node.Hex).Region, node.Hex, b.Region, dest.Hex, km, hours, node.Part, dest.Part, bridge);

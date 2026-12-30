@@ -15,6 +15,28 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C1.1–2 Surface freight (additive v10)
+
+Keep v10 roots and v7 vehicle shards. A missing `ports` array means a direct
+trip. Missing `leg`, `collecting` and `routing` default to leg zero, loaded
+travel and cost preference. Retain the old vehicle-derived order ID and all
+matching holds until delivery. New trips draw one ID from the agency shipment
+sequence. No historical cargo is reissued. Write the new fields on the next
+normal save. Demand policies also default to cost when `routing` is absent.
+
+The surface order keeps its original source and final destination. A relay
+stores two port hexes and their land and water part indices. `leg` points
+to the next port or the final receiver. Each remaining receiver holds the
+same output manifest. During an empty approach (`collecting`) or a port wait
+(no `roverId`), the pickup store holds matching physical inputs exclusively
+for this order. Otherwise the named vehicle carries the entire manifest in
+the body shard. Serial equipment stays in transit at the last pickup site
+with empty resource holds. `retryHour` and `unloadHour` use the agency clock.
+Reject inconsistent holds, repeated stops, unknown policies and conflicting
+vehicle assignments. Cross-check the vehicle shard and river parts when
+binding the simulation. The generation, bake and river identity gates and
+the archive policy for v1–v9 are unchanged.
+
 ### M8.C0.1 Earth access (additive v10)
 
 The settlement directory ships with Sim. City names, linked cells and terrain

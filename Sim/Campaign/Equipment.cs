@@ -147,8 +147,7 @@ public sealed partial class AgencyCampaign
         {
             bool SiteExists(ulong hex) => body.At(body.Site(hex)) != null;
             var shipments = body.Surface.Where(s => s.EquipmentId != null).ToArray();
-            if (body.Equipment == null || body.PartOrders.Any(o => !SiteExists(o.Hex))
-                || body.Surface.DistinctBy(s => s.RoverId).Count() != body.Surface.Count)
+            if (body.Equipment == null || body.PartOrders.Any(o => !SiteExists(o.Hex)))
                 throw new InvalidDataException($"Invalid equipment locations on {key}.");
             if (EquipmentVersion == 0)
             {
@@ -186,8 +185,7 @@ public sealed partial class AgencyCampaign
 
             var transit = units.Values.Where(u => u.Status == EquipmentStatus.InTransit).ToDictionary(u => u.Id);
             foreach (var s in shipments)
-                if (!transit.Remove(s.EquipmentId!.Value, out var unit) || body.Site(unit.Hex) != s.Origin
-                    || !Guid.TryParse(s.RoverId, out var rover) || rover != s.Id
+                if (!transit.Remove(s.EquipmentId!.Value, out var unit) || body.Site(unit.Hex) != s.Pickup()
                     || body.At(s.Hex)!.Holds[s.Id] is not { Inputs.Count: 0, Outputs.Count: 0 })
                     throw new InvalidDataException($"Invalid equipment shipment on {key}.");
             if (transit.Count != 0) throw new InvalidDataException("Unassigned equipment in transit.");
