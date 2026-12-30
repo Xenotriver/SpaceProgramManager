@@ -18,6 +18,8 @@ internal sealed class MapModels(Node2D map)
     private const float CameraDistance = 15000f;
     private const float CameraFar = 30000f;
     private const float CullPaddingPixels = 8f;
+    // Preserve the old city marker's 12 px minimum over its 34-unit camera span.
+    private const float MinCityUnit = 12f / 34f;
 
     private readonly record struct BatchKey(ColonyModel Model, int Tier);
 
@@ -57,6 +59,7 @@ internal sealed class MapModels(Node2D map)
     private readonly HashSet<ulong> _shown = [];
     private readonly Dictionary<string, ModelView> _views = new(StringComparer.Ordinal);
     private readonly List<SiteDraw> _sites = [];
+    private readonly List<Rect2> _cityBounds = [];
     private readonly Dictionary<ulong, int> _siteIndex = [];
     private readonly List<LinkDraw> _links = [];
     private readonly Dictionary<BatchKey, Batch> _batches = [];
@@ -72,10 +75,22 @@ internal sealed class MapModels(Node2D map)
     /// <summary>True while a 3D model is actually drawn on the current map frame.</summary>
     public bool Shown(ulong hex) => _shown.Contains(hex);
 
+    // Status pins are drawn on top of the 3D pass. Keep them on their own module
+    // when the usual lower-right corner would label a foreground tower instead.
+    public Vector2 PinPosition(Vector2 center, Vector2 offset, float radius)
+    {
+        var pin = center + offset;
+        foreach (var bounds in _cityBounds)
+            if (bounds.Grow(radius).HasPoint(pin))
+                return center;
+        return pin;
+    }
+
     public void Draw(CampaignState campaign, IEnumerable<(BuildingInstance Building, Vector2 Center)> sites,
-        float radius, int? isoDegrees = null)
+        IEnumerable<(ulong Hex, Vector2 Center)> cities, float radius, int? isoDegrees = null)
     {
         _shown.Clear();
+        _cityBounds.Clear();
         _sites.Clear();
         _siteIndex.Clear();
         _links.Clear();
@@ -98,6 +113,12 @@ internal sealed class MapModels(Node2D map)
         var sizeF = new Vector2(size.X, size.Y);
         var halfSize = sizeF * 0.5f;
         var cullRect = new Rect2(Vector2.Zero, sizeF).Grow(CullPaddingPixels);
+
+        Vector3 Ground(Vector2 center)
+        {
+            var offset = center - halfSize;
+            return new Vector3(offset.X, 0f, offset.Y / sinPitch);
+        }
 
         foreach (var (building, center) in sites)
         {
@@ -141,8 +162,7 @@ internal sealed class MapModels(Node2D map)
             if (!cullRect.Intersects(padded))
                 continue;
 
-            var offset = center - halfSize;
-            var origin = new Vector3(offset.X, 0f, offset.Y / sinPitch);
+            var origin = Ground(center);
             var site = new SiteDraw
             {
                 Model = view.Model,
@@ -157,32 +177,31 @@ internal sealed class MapModels(Node2D map)
             _shown.Add(hex);
         }
 
-        if (_sites.Count == 0)
+        // Share the depth buffer with modules and links, without treating cities
+        // as connectable buildings. A placed model takes priority on its own hex.
+        var cityUnit = Mathf.Max(unit, MinCityUnit);
+        ColonyModel? city = null;
+        ModelScreenBounds cityBounds = default;
+        foreach (var (hex, center) in cities)
         {
-            HideBatches();
-            _hasCached = false;
-            return;
+            if (_shown.Contains(hex))
+                continue;
+            if (city is null)
+            {
+                city = _catalog.Resolve("City");
+                if (city is null)
+                    break;
+                cityBounds = ModelProjection.Project(city.Bounds, cityUnit, pitch, baseYaw);
+            }
+            var rect = cityBounds.ToScreenRect(center);
+            if (!cullRect.Intersects(rect))
+                continue;
+            _cityBounds.Add(rect);
+            AddInstance(new BatchKey(city, city.FinestTier), MakeTransform(Ground(center), baseYaw, cityUnit));
         }
 
-        foreach (var connection in campaign.Connections)
-        {
-            if (!_siteIndex.TryGetValue(connection.A, out var fromIndex)
-                || !_siteIndex.TryGetValue(connection.B, out var toIndex))
-                continue;
-
-            var from = _sites[fromIndex];
-            var to = _sites[toIndex];
-            if (!from.Model.TryPort(connection.Start.Index, out _)
-                || !to.Model.TryPort(connection.End.Index, out _))
-                continue;
-
-            // All sockets of one module share its north-relative yaw, so repeated links agree.
-            from.Yaw = baseYaw + (float)connection.Start.Yaw;
-            to.Yaw = baseYaw + (float)connection.End.Yaw;
-            _sites[fromIndex] = from;
-            _sites[toIndex] = to;
-            _links.Add(new LinkDraw(fromIndex, toIndex, connection.Start.Index, connection.End.Index));
-        }
+        if (_sites.Count > 0)
+            AlignConnections(campaign, baseYaw);
 
         for (var i = 0; i < _sites.Count; i++)
         {
@@ -272,6 +291,29 @@ internal sealed class MapModels(Node2D map)
         _renderedPitch = pitchDegrees;
         _hasCached = true;
         map.DrawTexture(_viewport.GetTexture(), Vector2.Zero);
+    }
+
+    private void AlignConnections(CampaignState campaign, float baseYaw)
+    {
+        foreach (var connection in campaign.Connections)
+        {
+            if (!_siteIndex.TryGetValue(connection.A, out var fromIndex)
+                || !_siteIndex.TryGetValue(connection.B, out var toIndex))
+                continue;
+
+            var from = _sites[fromIndex];
+            var to = _sites[toIndex];
+            if (!from.Model.TryPort(connection.Start.Index, out _)
+                || !to.Model.TryPort(connection.End.Index, out _))
+                continue;
+
+            // All sockets of one module share its north-relative yaw, so repeated links agree.
+            from.Yaw = baseYaw + (float)connection.Start.Yaw;
+            to.Yaw = baseYaw + (float)connection.End.Yaw;
+            _sites[fromIndex] = from;
+            _sites[toIndex] = to;
+            _links.Add(new LinkDraw(fromIndex, toIndex, connection.Start.Index, connection.End.Index));
+        }
     }
 
     private void EnsureViewport()

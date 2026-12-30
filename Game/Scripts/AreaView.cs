@@ -497,7 +497,7 @@ public partial class AreaView : Node2D
             _regionBorders[regionIndex] = regionBorder.ToArray();
         }
 
-        _cities.Load(this, _world, _campaign, _centerIndexByCellByRegion.Values);
+        _cities.Load(_world, _campaign, _centerIndexByCellByRegion.Values);
         _centers = centers.ToArray();
         _corners = corners.ToArray();
         _flatCellRadius = _corners.Length == 0 || _corners[0].Length == 0
@@ -852,8 +852,6 @@ public partial class AreaView : Node2D
                 DrawMultiline(hoverBorder, HoverShade, 1.5f, false);
         }
 
-        _cities.Draw(this, (UsesIsometric ? _diorama!.CellRadius : _flatCellRadius) * CurrentScale,
-            i => ScreenForCell(i, CurrentScale, _centers[i]));
         DrawBuildingMarkers();
         DrawRoverTracks();
         DrawRoverMarkers();
@@ -1401,8 +1399,9 @@ public partial class AreaView : Node2D
         var groups = SiteGroups();
         var scale = CurrentScale;
         float cellRadius = (UsesIsometric && _diorama != null ? _diorama.CellRadius : _flatCellRadius) * scale;
-        _models.Draw(_campaign, groups.Select(p => (p.Representative,
-            ScreenForCell(p.Cell, scale, _centers[p.Cell]))), cellRadius,
+        Vector2 PositionFor(int i) => ScreenForCell(i, scale, _centers[i]);
+        _models.Draw(_campaign, groups.Select(p => (p.Representative, PositionFor(p.Cell))),
+            _cities.Positions(PositionFor), cellRadius,
             UsesIsometric ? _diorama?.CameraDegrees : null);
         foreach (var (cell, representative, installations) in groups)
         {
@@ -1410,8 +1409,8 @@ public partial class AreaView : Node2D
             var center = ScreenForCell(cell, scale, _centers[cell]);
             if (_models.Shown((ulong)representative.ParentHex))
             {
-                center += new Vector2(.54f, .48f) * cellRadius;
                 radius = Mathf.Clamp(cellRadius * .12f, 1.5f, 5);
+                center = _models.PinPosition(center, new Vector2(.54f, .48f) * cellRadius, radius + 2f);
             }
             if (_campaign.Rivers != null)
             foreach (var building in installations)
