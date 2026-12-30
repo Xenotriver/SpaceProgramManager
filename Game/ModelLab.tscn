@@ -81,6 +81,12 @@ fit_to_longest_item = false
 [node name="Next" type="Button" parent="Overlay/Bar"]
 text = " ▶ "
 
+[node name="Stage" type="OptionButton" parent="Overlay/Bar"]
+tooltip_text = "Construction stage (1–4) or ready (5)"
+
+[node name="LOD" type="OptionButton" parent="Overlay/Bar"]
+tooltip_text = "Level of detail (↑ / ↓)"
+
 [node name="Frame" type="Button" parent="Overlay/Bar"]
 text = " Frame (F) "
 

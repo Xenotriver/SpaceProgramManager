@@ -1,13 +1,18 @@
 using Godot;
 
-// Standalone development scene. Read the neighbouring asset repository at runtime.
+// Standalone inspector for the bundled buildings and the optional external kit.
 public partial class ModelLab : Node3D
 {
+    private const int ReadyStage = BuildingAssets.Ready;
     private readonly string _kit = ProjectSettings.GlobalizePath("res://../Solar System Colonies");
     private OptionButton _library = null!;
-    private string Root => Path.Combine(_kit, _library.Selected == 1 ? "components" : "assets");
+    private bool Buildings => _library.Selected == 0;
+    private string Root => Path.Combine(_kit, _library.Selected == 2 ? "components" : "assets");
     private readonly List<string> _paths = new();
     private OptionButton _models = null!;
+    private OptionButton _stage = null!;
+    private OptionButton _lod = null!;
+    private string _help = "";
     private Camera3D _camera = null!;
     private Node3D _preview = null!;
     private Aabb _bounds;
@@ -17,18 +22,44 @@ public partial class ModelLab : Node3D
 
     public override void _Ready()
     {
+        if (OS.GetCmdlineUserArgs().Contains("--check-buildings"))
+        {
+            try
+            {
+                CheckBuildings();
+                GetTree().Quit();
+            }
+            catch (Exception ex)
+            {
+                GD.PushError(ex.ToString());
+                GetTree().Quit(1);
+            }
+            return;
+        }
         PerformanceOverlay.Attach(this);
         GetViewport().Msaa3D = Viewport.Msaa.Msaa4X;
         _camera = GetNode<Camera3D>("Camera");
         var bar = GetNode("Overlay/Bar");
         foreach (var button in bar.GetChildren().OfType<BaseButton>())
             button.FocusMode = Control.FocusModeEnum.None;
+        _help = GetNode<Label>("Overlay/Help").Text;
         _library = bar.GetNode<OptionButton>("Library");
+        _library.AddItem("Buildings");
         _library.AddItem("Models");
         _library.AddItem("Parts");
         _library.ItemSelected += _ => Reload();
         _models = bar.GetNode<OptionButton>("Models");
         _models.ItemSelected += index => Display((int)index);
+        _stage = bar.GetNode<OptionButton>("Stage");
+        for (int i = 1; i < ReadyStage; i++)
+            _stage.AddItem($"Stage {i}");
+        _stage.AddItem("Ready");
+        _stage.Select(ReadyStage - 1);
+        _stage.ItemSelected += _ => RefreshVariant();
+        _lod = bar.GetNode<OptionButton>("LOD");
+        for (int i = 0; i < ColonyModel.TierCount; i++)
+            _lod.AddItem($"LOD{i}");
+        _lod.ItemSelected += _ => RefreshVariant();
         bar.GetNode<Button>("Previous").Pressed += () => Step(-1);
         bar.GetNode<Button>("Next").Pressed += () => Step(1);
         bar.GetNode<Button>("Frame").Pressed += Frame;
@@ -37,12 +68,67 @@ public partial class ModelLab : Node3D
         Reload();
     }
 
+    // Load the bundled bytes directly so an artist's loose GLBs cannot hide a missing export.
+    private static void CheckBuildings()
+    {
+        var catalog = ColonyModelCatalog.Shared;
+        foreach (var def in Sim.Buildings.EarthBuildings.All)
+        {
+            string[] ids = Sim.Buildings.EarthBuildings.IsBridge(def.Id)
+                ? [def.Id + "_end", def.Id + "_mid"] : [def.Id];
+            foreach (var id in ids)
+                if (catalog.Resolve(id) is not { } model || !BuildingAssets.Contains(model.Id))
+                    throw new InvalidDataException($"Missing model for {id}.");
+        }
+
+        int checkedCount = 0;
+        foreach (var name in BuildingAssets.Names)
+        {
+            Dictionary<string, Transform3D>? sockets = null;
+            for (int stage = ReadyStage; stage >= 1; stage--)
+            {
+                int previous = int.MaxValue;
+                for (int tier = 0; tier < ColonyModel.TierCount; tier++)
+                {
+                    var label = BuildingAssets.Variant(name, stage, tier);
+                    var root = LoadBundled(name, stage, tier);
+                    try
+                    {
+                        var ports = root.GetChildren().OfType<Node3D>()
+                            .Where(n => n is not MeshInstance3D)
+                            .ToDictionary(n => n.Name.ToString(), n => n.Transform);
+                        sockets ??= ports;
+                        if (sockets.Count != ports.Count || sockets.Any(p =>
+                            !ports.TryGetValue(p.Key, out var port) || !p.Value.IsEqualApprox(port)))
+                            throw new InvalidDataException($"Attachment mismatch in {label}.");
+                        int triangles = Meshes(root).Sum(m => m.Mesh.GetFaces().Length / 3);
+                        if (triangles <= 0 || triangles >= previous)
+                            throw new InvalidDataException($"Invalid LOD in {label} ({previous} -> {triangles}).");
+                        previous = triangles;
+                        checkedCount++;
+                    }
+                    finally
+                    {
+                        root.Free();
+                    }
+                }
+            }
+        }
+        GD.Print($"Building assets: {BuildingAssets.Names.Count} models, {checkedCount} variants passed.");
+    }
+
     private void Reload()
     {
         string? selected = _models.Selected < 0 ? null : _paths[_models.Selected];
         _models.Clear();
         _paths.Clear();
-        if (Directory.Exists(Root))
+        _stage.Visible = _lod.Visible = Buildings;
+        GetNode<Label>("Overlay/Help").Text = Buildings
+            ? _help + "     •     1–4 stages     •     5 ready     •     ↑ / ↓  LOD"
+            : _help;
+        if (Buildings)
+            _paths.AddRange(BuildingAssets.Names);
+        else if (Directory.Exists(Root))
         {
             _paths.AddRange(Directory.EnumerateFiles(Root, "*.glb", SearchOption.AllDirectories)
                 .Select(file => Path.GetRelativePath(Root, file).Replace('\\', '/'))
@@ -71,8 +157,27 @@ public partial class ModelLab : Node3D
             Display((_models.Selected + delta + _paths.Count) % _paths.Count);
     }
 
-    private Node3D LoadModel(string path)
+    private void RefreshVariant()
     {
+        if (_models.Selected >= 0)
+            Display(_models.Selected, keepCamera: _boxes.Length > 0);
+    }
+
+    private static Node3D LoadBundled(string path, int stage, int tier)
+    {
+        using var document = new GltfDocument();
+        using var state = new GltfState();
+        var bytes = BuildingAssets.Read(path, stage, tier)
+            ?? throw new InvalidDataException($"Missing {path} (stage {stage}, LOD{tier}).");
+        var error = document.AppendFromBuffer(bytes, "", state);
+        if (error != Error.Ok || document.GenerateScene(state) is not Node3D model)
+            throw new InvalidDataException($"Cannot load {path} (stage {stage}, LOD{tier}, {error}).");
+        return model;
+    }
+
+    private Node3D LoadModel(string path, int stage = ReadyStage, int tier = 0)
+    {
+        if (Buildings) return LoadBundled(path, stage, tier);
         using var document = new GltfDocument();
         using var state = new GltfState();
         var error = document.AppendFromFile(Path.Combine(Root, path), state);
@@ -115,9 +220,14 @@ public partial class ModelLab : Node3D
         }
     }
 
-    private void Display(int index)
+    private static IEnumerable<MeshInstance3D> Meshes(Node3D root) =>
+        root.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>();
+
+    private static Aabb MeshBox(MeshInstance3D mesh) => mesh.GlobalTransform * mesh.GetAabb();
+
+    private void Display(int index, bool keepCamera = false)
     {
-        _boxes = [];
+        if (!keepCamera) _boxes = [];
         _preview?.Free();
         _preview = new Node3D();
         AddChild(_preview);
@@ -125,24 +235,43 @@ public partial class ModelLab : Node3D
         try
         {
             if (_paths.Count == 0)
-                throw new InvalidDataException($"No GLB files found in {Root}");
+                throw new InvalidDataException(Buildings ? "No bundled buildings found." : $"No GLB files found in {Root}");
             _models.Select(index);
-            if (_paths[index] == "colony") Assemble();
+            if (Buildings)
+                _preview.AddChild(LoadModel(_paths[index], _stage.Selected + 1, _lod.Selected));
+            else if (_paths[index] == "colony") Assemble();
             else if (_paths[index] is "bridge_low" or "bridge_high") AssembleBridge(_paths[index]);
             else _preview.AddChild(LoadModel(_paths[index]));
 
-            var meshes = _preview.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>();
-            _boxes = meshes.Select(mesh => mesh.GlobalTransform * mesh.GetAabb()).ToArray();
-            if (_boxes.Length == 0)
+            var meshes = Meshes(_preview);
+            var boxes = meshes.Select(MeshBox).ToArray();
+            if (boxes.Length == 0)
                 throw new InvalidDataException("No meshes to display.");
-            _bounds = _boxes.Aggregate((a, b) => a.Merge(b));
-            GetNode<Node3D>("Grid").Position = Vector3.Up * (_bounds.Position.Y - 0.01f);
-            var size = _bounds.Size;
+            if (!keepCamera)
+            {
+                // Frame the completed structure even when browsing foundations.
+                _boxes = boxes;
+                if (Buildings && (_stage.Selected + 1 != ReadyStage || _lod.Selected != 0))
+                {
+                    var ready = LoadModel(_paths[index]);
+                    AddChild(ready);
+                    _boxes = [.. boxes, .. Meshes(ready).Select(MeshBox)];
+                    ready.Free();
+                }
+                _bounds = _boxes.Aggregate((a, b) => a.Merge(b));
+                GetNode<Node3D>("Grid").Position = Vector3.Up * (_bounds.Position.Y - 0.01f);
+                Frame();
+            }
+            var size = boxes.Aggregate((a, b) => a.Merge(b)).Size;
             info.Text = $"{index + 1} / {_paths.Count}     •     X {size.X:F2}   Y {size.Y:F2}   Z {size.Z:F2} m";
+            if (Buildings)
+            {
+                int triangles = meshes.Sum(mesh => mesh.Mesh.GetFaces().Length / 3);
+                info.Text += $"     •     {_stage.Text}     •     {_lod.Text}     •     {triangles:N0} triangles";
+            }
             GD.Print($"ModelLab: {_models.Text}   {info.Text}");
-            Frame();
         }
-        catch (InvalidDataException ex)
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
         {
             _preview.Visible = false;
             info.Text = ex.Message;
@@ -188,6 +317,15 @@ public partial class ModelLab : Node3D
                     case Key.Right: Step(1); break;
                     case Key.F: Frame(); break;
                     case Key.R: Reload(); break;
+                    case Key.Key1 or Key.Key2 or Key.Key3 or Key.Key4 or Key.Key5 when Buildings:
+                        _stage.Select((int)key.Keycode - (int)Key.Key1);
+                        RefreshVariant();
+                        break;
+                    case Key.Up or Key.Down when Buildings:
+                        int step = key.Keycode == Key.Up ? -1 : 1;
+                        _lod.Select(Math.Clamp(_lod.Selected + step, 0, _lod.ItemCount - 1));
+                        RefreshVariant();
+                        break;
                 }
                 return;
             case InputEventMouseMotion motion when motion.ButtonMask.HasFlag(MouseButtonMask.Left):

@@ -10,8 +10,8 @@ a per-region hex map, a region-scale isometric colony view, and a close-up per-h
 engine-free and saved as JSON. Moon, Mars and Earth are playable; Earth adds
 water placement rules, an offshore launch pad and barge/port logistics.
 
-Use the standalone [Model Lab](docs/development.md#model-lab) to inspect local
-colony models, parts and bridge assemblies without starting a campaign.
+Use the standalone [Model Lab](docs/development.md#model-lab) to compare four
+construction stages and the completed model at LOD0–LOD3 without a campaign.
 
 ## M8 supply preview
 
@@ -282,11 +282,11 @@ costs and all building technologies unlocked. Terrain rules still apply.
 Press **B** to build on empty hexes. Place the first building on Earth land
 and expand next to its depot. [Automatic connections](docs/m8-supply.md#region-construction)
 carry power and give production access to storage after construction.
-Region, Colony and Area views prefer colony GLBs and `_LOD1`–`_LOD3` tiers in
-`Game/Models` (`res://Models`), then fall back to the optional
-`Solar System Colonies/assets/colony/` kit. They batch models by tier, switch to
-the lower detail tiers as the map zooms out, and keep their status pins when no
-model or tier is above the pin cutoff. See [map model LOD](docs/development.md#map-model-lod).
+Buildings change appearance at 25%, 50%, 75% and completion. Zooming out
+reduces detail independently of construction progress. Site shows each local
+installation. Region, Colony and Area show a representative per occupied hex
+and retain status pins at long range. All 45 model sets are bundled in
+[`Buildings.zip`](Game/Models/Buildings.zip). See [map model LOD](docs/development.md#map-model-lod).
 On Earth, cities and installations share the same 3D view. A tower in front
 of a solar array hides the part of the array behind it.
 

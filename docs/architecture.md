@@ -14,21 +14,30 @@ topology. Eligibility follows the current state of both buildings.
 Automatic cables participate in grid allocation without entering the
 persisted manual link list. See [supply rules](m8-supply.md#region-construction).
 
-`MapModels` draws a transparent orthographic viewport over the Region, Colony and Area maps,
+`MapModels` draws a transparent orthographic viewport over the Region, Colony, Area and Site maps,
 anchored to projected cell centres. Scale is schematic. A multi-building site shows its
-central module or one representative with a count. The shared `ColonyModelCatalog` resolves
-`<id>.glb` plus optional `_LOD1`–`_LOD3` tiers from `res://Models` first, then falls back to
-the optional `Solar System Colonies/assets/colony` kit; `habitat_module_large` aliases
-`living-quarters`, and missing tiers use the nearest available tier, preferring finer detail.
+central module or one representative with a count on regional maps. Site draws each
+local installation independently and skips regional link alignment. Bridges with
+both bank anchors in view fit two opposed ramps and a middle span between them.
+The shared `ColonyModelCatalog` resolves loose files in `res://Models`, then the
+optional `Solar System Colonies/assets/colony` kit, then the archive embedded in
+the game assembly. `habitat_module_large` aliases `living-quarters`. Missing tiers
+use the nearest available tier, preferring finer detail.
+
+`ConstructionStage` maps the existing planned and under-construction progress
+to quarters. Other statuses use the completed model. Pausing, restoring a save
+and instant construction use the same path. The finished bounds and sockets
+anchor LOD selection and alignment across stages. Each construction mesh loads
+on first use and falls back to its completed tier if absent.
 GLB meshes are
 merged once per material into shared `ArrayMesh` resources with cached `Marker_*` sockets.
 `ModelLodPolicy` picks LOD0–LOD3 from projected screen extent (160/64/24/10 px with 0.8
-hysteresis); below the cutoff the 2D status pin is the lowest tier. Instances are grouped by
-model and tier into `MultiMesh` batches, culled with rotation-safe projected bounds, and
+hysteresis). Below the cutoff the 2D status pin is the lowest tier. Instances are grouped by
+model, construction stage and tier into `MultiMesh` batches, culled with rotation-safe projected bounds, and
 drawn without shadows or MSAA. The viewport texture is cached and re-rendered only when the
-viewport, camera, scale/pan, occupancy/connections or LOD assignments change, and no 3D pass
+viewport, camera, scale/pan, occupancy/connections, stage or LOD assignments change, and no 3D pass
 runs when every site is at pin detail and no city is visible. Status pins return to their centred normal form when a
-model is not shown. Simulation and status markers work without either model source, and the
+model is not shown. Simulation and status markers work without loose model files, and the
 renderer uses the same socket ordering as the simulation.
 
 `CityMarkers` resolves visible Earth settlements to map cells in Region, Management

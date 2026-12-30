@@ -79,8 +79,6 @@ internal sealed class ColonyModelCatalog
 
     public static readonly string[] Ports = ["N", "NE", "SE", "S", "SW", "NW"];
 
-    private static readonly string[] TierSuffixes = ["", "_LOD1", "_LOD2", "_LOD3"];
-
     // Building IDs that historically map to a differently named kit model.
     private static readonly Dictionary<string, string[]> Aliases = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -97,6 +95,7 @@ internal sealed class ColonyModelCatalog
     private readonly Dictionary<string, string> _modelFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ColonyModel?> _byStem = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ColonyModel?> _byId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(ColonyModel, int, int), ColonyModelTier> _stages = [];
     private bool _scanned;
 
     private sealed class SurfaceGroup
@@ -155,20 +154,20 @@ internal sealed class ColonyModelCatalog
 
     private bool HasAnyTier(string stem)
     {
-        foreach (var suffix in TierSuffixes)
+        if (BuildingAssets.Contains(stem)) return true;
+        for (int tier = 0; tier < ColonyModel.TierCount; tier++)
         {
-            if (FindTierSource(stem, suffix, out _, out _))
+            if (FindTierSource(BuildingAssets.Variant(stem, BuildingAssets.Ready, tier), out _, out _))
                 return true;
         }
 
         return false;
     }
 
-    private bool FindTierSource(string stem, string suffix, out string? resourcePath, out string? diskPath)
+    private bool FindTierSource(string name, out string? resourcePath, out string? diskPath)
     {
         resourcePath = null;
         diskPath = null;
-        var name = stem + suffix;
         var candidate = $"res://Models/{name}.glb";
 
         // Imported resources in res://Models are the supported location. Try
@@ -256,7 +255,7 @@ internal sealed class ColonyModelCatalog
         var hasBounds = false;
         for (var tier = 0; tier < ColonyModel.TierCount; tier++)
         {
-            var data = LoadTier(stem, tier, model);
+            var data = LoadTier(model, BuildingAssets.Ready, tier);
             if (data is null)
                 continue;
 
@@ -275,12 +274,21 @@ internal sealed class ColonyModelCatalog
         return model.FinestTier < 0 ? null : model;
     }
 
-    private ColonyModelTier? LoadTier(string stem, int tier, ColonyModel model)
+    /// <summary>Keep LOD selection and port alignment anchored to the finished model.</summary>
+    public ColonyModelTier Variant(ColonyModel model, int stage, int tier)
     {
-        if (!FindTierSource(stem, TierSuffixes[tier], out var resourcePath, out var diskPath))
-            return null;
+        var ready = model.Tiers[tier]!;
+        if (stage == BuildingAssets.Ready) return ready;
+        var key = (model, stage, tier);
+        if (!_stages.TryGetValue(key, out var variant))
+            _stages[key] = variant = LoadTier(model, stage, tier) ?? ready;
+        return variant;
+    }
 
-        var label = stem + TierSuffixes[tier];
+    private ColonyModelTier? LoadTier(ColonyModel model, int stage, int tier)
+    {
+        var label = BuildingAssets.Variant(model.Id, stage, tier);
+        FindTierSource(label, out var resourcePath, out var diskPath);
         if (resourcePath is not null)
         {
             Node3D? resourceRoot = null;
@@ -306,18 +314,18 @@ internal sealed class ColonyModelCatalog
         }
 
         // The raw GLB doubles as a fallback when an imported resource is stale or broken.
-        if (diskPath is null)
-            return null;
-
         Node3D? root = null;
         try
         {
+            var bytes = diskPath is null ? BuildingAssets.Read(model.Id, stage, tier) : null;
+            if (diskPath is null && bytes is null) return null;
             using var document = new GltfDocument();
             using var state = new GltfState();
-            var error = document.AppendFromFile(diskPath, state);
+            var error = bytes != null ? document.AppendFromBuffer(bytes, "", state)
+                : document.AppendFromFile(diskPath!, state);
             if (error != Error.Ok)
             {
-                GD.PushWarning($"Model '{Path.GetFileName(diskPath)}' failed to load ({error}).");
+                GD.PushWarning($"Model '{label}' failed to load ({error}).");
                 return null;
             }
 
@@ -329,7 +337,7 @@ internal sealed class ColonyModelCatalog
         }
         catch (Exception ex)
         {
-            GD.PushWarning($"Model '{Path.GetFileName(diskPath)}' failed to load: {ex.Message}");
+            GD.PushWarning($"Model '{label}' failed to load: {ex.Message}");
             return null;
         }
 

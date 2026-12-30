@@ -534,9 +534,11 @@ public partial class RegionView : Node2D
     {
         var groups = _buildings.GroupBy(b => (ulong)b.ParentHex).Where(g => _ordinalByIndex.ContainsKey(g.Key)).ToArray();
         Vector2 PositionFor(int i) => ToScreen(_centers[i], scale);
+        Vector2? Center(ulong hex) => _ordinalByIndex.TryGetValue(hex, out int i) ? PositionFor(i) : null;
         if (_campaign != null)
             _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g), PositionFor(_ordinalByIndex[g.Key]))),
-                _cities.Positions(PositionFor), _cellRadius * scale);
+                _cities.Positions(PositionFor), _cellRadius * scale,
+                crossings: MapModels.Crossings(_buildings, Center, _cellRadius * scale));
         foreach (var group in groups)
         {
             if (!_ordinalByIndex.TryGetValue(group.Key, out var ordinal))

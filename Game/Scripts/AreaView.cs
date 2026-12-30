@@ -1400,9 +1400,22 @@ public partial class AreaView : Node2D
         var scale = CurrentScale;
         float cellRadius = (UsesIsometric && _diorama != null ? _diorama.CellRadius : _flatCellRadius) * scale;
         Vector2 PositionFor(int i) => ScreenForCell(i, scale, _centers[i]);
+        Vector2? Center(ulong hex)
+        {
+            var region = (ulong)HexGrid.Region(new H3Index(hex), _world.RegionResolution);
+            return CellFor(region, hex) is int cell ? PositionFor(cell) : null;
+        }
+        int? yaw = UsesIsometric ? _diorama?.CameraDegrees : null;
+        var bridges = MapModels.Crossings(groups.SelectMany(g => g.Installations),
+            Center, _flatCellRadius * scale, yaw).ToArray();
         _models.Draw(_campaign, groups.Select(p => (p.Representative, PositionFor(p.Cell))),
-            _cities.Positions(PositionFor), cellRadius,
-            UsesIsometric ? _diorama?.CameraDegrees : null);
+            _cities.Positions(PositionFor), cellRadius, yaw, crossings: bridges);
+        foreach (var (building, a, b) in bridges)
+        {
+            if (_models.Shown(building) && !building.HasDamage) continue;
+            DrawLine(a, b, Colors.Black, 5, true);
+            DrawLine(a, b, building.HasDamage ? Colors.Red : Colors.Gold, 3, true);
+        }
         foreach (var (cell, representative, installations) in groups)
         {
             float radius = Mathf.Clamp(cellRadius * .25f, 3, 7);
@@ -1411,26 +1424,6 @@ public partial class AreaView : Node2D
             {
                 radius = Mathf.Clamp(cellRadius * .12f, 1.5f, 5);
                 center = _models.PinPosition(center, new Vector2(.54f, .48f) * cellRadius, radius + 2f);
-            }
-            if (_campaign.Rivers != null)
-            foreach (var building in installations)
-            {
-                if (building.Span is not {} span) continue;
-                Vector2 Anchor(int index, LocalCell local)
-                {
-                    var offset = new Vector2(Mathf.Sqrt(3) * (local.Q + .5f * local.R), -1.5f * local.R)
-                        * (_flatCellRadius * .13f * scale);
-                    offset = UsesIsometric && _diorama != null
-                        ? IsoProjection.Project(IsoProjection.Rotate(offset, Vector2.Zero, Mathf.DegToRad(_diorama.CameraDegrees)), 0)
-                        : new Vector2(offset.X, -offset.Y);
-                    return ScreenForCell(index, scale, _centers[index]) + offset;
-                }
-                var endRegion = (ulong)HexGrid.Region(new H3Index(span.End.Hex), _world.RegionResolution);
-                if (CellFor(endRegion, span.End.Hex) is not {} last) continue;
-                var firstPoint = Anchor(cell, building.LocalCenter);
-                var lastPoint = Anchor(last, span.End.Cell);
-                DrawLine(firstPoint, lastPoint, Colors.Black, 5, true);
-                DrawLine(firstPoint, lastPoint, building.HasDamage ? Colors.Red : Colors.Gold, 3, true);
             }
             var color = BuildingStatusColor(AggregateStatus(installations));
             DrawCircle(center, radius + 2f, new Color(0f, 0f, 0f, 0.75f));

@@ -58,12 +58,14 @@ inputs still apply. Other purchases retain their usual costs.
 
 After building, open `Game/ModelLab.tscn` in Godot .NET and press **F6**, or run
 `godot-mono --path Game res://ModelLab.tscn` from the repository root.
-Keep the separate `Solar System Colonies/` directory beside `Game/`.
-**Models** scans its `assets/` tree and **Parts** scans `components/`
-for standalone GLBs at runtime. Design copies are excluded.
-No bake or save is required.
+The default **Buildings** library contains 45 model sets. **1–4** select the
+four work stages, **5** shows the completed structure and **↑ / ↓** switch LOD.
+Both selectors preserve the camera. The info line includes triangle counts.
+No separate asset directory, bake or save is required.
 
-The first entry connects three buildings to a junction using the kit's dock
+With the optional `Solar System Colonies/` directory beside `Game/`, **Models**
+scans its `assets/` tree and **Parts** scans `components/` for standalone GLBs.
+The first entry in **Models** connects three buildings to a junction using the kit's dock
 and port markers. The low and high bridge previews each join two ramps
 to a middle span at the deck markers. Select an individual model from the menu or use **← / →**.
 Drag with the left button to orbit, right to pan and scroll to zoom.
@@ -73,19 +75,52 @@ to inspect the underside.
 
 ### Map model LOD
 
-Region, Colony and Area views share `ColonyModelCatalog` and `ModelLodPolicy`.
-Models are resolved from `res://Models` (`<id>.glb`, optional `_LOD1`–`_LOD3`)
-before the optional external `Solar System Colonies/assets/colony/` kit;
-`habitat_module_large` aliases `living-quarters`. Missing tiers fall back to the
-nearest available tier, preferring finer detail, and missing models keep the 2D
-status pins. Instances are
-batched with `MultiMesh` per model and tier in a transparent no-MSAA
+Region, Colony, Area and Site share `ColonyModelCatalog` and `ModelLodPolicy`.
+Loose GLBs in `res://Models` and then `Solar System Colonies/assets/colony/`
+override individual files in the embedded `Game/Models/Buildings.zip`.
+`habitat_module_large` aliases `living-quarters`. For example, the third
+stage at LOD2 is `living-quarters_stage3_LOD2.glb`. Omit the stage suffix for
+completed models and the LOD suffix for LOD0. Stage 1 starts at placement.
+Stages 2–4 start at 25%, 50% and 75%. Instant construction goes straight to
+the completed mesh. Cities and automatic connectors only use the completed set
+in play. The Buildings library also exposes their construction previews.
+
+To open all twenty variants of a building side by side, generate an editable
+Blender catalogue directly from the ZIP. Run
+`blender -b --factory-startup --python-exit-code 1 -P tools/building_models/catalog.py`
+and open `output/Buildings.blend`. Select the model from Blender's scene menu.
+Rows run from LOD0 to LOD3. Columns run from stage 1 to completion. The
+overview rotates each object for display and keeps its attachment points as
+local children. Use the original GLB files for game-space transforms.
+
+Instances are batched with `MultiMesh` per model, stage and tier in a transparent no-MSAA
 `SubViewport`. Screen-space LOD uses projected extents of 160/64/24/10 px with
 0.8 hysteresis; below 10 px the pin is the lowest detail tier. The cached
 viewport texture is reused until viewport size, camera, zoom/pan or model
 transforms change, and no 3D pass runs when no site is visible above the pin
-cutoff. The catalog merges GLB surfaces by material once and caches socket
-markers, so adding a tier only needs the `_LODn.glb` beside the base model.
+cutoff and no city is visible. The catalog merges GLB surfaces by material
+once and caches socket markers.
+
+### Regenerating building models
+
+The original GLBs, components and assembly recipes come from the separate
+`Solar System Colonies` kit (revision `86a31c4`). Keep it beside `Game/` to
+rebuild the archive. From the repository root, run the following commands
+with Blender 5.2 and Godot .NET.
+
+```powershell
+& 'D:\LTC Tools\Blender\blender.exe' -b --factory-startup --python-exit-code 1 -P tools/building_models/build.py
+dotnet build SpaceProgramManager.slnx
+& $godot --headless --path Game res://ModelLab.tscn -- --check-buildings
+```
+
+The builder keeps original LOD0 files and the three existing hand-authored
+LOD sets. It assembles construction components, adds temporary equipment and
+simplifies the geometry of each stage separately. Every ZIP entry is a
+standalone GLB in metres with glTF Y up. Extract individual entries to inspect
+in Blender. Rebuild the .NET project after regenerating the ZIP. The headless
+check verifies catalogue coverage, imports each variant in Godot, compares
+mount transforms and checks decreasing triangle counts at every stage.
 
 ### Historical test inventory
 

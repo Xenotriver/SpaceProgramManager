@@ -88,7 +88,7 @@ internal sealed class ModelLodPolicy
 
     public void Reset() => _current.Clear();
 
-    private static int RawTier(float projectedPixels)
+    public static int RawTier(float projectedPixels)
     {
         for (var tier = 0; tier < Thresholds.Length; tier++)
             if (projectedPixels >= Thresholds[tier])

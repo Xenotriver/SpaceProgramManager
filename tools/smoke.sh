@@ -3,6 +3,9 @@ set -euo pipefail
 trap 'echo "Failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 : "${RUNNER_TEMP:?set a fresh scratch directory}"
 "$GODOT_BIN" --version
+"$GODOT_BIN" --headless --path Game --quit-after 120 res://ModelLab.tscn -- --check-buildings \
+  | tee "$RUNNER_TEMP/spm-ci-buildings.log"
+grep -q 'Building assets: .* variants passed' "$RUNNER_TEMP/spm-ci-buildings.log"
 run_smoke() {
   local body="$1"
   local label="$2"

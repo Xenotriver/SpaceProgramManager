@@ -63,13 +63,13 @@ need their own checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgr
 has a local battery fast path and [industrial measurements](development.md#m8-supply-checks).
 Fleet, multi-district and rendered iGPU coverage remain open.
 
-The standalone [Model Lab](development.md#model-lab) supports visual checks of
-complete models, individual parts, a three-building colony and assembled
-low and high bridges. [Region construction](m8-supply.md#region-construction)
-now places central installations and displays kit models with batched
-screen-space LOD in Region, isometric Colony and Area views. Model lookup
-prefers `Game/Models` LOD tiers and falls back to the optional external kit;
-below the LOD cutoff the maps keep their 2D status pins. Earth settlement sites
+The standalone [Model Lab](development.md#model-lab) compares four construction
+stages and the finished structure at four detail levels across 45 bundled
+models. The external kit also supports individual parts, a three-building colony
+and assembled low and high bridges. [Region construction](m8-supply.md#region-construction)
+displays progress in Region, isometric Colony, Area and Site. Each local
+installation uses its own progress, including when paused or reloaded.
+Below the LOD cutoff the maps keep their 2D status pins. Earth settlement sites
 share the 3D depth buffer with installations in all three maps. Adjacent modules share
 power and production storage after completion.
 

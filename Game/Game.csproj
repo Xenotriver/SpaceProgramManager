@@ -8,5 +8,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Sim\Sim.csproj" />
+    <EmbeddedResource Include="Models/Buildings.zip" LogicalName="Buildings.zip" />
   </ItemGroup>
 </Project>
