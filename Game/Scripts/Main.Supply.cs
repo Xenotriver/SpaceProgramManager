@@ -249,15 +249,31 @@ public partial class Main
         foreach (var unit in body.StoredAt(hex))
             Note(inventory, $"{unit.Kind}   {unit.DesignId}   ·   {unit.Id.ToString("N")[..8]}   ·   {unit.History.Last().Action}");
         var logistics = Page("Logistics");
+        var ports = _campaign.TransferPorts().Select(p => p.Hex).Distinct().ToArray();
+        OptionButton PortPicker(string caption)
+        {
+            var picker = new OptionButton { Visible = ports.Length >= 2 };
+            picker.AddItem($"{caption}   ·   direct");
+            foreach (var port in ports) picker.AddItem($"{caption}   ·   {port}");
+            logistics.AddChild(picker);
+            return picker;
+        }
+        var firstPort = PortPicker("Load barge at");
+        var secondPort = PortPicker("Unload barge at");
+        ulong SelectedPort(OptionButton picker) => picker.Selected > 0 ? ports[picker.Selected - 1] : 0;
+        if (ports.Length >= 2)
+            Note(logistics, "Choose both river ports for a relay. Leave both on direct for one vehicle.");
         foreach (var rover in _campaign.Rovers.Where(r => r.LocationHex != hex && r.Status is RoverStatus.Idle or RoverStatus.Docked))
         {
-            if (body.Surface.Any(s => s.RoverId == rover.Id)) continue;
-            ActionButton(logistics, $"Deliver here with {rover.Name}", () =>
-                _campaign.Ship(rover.Id, region, hex, Item(), amount.Value).Success);
+            if (rover.Health <= 0 || rover.Cargo.Count != 0 || body.Surface.Any(s => s.RoverId == rover.Id)) continue;
             if (rover.LocationHex is not { } origin) continue;
+            ActionButton(logistics, $"Deliver here with {rover.Name} from {origin}", () =>
+                _campaign.ShipVia(rover.Id, region, hex, Item(), amount.Value,
+                    SelectedPort(firstPort), SelectedPort(secondPort)).Success);
             foreach (var unit in body.StoredAt(origin))
                 ActionButton(logistics, $"{rover.Name} from {origin}   ·   {unit.DesignId}   ·   {unit.Id.ToString("N")[..8]}",
-                    () => _campaign.ShipEquipment(rover.Id, region, hex, unit.Id).Success);
+                    () => _campaign.ShipEquipment(rover.Id, region, hex, unit.Id,
+                        SelectedPort(firstPort), SelectedPort(secondPort)).Success);
         }
         if (store != null)
         {
@@ -265,23 +281,53 @@ public partial class Main
             var threshold = Number(logistics, "Reorder below (% of target)", 50, 100, 1);
             var reserve = Number(logistics, "Protect from export (% of target)", 25, 100);
             var priority = Number(logistics, "Priority (0 is highest)", 2, 4);
+            var routing = new OptionButton();
+            routing.AddItem("SOM   ·   Lowest fleet cost per unit");
+            routing.AddItem("SOM   ·   Shortest delivery time");
+            logistics.AddChild(routing);
             var buying = new CheckBox { Text = "Allow automatic rail purchases", Visible = key == "earth" };
             logistics.AddChild(buying);
+            Demand Policy() => new(hex, Item(), amount.Value * threshold.Value / 100, amount.Value, amount.Value,
+                amount.Value * reserve.Value / 100, (int)priority.Value, key == "earth" && buying.ButtonPressed)
+                { Routing = (SurfacePriority)routing.Selected };
+            var preview = new Button { Text = "Compare surface supply with current stock" };
+            logistics.AddChild(preview);
+            var estimate = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            logistics.AddChild(estimate);
+            preview.Pressed += () =>
+            {
+                var quote = _campaign.QuoteSurface(Policy());
+                estimate.Text = quote == null ? "Target covered or no feasible surface delivery."
+                    : $"{_campaign.Rovers.First(r => r.Id == quote.RoverId).Name} from {quote.Origin}   ·   " +
+                      $"{Sim.Campaign.Resources.Catalogue[Item()].Format(quote.Amount)}   ·   {quote.Ports.Length + 1} legs   ·   " +
+                      $"≈ {quote.Hours:N1} h   ·   fleet cost {quote.Cost:N1}   ·   {quote.EmptyKm:N1} km empty";
+            };
             ActionButton(logistics, "Set SOM target", () =>
             {
                 body.Demands.RemoveAll(d => d.Hex == hex && d.Resource == Item());
-                body.Demands.Add(new(hex, Item(), amount.Value * threshold.Value / 100, amount.Value, amount.Value,
-                    amount.Value * reserve.Value / 100, (int)priority.Value, key == "earth" && buying.ButtonPressed));
+                body.Demands.Add(Policy());
                 return true;
             });
             foreach (var d in body.Demands.Where(d => d.Hex == hex))
             {
-                Note(logistics, $"P{d.Priority} · {d.Resource} · reorder below {d.Minimum:N1} · reserve {d.SafetyStock:N1} · purchases {(d.AllowPurchases ? "on" : "off")}");
+                Note(logistics, $"P{d.Priority} · {d.Resource} · {d.Routing} · reorder below {d.Minimum:N1} · reserve {d.SafetyStock:N1} · purchases {(d.AllowPurchases ? "on" : "off")}");
                 ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => body.Demands.Remove(d));
             }
         }
         foreach (var s in body.Surface)
-            Note(logistics, $"Surface delivery   {s.Origin} → {s.Hex}   {body.Equipment.Find(u => u.Id == s.EquipmentId)?.DesignId}");
+        {
+            var carrier = _campaign.Rovers.FirstOrDefault(r => r.Id == s.RoverId);
+            var cargo = body.Equipment.Find(u => u.Id == s.EquipmentId)?.DesignId
+                ?? string.Join(", ", body.At(s.Hex)!.Holds[s.Id].Outputs.Select(p =>
+                    $"{p.Key} {Sim.Campaign.Resources.Catalogue[p.Key].Format(p.Value)}"));
+            var status = carrier == null ? $"Waiting at port {s.Pickup()}"
+                : s.Collecting ? $"{carrier.Name} collecting at {s.Pickup()}"
+                : s.UnloadHour != null ? $"{carrier.Name} unloading at {s.Dropoff()}"
+                : carrier.ArrivalGameHour is { } eta ? $"{carrier.Name} arrives in {Math.Max(0, eta - agency.GameTimeHours):N1} h"
+                : $"{carrier.Name} waiting for route";
+            Note(logistics, $"{s.Id.ToString("N")[..8]}   ·   {cargo}   ·   leg {s.Leg + 1}/{s.Ports.Length + 1}   " +
+                $"{s.Pickup()} → {s.Dropoff()}   ·   {status}");
+        }
 
         var freight = Page("Freight");
         Note(freight, "Destination is this site. A first landing consumes one module. Subsequent shipments use local free capacity.");

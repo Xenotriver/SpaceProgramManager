@@ -21,6 +21,7 @@ public sealed record Shipment(Guid Id, string Source, ulong Origin, string Desti
 public sealed record Demand(ulong Hex, string Resource, double Minimum, double Target, double Maximum,
     double SafetyStock, int Priority, bool AllowPurchases = false)
 {
+    public SurfacePriority Routing { get; init; }
     public double? RequestedHour { get; set; }
 }
 public sealed record FreightProfile(string Source, string Destination, ulong Hex, string Resource,
@@ -36,7 +37,7 @@ public sealed partial class AgencyCampaign
     public List<Shipment> Delivered { get; init; } = [];
     public long NextShipment { get; set; }
 
-    private Guid NextId() => new((int)NextShipment, (short)(NextShipment >> 32),
+    internal Guid NextId() => new((int)NextShipment, (short)(NextShipment >> 32),
         (short)(NextShipment >> 48), 0, 0, 0, 0, 0, 0, 0, 1);
 
     public bool Purchase(ulong hex, Terminal terminal, string resource, double quantity, double limit = double.MaxValue)
@@ -166,22 +167,22 @@ public sealed partial class AgencyCampaign
     }
 }
 
-public sealed record SurfaceShipment(Guid Id, string RoverId, ulong Origin, ulong Hex, ulong Region)
-{
-    public Guid? EquipmentId { get; init; }
-    public double? UnloadHour { get; set; }
-    public double RetryHour { get; set; }
-}
 public sealed partial class CampaignState
 {
     public RoverActionResult Ship(string roverId, ulong region, ulong hex, string resource, double amount)
+        => ShipVia(roverId, region, hex, resource, amount, 0, 0);
+
+    public RoverActionResult ShipVia(string roverId, ulong region, ulong hex, string resource, double amount,
+        ulong firstPort, ulong secondPort)
     {
         if (amount <= 0 || !Resources.Catalogue.TryGetValue(resource, out var def) || !def.Valid(amount))
             return new(RoverActionStatus.NotAvailable, "Check resource and quantity.");
-        return DispatchCargo(roverId, region, hex, new() { [resource] = amount }, amount * def.Kg, amount * def.Litres);
+        return DispatchCargo(roverId, region, hex, new() { [resource] = amount }, amount * def.Kg,
+            amount * def.Litres, firstPort, secondPort);
     }
 
-    public RoverActionResult ShipEquipment(string roverId, ulong region, ulong hex, Guid equipmentId)
+    public RoverActionResult ShipEquipment(string roverId, ulong region, ulong hex, Guid equipmentId,
+        ulong firstPort = 0, ulong secondPort = 0)
     {
         if (Meta.Economy is not { } body || body.Equipment.Find(u => u.Id == equipmentId)
             is not { Status: EquipmentStatus.Stored } unit)
@@ -206,115 +207,35 @@ public sealed partial class CampaignState
         }
         else return new(RoverActionStatus.NotAvailable, "Unknown design.");
         // Packed equipment uses a nominal litre per kg until catalogue dimensions are available.
-        return DispatchCargo(roverId, region, hex, [], mass, mass, unit);
-    }
-
-    private RoverActionResult DispatchCargo(string roverId, ulong region, ulong hex,
-        Dictionary<string, double> items, double kg, double litres, EquipmentUnit? unit = null)
-    {
-        var rover = Meta.Rovers.Find(r => r.Id == roverId);
-        if (Meta.Economy is not { } body || rover?.LocationHex is not { } start || start == hex
-            || rover.Cargo.Count != 0 || body.Surface.Any(s => s.RoverId == roverId)
-            || body.At(start) is not { } source
-            || unit != null && (body.Site(unit.Hex) != start || !body.CanHandle(start)
-                || body.At(hex) != null && !body.CanHandle(hex)))
-            return new(RoverActionStatus.NotAvailable, "Check location and cargo.");
-        var barge = rover.DefId == RoverCatalogue.Barge.Id;
-        if (!double.IsFinite(kg) || kg <= 0 || kg > (barge ? 10000 : 500) || litres > (barge ? 20000 : 800))
-            return new(RoverActionStatus.NoCapacity, "Vehicle load limit exceeded.");
-        var target = body.At(hex) ?? new Inventory { Hex = hex, MaxLitres = 10000, Ledger = body.Ledger };
-        if (!Guid.TryParse(rover.Id, out var id) || !new H3Index(hex).IsValidCell
-            || new H3Index(hex).Resolution != _world.FineResolution
-            || (ulong)HexGrid.Region(new H3Index(hex), _world.RegionResolution) != region)
-            return new(RoverActionStatus.WrongLocation, "Invalid destination or vehicle.");
-        if (items.Any(p => source.Available(p.Key) < p.Value) || !target.Reserve(id, [], items))
-            return new(RoverActionStatus.NoCapacity, "Source short or destination full.");
-        var result = DispatchRover(roverId, region, hex);
-        if (!result.Success)
-        {
-            target.Release(id);
-            return result;
-        }
-        if (body.At(hex) == null) body.Outposts.Add(hex, target);
-        foreach (var (resource, amount) in items)
-        {
-            source.Debit(resource, amount, MaterialReason.Surface, id, hex);
-            rover.Cargo.Add(resource, amount);
-        }
-        if (unit != null) body.Move(unit, EquipmentStatus.InTransit, "Loaded", id);
-        // Handling occupies the vehicle while the cargo is already aboard.
-        rover.DepartureGameHour += .25;
-        rover.ArrivalGameHour += .25;
-        body.Surface.Add(new(id, roverId, start, hex, region) { EquipmentId = unit?.Id });
-        return result;
-    }
-
-    private void UnloadCargo()
-    {
-        if (Meta.Economy is not { Surface.Count: > 0 } body) return;
-        foreach (var order in body.Surface.ToArray())
-        {
-            var rover = Meta.Rovers.Find(r => r.Id == order.RoverId);
-            if (rover == null || rover.Status == RoverStatus.Enroute) continue;
-            if (rover.LocationHex != order.Hex)
-            {
-                if (order.RetryHour <= Meta.GameTimeHours)
-                {
-                    order.RetryHour = Meta.GameTimeHours + 1;
-                    DispatchRover(order.RoverId, order.Region, order.Hex);
-                }
-                continue;
-            }
-            order.UnloadHour ??= Meta.GameTimeHours + .25;
-            var unit = order.EquipmentId is { } id ? body.Equipment.Find(u => u.Id == id) : null;
-            if (order.EquipmentId != null && (unit?.Status != EquipmentStatus.InTransit || !body.CanHandle(order.Hex))) continue;
-            if (order.UnloadHour > Meta.GameTimeHours || body.At(order.Hex) is not { } store || !store.Holds.TryGetValue(order.Id, out var hold)
-                || !rover.Cargo.OrderBy(p => p.Key).SequenceEqual(hold.Outputs.OrderBy(p => p.Key))
-                || !store.Receive(order.Id, MaterialReason.Surface, order.Origin)) continue;
-            if (unit != null) body.Move(unit, EquipmentStatus.Stored, "Unloaded", order.Id, order.Hex);
-            rover.Cargo.Clear();
-            body.Surface.Remove(order);
-        }
+        return DispatchCargo(roverId, region, hex, [], mass, mass, firstPort, secondPort, unit);
     }
 
     internal void PlanSupply(AgencyCampaign agency)
     {
         if (Meta.Economy is not { Demands.Count: > 0 } body) return;
         var offices = Jurisdiction();
+        var ready = new List<Demand>();
         foreach (var d in body.Demands.OrderBy(d => d.Priority).ThenBy(d => d.Hex).ThenBy(d => d.Resource, StringComparer.Ordinal))
         {
-            if (body.At(d.Hex) is not { } target) continue;
-            var region = (ulong)HexGrid.Region((H3Index)d.Hex, _world.RegionResolution);
-            if (!offices.TryGetValue(region, out var office) || !office.Active
-                || BudgetFor(office.OfficeId) is not { } budget) continue;
-            var projected = target.Available(d.Resource) + target.Holds.Values.Sum(h => h.Outputs.GetValueOrDefault(d.Resource));
-            if (projected >= d.Minimum || !target.Accessible)
+            if (!offices.TryGetValue(SurfaceRegion(d.Hex), out var office) || !office.Active
+                || BudgetFor(office.OfficeId) == null) continue;
+            if (Needed(body, d) <= 0)
             {
                 d.RequestedHour = null;
                 continue;
             }
             d.RequestedHour ??= agency.GameTimeHours;
-            if (Workload(office.OfficeId)?.ResponseHours is not { } delay
-                || agency.GameTimeHours - d.RequestedHour.Value < delay) continue;
-            var needed = Math.Min(d.Target, d.Maximum) - projected;
-            var sent = false;
-            foreach (var rover in Meta.Rovers.Where(r => r.Status is RoverStatus.Idle or RoverStatus.Docked)
-                .OrderBy(r => r.Id, StringComparer.Ordinal))
-            {
-                if (rover.LocationHex is not { } start || body.At(start) is not { } source || start == d.Hex) continue;
-                var floor = body.Demands.Find(p => p.Hex == start && p.Resource == d.Resource)?.SafetyStock ?? 0;
-                var amount = Math.Min(needed, source.Available(d.Resource) - floor);
-                var def = Resources.Catalogue[d.Resource];
-                var barge = rover.DefId == RoverCatalogue.Barge.Id;
-                amount = Math.Min(amount, Math.Min((barge ? 10000 : 500) / def.Kg, (barge ? 20000 : 800) / def.Litres));
-                if (def.Unit == "units") amount = Math.Floor(amount);
-                if (amount > 0 && Ship(rover.Id, region, d.Hex, d.Resource, amount).Success)
-                {
-                    sent = true;
-                    break;
-                }
-            }
-            if (sent || Reposition(body, d) || PlanProduction(body, target, region, d.Resource)) continue;
+            if (Workload(office.OfficeId)?.ResponseHours is { } delay
+                && agency.GameTimeHours - d.RequestedHour.Value >= delay) ready.Add(d);
+        }
+        foreach (var d in ready)
+        {
+            var needed = Needed(body, d);
+            if (needed <= 0) continue;
+            var region = SurfaceRegion(d.Hex);
+            var office = offices[region];
+            var budget = BudgetFor(office.OfficeId)!;
+            if (SendSupply(body, d, ready) || PlanProduction(body, body.At(d.Hex)!, region, d.Resource)) continue;
             var before = agency.Credits;
             foreach (var p in agency.FreightProfiles.Where(p => p.Destination == _world.BodyKey
                 && p.Hex == d.Hex && p.Resource == d.Resource && p.Quantity <= needed))

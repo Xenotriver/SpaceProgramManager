@@ -58,6 +58,7 @@ public partial class SiteView : Node2D
     private RegionTile _tile = null!;
     private int _hexOrdinal = -1;
     private CampaignState? _campaign;
+    private MapModels _models = null!;
     private Guid? _transferId;
 
     private Bank? _bridgeStart;
@@ -183,6 +184,7 @@ public partial class SiteView : Node2D
 
     public override void _Ready()
     {
+        _models = new(this);
         _font = ThemeDB.FallbackFont;
 
         var white = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
@@ -888,6 +890,8 @@ public partial class SiteView : Node2D
 
     private void DrawInstallations(float scale)
     {
+        Vector2 PositionFor(LocalCell cell) => ToScreen(IsoProjection.Project(AxialToPlane(cell), 0), scale);
+        var cellRadius = CellRadius * scale;
         if (_bridgeStart is {} anchor && anchor.Hex == (ulong)_tile.Cells[_hexOrdinal])
             DrawCellOutline(anchor.Cell, Colors.Gold, 3f, scale);
         foreach (var building in _installations)
@@ -898,16 +902,33 @@ public partial class SiteView : Node2D
             foreach (var cell in building.LocalFootprint)
                 DrawCellOutline(cell, footprint, 1.5f, scale,
                     ShowsFootprints ? new Color(color.R, color.G, color.B, 0.32f) : null);
+        }
 
-            var center = IsoProjection.Project(AxialToPlane(building.LocalCenter), 0f);
-            var screen = ToScreen(center, scale);
+        // A site may contain several copies of the same model at different stages.
+        // Their parent hex is shared, so the regional connection graph does not apply.
+        var bridges = _installations.Where(b => b.Span?.End.Hex == (ulong)b.ParentHex)
+            .Select(b => new MapModels.Crossing(b, PositionFor(b.LocalCenter), PositionFor(b.Span!.End.Cell)));
+        _models.Draw(_campaign!, _installations.Select(b => (b, PositionFor(b.LocalCenter))),
+            [], cellRadius, 0, localSite: true, crossings: bridges);
+        foreach (var building in _installations)
+        {
+            var screen = PositionFor(building.LocalCenter);
             var radius = Mathf.Max(5f, _cellRadiusIso * scale * 0.42f);
+            if (_models.Shown(building))
+            {
+                radius = Mathf.Clamp(cellRadius * .12f, 3, 7);
+                screen += new Vector2(.48f, .34f) * cellRadius;
+            }
             var status = BuildingStatusColor(building.MapStatus);
             if (building.Span is {} span && span.End.Hex == (ulong)building.ParentHex)
             {
-                var end = ToScreen(IsoProjection.Project(AxialToPlane(span.End.Cell), 0f), scale);
-                DrawLine(screen, end, Colors.Black, 10, true);
-                DrawLine(screen, end, building.HasDamage ? Colors.Red : Colors.Gold, 6, true);
+                var end = PositionFor(span.End.Cell);
+                if (!_models.Shown(building) || building.HasDamage)
+                {
+                    var start = PositionFor(building.LocalCenter);
+                    DrawLine(start, end, Colors.Black, 10, true);
+                    DrawLine(start, end, building.HasDamage ? Colors.Red : Colors.Gold, 6, true);
+                }
                 DrawCircle(end, radius, status);
             }
 

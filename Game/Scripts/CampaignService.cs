@@ -386,6 +386,7 @@ public sealed class CampaignService
 
         try
         {
+            _campaign.ValidateSurfaceCargo();
             _campaign.Meta.UpdatedUtc = DateTimeOffset.UtcNow;
             MetaSaving?.Invoke(_campaign.Meta);
             Store.SaveMeta(_campaign.Meta, _fingerprint);

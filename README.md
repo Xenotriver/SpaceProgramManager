@@ -10,8 +10,8 @@ a per-region hex map, a region-scale isometric colony view, and a close-up per-h
 engine-free and saved as JSON. Moon, Mars and Earth are playable; Earth adds
 water placement rules, an offshore launch pad and barge/port logistics.
 
-Use the standalone [Model Lab](docs/development.md#model-lab) to inspect local
-colony models, parts and bridge assemblies without starting a campaign.
+Use the standalone [Model Lab](docs/development.md#model-lab) to compare four
+construction stages and the completed model at LOD0–LOD3 without a campaign.
 
 ## M8 supply preview
 
@@ -23,7 +23,9 @@ Open **F4 → Terminals** to preview access, then found a depot in **Inventory**
 Civilian terminals serve the city hex and neighbouring land. A remote start
 has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
 dock and the progress of unloading. Use **F4 → Logistics** at the receiving
-site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars).
+site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars)
+or [route cargo through two river ports](docs/m8-supply.md#surface-deliveries).
+SOM can compare fleet cost and delivery time, combine loads and use return trips.
 Assign [recovery crews](docs/m8-supply.md#recovery-crews) in **F4 → Inventory**.
 Use **F4 → Ledger** to [trace a material shortage](docs/m8-supply.md#material-ledger)
 or check the body balance.
@@ -282,13 +284,13 @@ costs and all building technologies unlocked. Terrain rules still apply.
 Press **B** to build on empty hexes. Place the first building on Earth land
 and expand next to its depot. [Automatic connections](docs/m8-supply.md#region-construction)
 carry power and give production access to storage after construction.
-Region, Colony and Area views prefer colony GLBs and `_LOD1`–`_LOD3` tiers in
-`Game/Models` (`res://Models`), then fall back to the optional
-`Solar System Colonies/assets/colony/` kit. They batch models by tier, switch to
-the lower detail tiers as the map zooms out, and keep their status pins when no
-model or tier is above the pin cutoff. See [map model LOD](docs/development.md#map-model-lod).
-On Earth, visible settlement sites also reuse a cached `Game/Models/City.glb`
-overlay in those maps.
+Buildings change appearance at 25%, 50%, 75% and completion. Zooming out
+reduces detail independently of construction progress. Site shows each local
+installation. Region, Colony and Area show a representative per occupied hex
+and retain status pins at long range. All 45 model sets are bundled in
+[`Buildings.zip`](Game/Models/Buildings.zip). See [map model LOD](docs/development.md#map-model-lod).
+On Earth, cities and installations share the same 3D view. A tower in front
+of a solar array hides the part of the array behind it.
 
 On the site score overlay, **annual usable sun** is the percentage of time
 the Sun clears the 5° threshold and any modelled lunar terrain. It averages

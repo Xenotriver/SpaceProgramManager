@@ -7,7 +7,7 @@
 
 ## M8 in progress
 
-The [supply preview](m8-supply.md) spans C0 local inventories, C1 direct
+The [supply preview](m8-supply.md) spans C0 local inventories, C1 multi-leg
 surface routes, C2 contracted freight, C3 power networks and C4 industrial
 batches. C5 integration remains open. See the guide for pending work in each
 stage. [M7.C14](https://github.com/Xenotriver/SpaceProgramManager/issues/21)
@@ -42,35 +42,43 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   verified. [Starting orders](m8-supply.md#starting-orders-and-terminal-choices)
   and `SupplyCalibrationTests` cover first production, emergency air service,
   bulk loads, upgrades and renewal at the existing rates.
+- [M8.C1.1 · River transfers](https://github.com/Xenotriver/SpaceProgramManager/issues/55)
+  implemented. [Surface deliveries](m8-supply.md#surface-deliveries) keep one
+  identity and reserve space through two ports. `SupplyRiverTransferTests`
+  covers a missing barge, blocked unloading and resume on both Earth bakes.
+- [M8.C1.2 · SOM routing](https://github.com/Xenotriver/SpaceProgramManager/issues/56)
+  implemented. `SupplyRoutingTests` checks cost and time preferences, empty
+  approaches, combined loads, priority and return trips.
 
 ### M8 integration order
 
-All six C0 tasks (#49–54) are implemented.
-C1–C5 remain open. Track dependencies by package to keep the current supply
+All six C0 tasks (#49–54) and C1.1–2 (#55–56) are implemented.
+Track dependencies by package to keep the current supply
 loop playable during development.
 
 | Package | Next dependency |
 |---|---|
-| Surface transport #55–59 | Start with multi-leg handoffs (#55). Route selection and rescue both need stable shipment identity. Forecasts use C0.5 and route selection. |
-| Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling also needs #55. Diversion needs surface rescue. |
+| Surface transport #57–59 | Forecasts (#57) and vehicle rescue (#58) can start. Both feed the logistics centre and flow map (#59). |
+| Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion needs surface rescue. |
 | Power #60–64 and industry #65–69 | Terrain generation and geology can start independently. Line work uses C0.4. Industrial planning needs surface forecasts, automated power and recipes. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)
 has a continuous versus reloaded comparison for simultaneous terminal unloading,
-production and salvage. Multi-leg transfers and physical cargo flights still
-need their own checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
+production and salvage. Surface checks cover empty approaches, loaded trips
+and a blocked river transfer. Physical cargo flights and rescue still need
+checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
 has a local battery fast path and [industrial measurements](development.md#m8-supply-checks).
 Fleet, multi-district and rendered iGPU coverage remain open.
 
-The standalone [Model Lab](development.md#model-lab) supports visual checks of
-complete models, individual parts, a three-building colony and assembled
-low and high bridges. [Region construction](m8-supply.md#region-construction)
-now places central installations and displays kit models with batched
-screen-space LOD in Region, isometric Colony and Area views. Model lookup
-prefers `Game/Models` LOD tiers and falls back to the optional external kit;
-below the LOD cutoff the maps keep their 2D status pins. Earth settlement sites
-reuse a cached `City.glb` overlay across those maps. Adjacent modules share
+The standalone [Model Lab](development.md#model-lab) compares four construction
+stages and the finished structure at four detail levels across 45 bundled
+models. The external kit also supports individual parts, a three-building colony
+and assembled low and high bridges. [Region construction](m8-supply.md#region-construction)
+displays progress in Region, isometric Colony, Area and Site. Each local
+installation uses its own progress, including when paused or reloaded.
+Below the LOD cutoff the maps keep their 2D status pins. Earth settlement sites
+share the 3D depth buffer with installations in all three maps. Adjacent modules share
 power and production storage after completion.
 
 [Free construction](development.md#free-construction) is available for

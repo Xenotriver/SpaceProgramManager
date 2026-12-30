@@ -16,8 +16,8 @@ from v1 through v9 remain archived for use with earlier versions.
 3. Build a garage or barge port and purchase a vehicle. At a destination
    site, select a delivery from a vehicle carrying no cargo. The vehicle
    must be at the source depot. Its first delivery opens a local receiving
-   store. The existing surface planner handles terrain, bridge clearance,
-   travel delays and access. Loading and unloading take 15 game minutes each.
+   store. For a [river transfer](#surface-deliveries), choose the two ports
+   before selecting the first vehicle.
 4. Set an SOM target for a supplied site. Staff its district and set a
    monthly budget for spending. Enable rail purchases explicitly to allow buying.
    By default the planner requests replenishment below
@@ -38,6 +38,43 @@ from v1 through v9 remain archived for use with earlier versions.
 
 The supply window pauses the clock. A successful command closes the window
 and requests a save. Use F4 again to check the result.
+
+## Surface deliveries
+
+Open **F4 → Logistics** at the destination. Leave both selectors on direct
+for one trip. On Earth with hydrology enabled, build two operational barge
+ports on navigable river banks. Choose **Load barge at** and **Unload barge at**,
+then select a land vehicle at the source. The origin, ports and receiver
+must be distinct. Park a barge on the first port's water part and a second
+rover on the second port's land part to avoid empty approaches. The route
+uses the actual banks, river classes, bridge openings and clearance.
+
+The order reserves space at both ports and the receiver before the first
+vehicle moves. Every leg takes 15 game minutes each for loading and unloading,
+plus travel. Each port takes another 15 minutes to prepare the transfer.
+If the store loses capacity, the vehicle holds its cargo. After unloading,
+the port holds the goods for this shipment alone until the next vehicle is
+available. Restore port service or send an empty carrier to continue. The
+simulation retries a blocked pickup hourly. The same order number follows
+the shipment across vehicles and saves. F4 shows the current leg, cargo,
+carrier and arrival or waiting point.
+
+For automatic replenishment, set the target and select **Lowest fleet cost
+per unit** or **Shortest delivery time**. Use **Compare surface supply with
+current stock** to preview a trip before saving the policy. SOM compares
+direct and two-port options, including empty approaches, terrain, current
+travel penalties, available capacity, mass and volume. Cost scores vehicle
+kilometres plus handling time, with up to twice the weight for worn vehicles.
+It is a comparison score with no additional credit charge. Time ranks the
+estimated trips to cover the shortfall. Conditions and vehicle availability
+can change before the handoff, so each port checks the next leg again.
+
+SOM processes ready requests in priority order, protects the source reserve
+and packs compatible goods for the same destination into remaining space.
+For non-urgent requests it can fill an otherwise empty approach with a ready
+reverse delivery of equal priority. P0 skips this extra handling. A vehicle
+collecting an order is busy and its source stock is reserved. A port's
+transient cargo never counts towards its own replenishment target.
 
 ## Equipment and local hangars
 
@@ -253,7 +290,8 @@ damage can reduce capacity below current fill. Surviving material stays
 there until recovery. Dismantling queues a local recovery job.
 
 AgencySimulation advances supply after surface work and part production
-on the shared clock. A surface shipment's goods are in RoverState.Cargo.
+on the shared clock. A loaded vehicle carries goods in RoverState.Cargo.
+Goods awaiting pickup are reserved in the source or port inventory.
 The receiving hold records expected quantities. Space freight remains
 reserved until departure, then the active manifest represents the load.
 The last 100 completed deliveries are historical records. Inventory totals
@@ -273,9 +311,8 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 - C0 covers the founding supply loop. Individual equipment transfers
   currently use surface routes only. Long campaign balance belongs to C5.
-- C1 supports direct rover or barge trips. Multi-leg transshipment,
-  cost-ranked route selection, dedicated flow overlays and forecast-based
-  scheduling remain open. SOM thresholds are percentages of each target.
+- C1 supports direct and two-port deliveries. Forecast-based scheduling,
+  rescue after vehicle loss and dedicated flow overlays remain open.
 - C2 uses contracted freight with fixed mass and volume ceilings, estimated
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain

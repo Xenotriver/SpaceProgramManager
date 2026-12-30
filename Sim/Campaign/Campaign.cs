@@ -260,12 +260,16 @@ public sealed partial class CampaignState
     /// </summary>
     public RoverActionResult DispatchRover(string roverId, ulong toRegion, ulong toHex, int? targetPart = null)
     {
+        if (Meta.Economy?.Surface.Any(s => s.RoverId == roverId) == true)
+            return new(RoverActionStatus.NotAvailable, "Complete cargo delivery first.");
+        return DispatchVehicle(roverId, toRegion, toHex, targetPart);
+    }
+
+    private RoverActionResult DispatchVehicle(string roverId, ulong toRegion, ulong toHex, int? targetPart)
+    {
         var rover = Meta.Rovers.FirstOrDefault(item => item.Id == roverId);
         if (rover is null)
             return new RoverActionResult(RoverActionStatus.UnknownRover, "unknown rover");
-
-        if (Meta.Economy?.Surface.Any(s => s.RoverId == roverId && (s.Hex != toHex || s.Region != toRegion)) == true)
-            return new RoverActionResult(RoverActionStatus.NotAvailable, "Complete cargo delivery first.");
 
         if (rover.Status is not (RoverStatus.Idle or RoverStatus.Docked) || rover.Health <= 0.0)
             return new RoverActionResult(RoverActionStatus.NotAvailable, $"{rover.Name} is not available");

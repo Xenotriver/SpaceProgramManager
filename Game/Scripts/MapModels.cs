@@ -18,8 +18,26 @@ internal sealed class MapModels(Node2D map)
     private const float CameraDistance = 15000f;
     private const float CameraFar = 30000f;
     private const float CullPaddingPixels = 8f;
+    // Preserve the old city marker's 12 px minimum over its 34-unit camera span.
+    private const float MinCityUnit = 12f / 34f;
 
-    private readonly record struct BatchKey(ColonyModel Model, int Tier);
+    public readonly record struct Crossing(BuildingInstance Building, Vector2 Start, Vector2 End);
+
+    public static IEnumerable<Crossing> Crossings(IEnumerable<BuildingInstance> buildings,
+        Func<ulong, Vector2?> center, float radius, int? isoDegrees = null)
+    {
+        Vector2 Offset(LocalCell cell)
+        {
+            var p = new Vector2(Mathf.Sqrt(3) * (cell.Q + .5f * cell.R), -1.5f * cell.R) * (.13f * radius);
+            return isoDegrees is int yaw
+                ? IsoProjection.Project(IsoProjection.Rotate(p, Vector2.Zero, Mathf.DegToRad(yaw)), 0)
+                : new Vector2(p.X, -p.Y);
+        }
+
+        foreach (var b in buildings)
+            if (b.Span is { } span && center((ulong)b.ParentHex) is { } a && center(span.End.Hex) is { } z)
+                yield return new Crossing(b, a + Offset(b.LocalCenter), z + Offset(span.End.Cell));
+    }
 
     private readonly struct ModelView
     {
@@ -33,6 +51,7 @@ internal sealed class MapModels(Node2D map)
     {
         public ColonyModel Model;
         public int Tier;
+        public int Stage;
         public Vector3 Origin;
         public float Yaw;
         public Transform3D Transform;
@@ -55,13 +74,15 @@ internal sealed class MapModels(Node2D map)
     private readonly ColonyModelCatalog _catalog = ColonyModelCatalog.Shared;
     private readonly ModelLodPolicy _lod = new();
     private readonly HashSet<ulong> _shown = [];
+    private readonly HashSet<Guid> _drawn = [];
     private readonly Dictionary<string, ModelView> _views = new(StringComparer.Ordinal);
     private readonly List<SiteDraw> _sites = [];
+    private readonly List<Rect2> _cityBounds = [];
     private readonly Dictionary<ulong, int> _siteIndex = [];
     private readonly List<LinkDraw> _links = [];
-    private readonly Dictionary<BatchKey, Batch> _batches = [];
-    private Dictionary<BatchKey, List<Transform3D>> _previous = [];
-    private Dictionary<BatchKey, List<Transform3D>> _scratch = [];
+    private readonly Dictionary<ColonyModelTier, Batch> _batches = [];
+    private Dictionary<ColonyModelTier, List<Transform3D>> _previous = [];
+    private Dictionary<ColonyModelTier, List<Transform3D>> _scratch = [];
     private readonly Stack<List<Transform3D>> _listPool = [];
     private SubViewport? _viewport;
     private Camera3D _camera = null!;
@@ -71,11 +92,26 @@ internal sealed class MapModels(Node2D map)
 
     /// <summary>True while a 3D model is actually drawn on the current map frame.</summary>
     public bool Shown(ulong hex) => _shown.Contains(hex);
+    public bool Shown(BuildingInstance building) => _drawn.Contains(building.Id);
+
+    // Status pins are drawn on top of the 3D pass. Keep them on their own module
+    // when the usual lower-right corner would label a foreground tower instead.
+    public Vector2 PinPosition(Vector2 center, Vector2 offset, float radius)
+    {
+        var pin = center + offset;
+        foreach (var bounds in _cityBounds)
+            if (bounds.Grow(radius).HasPoint(pin))
+                return center;
+        return pin;
+    }
 
     public void Draw(CampaignState campaign, IEnumerable<(BuildingInstance Building, Vector2 Center)> sites,
-        float radius, int? isoDegrees = null)
+        IEnumerable<(ulong Hex, Vector2 Center)> cities, float radius, int? isoDegrees = null,
+        bool localSite = false, IEnumerable<Crossing>? crossings = null)
     {
         _shown.Clear();
+        _drawn.Clear();
+        _cityBounds.Clear();
         _sites.Clear();
         _siteIndex.Clear();
         _links.Clear();
@@ -99,13 +135,19 @@ internal sealed class MapModels(Node2D map)
         var halfSize = sizeF * 0.5f;
         var cullRect = new Rect2(Vector2.Zero, sizeF).Grow(CullPaddingPixels);
 
+        Vector3 Ground(Vector2 center)
+        {
+            var offset = center - halfSize;
+            return new Vector3(offset.X, 0f, offset.Y / sinPitch);
+        }
+
         foreach (var (building, center) in sites)
         {
             if (building.Span != null)
                 continue;
 
             var hex = (ulong)building.ParentHex;
-            if (_siteIndex.ContainsKey(hex))
+            if (!localSite && _siteIndex.ContainsKey(hex))
                 continue;
 
             if (!_views.TryGetValue(building.DefId, out var view))
@@ -141,64 +183,72 @@ internal sealed class MapModels(Node2D map)
             if (!cullRect.Intersects(padded))
                 continue;
 
-            var offset = center - halfSize;
-            var origin = new Vector3(offset.X, 0f, offset.Y / sinPitch);
+            var origin = Ground(center);
             var site = new SiteDraw
             {
                 Model = view.Model,
                 Tier = view.Tier,
+                Stage = ConstructionStage.For(building.Status, building.Progress),
                 Origin = origin,
                 Yaw = baseYaw,
                 Transform = MakeTransform(origin, baseYaw, unit),
             };
 
-            _siteIndex[hex] = _sites.Count;
+            if (!localSite) _siteIndex[hex] = _sites.Count;
             _sites.Add(site);
             _shown.Add(hex);
+            _drawn.Add(building.Id);
         }
 
-        if (_sites.Count == 0)
+        if (crossings != null)
+            foreach (var crossing in crossings)
+                if (cullRect.Intersects(new Rect2(crossing.Start, crossing.End - crossing.Start).Abs().Grow(radius)))
+                    DrawBridge(crossing.Building, Ground(crossing.Start), Ground(crossing.End), pitch);
+
+        // Share the depth buffer with modules and links, without treating cities
+        // as connectable buildings. A placed model takes priority on its own hex.
+        var cityUnit = Mathf.Max(unit, MinCityUnit);
+        ColonyModel? city = null;
+        int cityTier = -1;
+        ModelScreenBounds cityBounds = default;
+        foreach (var (hex, center) in cities)
         {
-            HideBatches();
-            _hasCached = false;
-            return;
+            if (_shown.Contains(hex))
+                continue;
+            if (city is null)
+            {
+                city = _catalog.Resolve("City");
+                if (city is null)
+                    break;
+                cityBounds = ModelProjection.Project(city.Bounds, cityUnit, pitch, baseYaw);
+                cityTier = city.ResolveTier(Math.Min(ModelLodPolicy.Lod3, _lod.Select(city.Id, cityBounds.Extent)));
+            }
+            var rect = cityBounds.ToScreenRect(center);
+            if (!cullRect.Intersects(rect))
+                continue;
+            _cityBounds.Add(rect);
+            AddInstance(city.Tiers[cityTier]!, MakeTransform(Ground(center), baseYaw, cityUnit));
         }
 
-        foreach (var connection in campaign.Connections)
-        {
-            if (!_siteIndex.TryGetValue(connection.A, out var fromIndex)
-                || !_siteIndex.TryGetValue(connection.B, out var toIndex))
-                continue;
-
-            var from = _sites[fromIndex];
-            var to = _sites[toIndex];
-            if (!from.Model.TryPort(connection.Start.Index, out _)
-                || !to.Model.TryPort(connection.End.Index, out _))
-                continue;
-
-            // All sockets of one module share its north-relative yaw, so repeated links agree.
-            from.Yaw = baseYaw + (float)connection.Start.Yaw;
-            to.Yaw = baseYaw + (float)connection.End.Yaw;
-            _sites[fromIndex] = from;
-            _sites[toIndex] = to;
-            _links.Add(new LinkDraw(fromIndex, toIndex, connection.Start.Index, connection.End.Index));
-        }
+        if (!localSite && _sites.Count > 0)
+            AlignConnections(campaign, baseYaw);
 
         for (var i = 0; i < _sites.Count; i++)
         {
             var site = _sites[i];
             site.Transform = MakeTransform(site.Origin, site.Yaw, unit);
             _sites[i] = site;
-            AddInstance(new BatchKey(site.Model, site.Tier), site.Transform);
+            AddInstance(_catalog.Variant(site.Model, site.Stage, site.Tier), site.Transform);
         }
 
         if (_links.Count > 0)
         {
             var connector = _catalog.Resolve("connector");
-            var connectorTier = connector?.ResolveTier(ColonyModelCatalog.SourceTier) ?? -1;
+            var connectorTier = connector?.ResolveTier(Math.Min(ModelLodPolicy.Lod3,
+                _lod.Select(connector.Id, unit * 4.72f))) ?? -1;
             if (connector is not null && connectorTier >= 0)
             {
-                var key = new BatchKey(connector, connectorTier);
+                var key = connector.Tiers[connectorTier]!;
                 foreach (var link in _links)
                 {
                     var from = _sites[link.From];
@@ -274,6 +324,52 @@ internal sealed class MapModels(Node2D map)
         map.DrawTexture(_viewport.GetTexture(), Vector2.Zero);
     }
 
+    private void DrawBridge(BuildingInstance building, Vector3 start, Vector3 end, float pitch)
+    {
+        // The GLBs meet at Deck_N/S, 16 m from each pivot. Fit two facing ramps and
+        // one central span exactly between the two projected bank anchors.
+        var delta = end - start;
+        var length = delta.Length();
+        var pixels = new Vector2(delta.X, delta.Z * Mathf.Sin(pitch)).Length();
+        if (pixels < 10) return;
+        var ramp = _catalog.Resolve(building.DefId + "_end");
+        var middle = _catalog.Resolve(building.DefId + "_mid");
+        if (ramp == null || middle == null) return;
+        var stage = ConstructionStage.For(building.Status, building.Progress);
+        var tier = Math.Min(ModelLodPolicy.Lod3, ModelLodPolicy.RawTier(pixels / 3));
+        var ends = _catalog.Variant(ramp, stage, ramp.ResolveTier(tier));
+        var deck = _catalog.Variant(middle, stage, middle.ResolveTier(tier));
+        var yaw = Mathf.Atan2(-delta.X, -delta.Z);
+        AddInstance(ends, MakeTransform(start + delta / 6, yaw, length / 96));
+        AddInstance(deck, MakeTransform(start + delta / 2, yaw, length / 96));
+        AddInstance(ends, MakeTransform(end - delta / 6, yaw + Mathf.Pi, length / 96));
+        _drawn.Add(building.Id);
+        _shown.Add((ulong)building.ParentHex);
+    }
+
+    private void AlignConnections(CampaignState campaign, float baseYaw)
+    {
+        foreach (var connection in campaign.Connections)
+        {
+            if (!_siteIndex.TryGetValue(connection.A, out var fromIndex)
+                || !_siteIndex.TryGetValue(connection.B, out var toIndex))
+                continue;
+
+            var from = _sites[fromIndex];
+            var to = _sites[toIndex];
+            if (!from.Model.TryPort(connection.Start.Index, out _)
+                || !to.Model.TryPort(connection.End.Index, out _))
+                continue;
+
+            // All sockets of one module share its north-relative yaw, so repeated links agree.
+            from.Yaw = baseYaw + (float)connection.Start.Yaw;
+            to.Yaw = baseYaw + (float)connection.End.Yaw;
+            _sites[fromIndex] = from;
+            _sites[toIndex] = to;
+            _links.Add(new LinkDraw(fromIndex, toIndex, connection.Start.Index, connection.End.Index));
+        }
+    }
+
     private void EnsureViewport()
     {
         if (_viewport is not null)
@@ -309,7 +405,7 @@ internal sealed class MapModels(Node2D map)
         });
     }
 
-    private void AddInstance(BatchKey key, Transform3D transform)
+    private void AddInstance(ColonyModelTier key, Transform3D transform)
     {
         if (!_scratch.TryGetValue(key, out var transforms))
         {
@@ -320,14 +416,12 @@ internal sealed class MapModels(Node2D map)
         transforms.Add(transform);
     }
 
-    private Batch CreateBatch(BatchKey key)
+    private Batch CreateBatch(ColonyModelTier key)
     {
-        var tier = key.Model.Tiers[key.Tier]
-            ?? throw new InvalidOperationException($"Model '{key.Model.Id}' tier {key.Tier} is missing.");
         var instances = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = tier.Mesh,
+            Mesh = key.Mesh,
         };
         var node = new MultiMeshInstance3D
         {
@@ -341,7 +435,7 @@ internal sealed class MapModels(Node2D map)
         return batch;
     }
 
-    private void UploadBatches(Dictionary<BatchKey, List<Transform3D>> plan, float unit)
+    private void UploadBatches(Dictionary<ColonyModelTier, List<Transform3D>> plan, float unit)
     {
         foreach (var (key, transforms) in plan)
         {
@@ -355,7 +449,7 @@ internal sealed class MapModels(Node2D map)
             if (instances.InstanceCount != transforms.Count)
                 instances.InstanceCount = transforms.Count;
 
-            var bounds = key.Model.Tiers[key.Tier]!.Bounds;
+            var bounds = key.Bounds;
             var center = bounds.GetCenter();
             var half = bounds.Size * 0.5f;
             var epsilon = Mathf.Max(unit * 0.01f, 0.0001f);

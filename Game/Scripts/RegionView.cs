@@ -347,7 +347,7 @@ public partial class RegionView : Node2D
         _ordinalByIndex.Clear();
         for (var i = 0; i < cells.Count; i++)
             _ordinalByIndex[(ulong)cells[i]] = i;
-        _cities.Load(this, _world, _campaign, [_ordinalByIndex]);
+        _cities.Load(_world, _campaign, [_ordinalByIndex]);
         ClearRoute();
         _cellRadius = EstimateCellRadius();
 
@@ -453,7 +453,6 @@ public partial class RegionView : Node2D
             }
         }
 
-        _cities.Draw(this, _cellRadius * scale, i => ToScreen(_centers[i], scale));
         DrawSiteMarkers(scale);
 
         if (_routeFrom >= 0 && _route is null)
@@ -534,9 +533,12 @@ public partial class RegionView : Node2D
     private void DrawSiteMarkers(float scale)
     {
         var groups = _buildings.GroupBy(b => (ulong)b.ParentHex).Where(g => _ordinalByIndex.ContainsKey(g.Key)).ToArray();
+        Vector2 PositionFor(int i) => ToScreen(_centers[i], scale);
+        Vector2? Center(ulong hex) => _ordinalByIndex.TryGetValue(hex, out int i) ? PositionFor(i) : null;
         if (_campaign != null)
-            _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g),
-                ToScreen(_centers[_ordinalByIndex[g.Key]], scale))), _cellRadius * scale);
+            _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g), PositionFor(_ordinalByIndex[g.Key]))),
+                _cities.Positions(PositionFor), _cellRadius * scale,
+                crossings: MapModels.Crossings(_buildings, Center, _cellRadius * scale));
         foreach (var group in groups)
         {
             if (!_ordinalByIndex.TryGetValue(group.Key, out var ordinal))
@@ -549,8 +551,8 @@ public partial class RegionView : Node2D
 
             if (_models.Shown(group.Key))
             {
-                center += new Vector2(.53f, .52f) * _cellRadius * scale;
                 radius = Mathf.Clamp(radius * .46f, 2, 6);
+                center = _models.PinPosition(center, new Vector2(.53f, .52f) * _cellRadius * scale, radius + 1.5f);
             }
             DrawCircle(center, radius + 1.5f, new Color(0f, 0f, 0f, 0.7f));
             DrawCircle(center, radius, color);

@@ -399,7 +399,7 @@ public partial class ManagementView : Node2D
             _buildingFills[i] = new Color(biomeFill.R * 0.32f, biomeFill.G * 0.32f, biomeFill.B * 0.32f, 1f);
         }
 
-        _cities.Load(this, _world, _campaign, [_ordinalByIndex]);
+        _cities.Load(_world, _campaign, [_ordinalByIndex]);
         // The plane-space region centre is the orbit pivot until the player pans.
         _pivot = _homePivot;
 
@@ -541,7 +541,6 @@ public partial class ManagementView : Node2D
         DrawFluid(scale);
         DrawGridOutlines(scale);
 
-        _cities.Draw(this, _cellRadius * scale, i => ToScreen(_isoCenters[i], scale));
         if (_campaign is not null && _tile is not null)
             DrawBuildingMarkers(scale);
 
@@ -968,8 +967,11 @@ public partial class ManagementView : Node2D
     {
         var groups = _campaign!.Buildings(_tile.Entry.Index).GroupBy(b => (ulong)b.ParentHex)
             .Where(g => _ordinalByIndex.ContainsKey(g.Key)).ToArray();
-        _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g),
-            ToScreen(_isoCenters[_ordinalByIndex[g.Key]], scale))), _cellRadius * scale, CameraDegrees);
+        Vector2 PositionFor(int i) => ToScreen(_isoCenters[i], scale);
+        Vector2? Center(ulong hex) => _ordinalByIndex.TryGetValue(hex, out int i) ? PositionFor(i) : null;
+        _models.Draw(_campaign, groups.Select(g => (MapModels.Representative(g), PositionFor(_ordinalByIndex[g.Key]))),
+            _cities.Positions(PositionFor), _cellRadius * scale, CameraDegrees,
+            crossings: MapModels.Crossings(groups.SelectMany(g => g), Center, _cellRadius * scale, CameraDegrees));
         foreach (var group in groups)
         {
             if (!_ordinalByIndex.TryGetValue(group.Key, out var ordinal))
@@ -981,8 +983,8 @@ public partial class ManagementView : Node2D
             var radius = Mathf.Max(5f, _cellRadius * scale * 0.42f);
             if (_models.Shown(group.Key))
             {
-                center += new Vector2(.54f, .48f) * _cellRadius * scale;
                 radius = Mathf.Clamp(_cellRadius * scale * .12f, 2, 6);
+                center = _models.PinPosition(center, new Vector2(.54f, .48f) * _cellRadius * scale, radius + 2f);
             }
 
             DrawCircle(center, radius + 2f, new Color(0f, 0f, 0f, 0.75f));

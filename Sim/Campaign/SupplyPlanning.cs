@@ -1,6 +1,4 @@
-using H3;
 using Sim.Buildings;
-using Sim.Hex;
 
 namespace Sim.Campaign;
 
@@ -79,23 +77,6 @@ public sealed partial class CampaignState
                 if (target.Available(input) < amount) return NextRecipe(input, visited);
             return recipe;
         }
-    }
-
-    private bool Reposition(AgencyBodyState body, Demand d)
-    {
-        foreach (var source in body.Inventories().Where(i => i.Hex != d.Hex && i.Hex != 0 && body.At(i.Hex) == i)
-                     .OrderBy(i => i.Hex))
-        {
-            var floor = body.Demands.Find(p => p.Hex == source.Hex && p.Resource == d.Resource)?.SafetyStock ?? 0;
-            if (source.Available(d.Resource) <= floor) continue;
-            if (Meta.Rovers.Any(r => r.DestinationHex == source.Hex && r.Cargo.Count == 0
-                && !body.Surface.Any(s => s.RoverId == r.Id))) return true;
-            var region = (ulong)HexGrid.Region(new H3Index(source.Hex), _world.RegionResolution);
-            foreach (var rover in Meta.Rovers.Where(r => r.Status is RoverStatus.Idle or RoverStatus.Docked &&
-                         r.Cargo.Count == 0 && !body.Surface.Any(s => s.RoverId == r.Id) && r.LocationHex != source.Hex).OrderBy(r => r.Id, StringComparer.Ordinal))
-                if (DispatchRover(rover.Id, region, source.Hex).Success) return true;
-        }
-        return false;
     }
 
     private IReadOnlyDictionary<string, double> LocalRepairCost(BuildingInstance building, FailureDefinition cause,
