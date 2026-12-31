@@ -174,19 +174,28 @@ public sealed partial class CampaignState
     private void RunGrid(AgencyBodyState body, double hours, ref int idled)
     {
         var grid = body.Grid;
-        grid.Begin(hours, _generation, Connections);
-        foreach (var c in _gridLoads.OrderBy(c => grid.Priorities.GetValueOrDefault(c.Building.Id,
-            DefaultPowerPriority(c.Building, c.Def))).ThenBy(c => c.Building.Id))
+        ConfigureReserves(grid);
+        grid.Begin(hours, _generation, Connections, Math.Max(0, Meta.GameTimeHours - hours));
+        var powered = new List<Candidate>();
+        int Priority(Candidate c) => grid.Priorities.GetValueOrDefault(c.Building.Id, DefaultPowerPriority(c.Building, c.Def));
+        foreach (var c in _gridLoads.OrderBy(Priority).ThenBy(c => c.Building.Id))
         {
             var hex = (ulong)c.Building.ParentHex;
-
-            if (!grid.Supply(hex, c.Def.PowerKw))
+            bool supplied = grid.Supply(hex, c.Def.PowerKw, Priority(c));
+            if (body.Warehouses.TryGetValue(c.Building.Id, out var warehouse)) warehouse.Accessible = supplied;
+            if (!supplied)
             {
                 c.Building.Status = BuildingStatus.Idle;
-                c.Building.StatusReason = "Local power deficit";
+                c.Building.StatusReason = grid.ReserveLimited ? "SOM power reserve" : "Local power deficit";
                 idled++;
                 continue;
             }
+            powered.Add(c);
+        }
+        // Settle all powered storage before any production consumes inputs.
+        foreach (var c in powered)
+        {
+            var hex = (ulong)c.Building.ParentHex;
             var work = hours * c.Building.Capacity;
             if (c.Def.Id is "regolith_miner" or "ice_extractor")
             {

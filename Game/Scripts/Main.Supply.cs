@@ -450,6 +450,23 @@ public partial class Main
             forecast.Pressed += Forecast;
             if (smokeTraffic) Forecast();
         }
+        if (_campaign.Jurisdiction().TryGetValue(region, out var district) &&
+            _campaign.BudgetFor(district.OfficeId) is { } budget)
+        {
+            var power = budget.Power ?? new PowerReserve();
+            var enabled = new CheckBox { Text = $"Allow SOM reserve control · {(district.Active ? "active district" : "district suspended")}",
+                ButtonPressed = budget.Power != null };
+            energy.AddChild(enabled);
+            var reserve = Number(energy, "Minimum reserve (%)", power.ReservePercent, 99, 1);
+            var resume = Number(energy, "Resume all priorities above reserve (%)", power.ResumePercent, 100, 2);
+            var protect = Number(energy, "Protect P0 through priority", power.ProtectedThrough, 3);
+            Note(energy, "P4 stops first. Only protected loads can use the emergency reserve. Set resume above minimum.");
+            ActionButton(energy, "Apply to SOM district", () => _campaign.SetPowerReserve(district.OfficeId,
+                enabled.ButtonPressed ? new PowerReserve((int)reserve.Value, (int)resume.Value, (int)protect.Value) : null).Success);
+        }
+        foreach (var d in body.Grid.Decisions.AsEnumerable().Reverse().Take(5))
+            Note(energy, $"{agency.EpochUtc.AddHours(d.Hour):dd MMM HH:mm} · SOM · {d.Hex} · {d.Reason} · {d.ChargeKwh:N1} kWh · " +
+                (d.FromPriority is { } p ? $"restrict P{p}–P4" : "restrictions lifted"));
         var history = body.Grid.History;
         if (history.Count > 0)
         {

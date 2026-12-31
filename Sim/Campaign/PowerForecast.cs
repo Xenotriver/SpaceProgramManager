@@ -15,6 +15,7 @@ public sealed partial class CampaignState
     {
         if (Meta.Economy is not { Depot.Hex: not 0 } body || site == 0) return null;
         var (grid, sites) = CopyCircuit(body.Grid, site);
+        ConfigureReserves(grid);
         var loads = new List<(Guid Id, ulong Hex, int Priority, double Kw)>();
         var panels = new List<(ulong Region, ulong Hex, BuildingInstance Panel, BuildingDef Def)>();
         var steady = new Dictionary<ulong, double>();
@@ -69,7 +70,7 @@ public sealed partial class CampaignState
             var sun = Generate(end);
             grid.Begin(MaxTickHours, generation);
             foreach (var load in ordered)
-                if (!grid.Supply(load.Hex, load.Kw))
+                if (!grid.Supply(load.Hex, load.Kw, load.Priority))
                 {
                     shortages[load.Priority] ??= end;
                     unserved += load.Kw * MaxTickHours;
@@ -122,7 +123,7 @@ public sealed partial class CampaignState
         {
             if (original.Batteries.TryGetValue(hex, out var cell))
                 copy.Batteries[hex] = new() { CapacityKwh = cell.CapacityKwh, EnergyKwh = cell.EnergyKwh,
-                    MaxKw = cell.MaxKw, Efficiency = cell.Efficiency };
+                    MaxKw = cell.MaxKw, Efficiency = cell.Efficiency, RestrictedFrom = cell.RestrictedFrom };
             if (neighbors.TryGetValue(hex, out var others))
                 foreach (var other in others)
                     if (circuit.Add(other)) queue.Enqueue(other);

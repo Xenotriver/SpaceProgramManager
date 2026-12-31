@@ -15,6 +15,18 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C3.4 SOM reserves (additive v10 root and v7 shards)
+
+The SOM budget and isolated local instructions in region shards may include
+a power policy. Absence disables automation. Require a reserve of 1–99%,
+a higher restart percentage up to 100 and a protected range ending at
+P0–P3. Each battery in the root stores the first restricted priority
+(1–4, absent for unrestricted). Preserve this cutoff between thresholds.
+Each grid keeps up to 100 decisions with game hour, site, charge, resulting
+cutoff and reason. Missing history defaults to empty. Reject unknown reasons,
+invalid sites, future dates, negative charge and invalid cutoffs. The
+installation's manual pause remains independent.
+
 ### M8.C3.3 Power history (additive v10)
 
 Missing `grid.history` defaults to an empty list. Keep the last 720

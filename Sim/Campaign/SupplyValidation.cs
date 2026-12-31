@@ -71,9 +71,13 @@ public sealed partial class AgencyCampaign
                 || !b.ValidRecovery()
                 || b.Depot.Hex != 0 && !ValidHex(key, b.Depot.Hex) || b.Outposts.Keys.Any(h => !ValidHex(key, h))
                 || b.Grid == null || !b.Grid.ValidHistory(GameTimeHours) || b.Grid.Batteries == null || b.Grid.Links == null || b.Grid.Priorities == null
+                || b.Grid.Decisions == null || b.Grid.Decisions.Count > PowerGrid.DecisionLimit
+                || b.Grid.Decisions.Any(d => d == null || !ValidHex(key, d.Hex) || !Valid(d.Hour)
+                    || d.Hour > GameTimeHours || !Valid(d.ChargeKwh) || !Enum.IsDefined(d.Reason)
+                    || d.FromPriority is < 1 or > 4)
                 || b.Grid.Priorities.Values.Any(p => p is < 0 or > 4)
                 || b.Grid.Batteries.Any(p => !ValidHex(key, p.Key) || p.Value is not { } cell
-                    || !Valid(cell.MaxKw) || !Valid(cell.CapacityKwh) || !Valid(cell.EnergyKwh)
+                    || cell.RestrictedFrom is < 1 or > 4 || !Valid(cell.MaxKw) || !Valid(cell.CapacityKwh) || !Valid(cell.EnergyKwh)
                     || cell.EnergyKwh > cell.CapacityKwh || !(cell.Efficiency > 0 && cell.Efficiency <= 1))
                 || b.Grid.Links.Any(l => l == null || !ValidHex(key, l.A) || !ValidHex(key, l.B)
                     || !l.Valid() || !Valid(l.MaxKw) || !Valid(l.Loss) || l.Loss >= 1 || l.A == l.B)

@@ -329,7 +329,7 @@ public sealed partial class AgencyCampaign
         {
             CapacityKwh = 1000 + (existing?.CapacityKwh ?? 0),
             MaxKw = 100 + (existing?.MaxKw ?? 0),
-            EnergyKwh = existing?.EnergyKwh ?? 0
+            RestrictedFrom = existing?.RestrictedFrom, EnergyKwh = existing?.EnergyKwh ?? 0
         };
         Credits -= 50000;
         return true;

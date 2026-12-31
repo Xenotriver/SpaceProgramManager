@@ -343,6 +343,28 @@ Open its delivery site to arrange transport. Match the short order ID to the
 terminal queue. Reopening the ledger refreshes the same shortage until the
 material is available.
 
+## SOM power reserves
+
+At a claimed site in **F4 → Power**, enable reserve control, choose a
+minimum and a higher restart percentage, and set the last priority allowed
+to draw emergency power. The permission applies to the SOM district.
+An isolated local office keeps its last instructions. Suspended offices
+cannot restrict batteries. Manual pause always wins.
+
+The default settings protect P0 and P1. As charge falls, P4 loses battery
+access at 33⅓%, P3 at 26⅔% and P2 at 20%. The thresholds divide the gap
+between reserve and restart evenly across unprotected priorities. Each
+source enforces its own floor even across transmission lines. A restricted
+battery gets first claim on local surplus up to its charge rate and restart
+level (40% by default). Excess generation and other sources remain usable.
+The forecast applies the same rules. Recent SOM decisions show the site,
+charge and reason for each change.
+
+Without power a production batch keeps its buffer and hours worked. A
+warehouse closes to transfers and a failed radio link delays surface cargo.
+These operations resume when supplied. SOM never toggles the player's
+pause switch.
+
 ## Power history and forecast
 
 After founding a depot, open **F4 → Power**. Use **intervals back** to move
@@ -450,7 +472,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C3 needs SOM reserve policies and network map controls.
+- C3 needs network map controls.
 - C4 needs atmospheric collection, research gates, geology calibration,
   region survey maps, industrial cost reports and longer autonomy tests.
   The current smelter hosts multiple processes.

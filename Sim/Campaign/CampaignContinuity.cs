@@ -6,22 +6,23 @@ public enum AdministrationStatus { Operational, Degraded, Suspended, Dissolved }
 
 // A disconnected office retains authority, never a separate balance or expense ledger.
 public sealed record LocalPolicy(int Month, double MonthlyLimit, double Supplement,
-    bool TechnicalRepairs, bool EnvironmentalRepairs, bool Preventive, bool Upgrades, bool Rebuilds, bool Restock)
+    bool TechnicalRepairs, bool EnvironmentalRepairs, bool Preventive, bool Upgrades, bool Rebuilds, bool Restock,
+    PowerReserve? Power = null)
 {
     internal static LocalPolicy Capture(DistrictBudget budget) => new(budget.Month, budget.MonthlyLimit,
         budget.Supplement, budget.TechnicalRepairs, budget.EnvironmentalRepairs, budget.Preventive,
-        budget.Upgrades, budget.Rebuilds, budget.Restock);
+        budget.Upgrades, budget.Rebuilds, budget.Restock, budget.Power);
 
     internal DistrictBudget Apply(DistrictBudget live) => live with
     {
         MonthlyLimit = Math.Min(MonthlyLimit, live.MonthlyLimit),
         Supplement = Month == live.Month ? Math.Min(Supplement, live.Supplement) : 0,
         TechnicalRepairs = TechnicalRepairs, EnvironmentalRepairs = EnvironmentalRepairs,
-        Preventive = Preventive, Upgrades = Upgrades, Rebuilds = Rebuilds, Restock = Restock,
+        Preventive = Preventive, Upgrades = Upgrades, Rebuilds = Rebuilds, Restock = Restock, Power = Power,
         Request = null
     };
 
-    internal bool IsValid => Month is >= 101 and <= 999912 && Month % 100 is >= 1 and <= 12
+    internal bool IsValid => Power is not { Valid: false } && Month is >= 101 and <= 999912 && Month % 100 is >= 1 and <= 12
         && MonthlyLimit >= 0 && Supplement >= 0 && double.IsFinite(MonthlyLimit + Supplement);
 }
 

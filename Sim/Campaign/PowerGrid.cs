@@ -8,6 +8,7 @@ public sealed class Battery
     public double CapacityKwh { get; init; }
     public double MaxKw { get; init; }
     public double EnergyKwh { get; set; }
+    [System.Text.Json.Serialization.JsonInclude] public int? RestrictedFrom { get; internal set; }
     public double Efficiency { get; init; } = .95;
 }
 
@@ -34,10 +35,11 @@ public sealed partial class PowerGrid
     }
 
     public void Begin(double hours, IReadOnlyDictionary<ulong, double> generation,
-        IReadOnlyList<ModuleConnection>? connectors = null)
+        IReadOnlyList<ModuleConnection>? connectors = null, double? startHour = null)
     {
         if (hours <= 0 || !double.IsFinite(hours)) throw new ArgumentOutOfRangeException(nameof(hours));
         _hours = hours;
+        foreach (var hex in Reserves.Keys) SettleReserve(hex, Batteries[hex], startHour);
         _discharged.Clear();
         _available.Clear();
         _hasGeneration = false;
@@ -80,18 +82,20 @@ public sealed partial class PowerGrid
     }
 
     // Search outwards from the consumer. Commit only when the entire load can be served.
-    public bool Supply(ulong target, double kw)
+    public bool Supply(ulong target, double kw, int priority = 0)
     {
+        ReserveLimited = false;
         if (!double.IsFinite(kw) || kw < 0 || _hours <= 0) return false;
         _requestedKw += kw;
-        if (!TrySupply(target, kw)) return false;
+        if (!TrySupply(target, kw, priority)) return false;
         _servedKw += kw;
         return true;
     }
 
-    private bool TrySupply(ulong target, double kw)
+    private bool TrySupply(ulong target, double kw, int priority)
     {
-        if (_available.GetValueOrDefault(target) >= kw)
+        var localGeneration = GenerationFor(target, priority);
+        if (localGeneration >= kw)
         {
             if (kw > 0) _available[target] -= kw;
             return true;
@@ -101,12 +105,11 @@ public sealed partial class PowerGrid
         bool isolated = !_adjacent.ContainsKey(target);
         if (isolated || !_hasGeneration)
         {
-            var deficit = kw - _available.GetValueOrDefault(target);
+            var deficit = kw - localGeneration;
             if (Batteries.TryGetValue(target, out var local)
-                && deficit <= local.MaxKw - _discharged.GetValueOrDefault(target)
-                && deficit * _hours <= local.EnergyKwh * local.Efficiency)
+                && deficit <= DischargeFor(target, local, priority))
             {
-                _available[target] = 0;
+                _available[target] = _available.GetValueOrDefault(target) - localGeneration;
                 local.EnergyKwh = Math.Max(0, local.EnergyKwh - deficit * _hours / local.Efficiency);
                 _discharged[target] = _discharged.GetValueOrDefault(target) + deficit;
                 return true;
@@ -135,10 +138,9 @@ public sealed partial class PowerGrid
             if (battery)
             {
                 if (!Batteries.TryGetValue(source, out var cell)) continue;
-                amount = Math.Min(cell.MaxKw - _discharged.GetValueOrDefault(source),
-                    cell.EnergyKwh * cell.Efficiency / _hours);
+                amount = DischargeFor(source, cell, priority);
             }
-            else amount = _available.GetValueOrDefault(source);
+            else amount = GenerationFor(source, priority);
             if (amount <= 0) continue;
             double efficiency = 1;
             for (var h = source; h != target; h = parent[h].Next)
@@ -188,6 +190,7 @@ public sealed partial class PowerGrid
                 cell.EnergyKwh = Math.Min(cell.CapacityKwh, before + kw * _hours * cell.Efficiency);
                 losses += (cell.EnergyKwh - before) * (1 / cell.Efficiency - 1);
             }
+            SettleReserve(hex, cell, endHour);
             stored += cell.EnergyKwh;
         }
         if (endHour is { } end && _hours > 0) RecordPower(end, stored, losses);

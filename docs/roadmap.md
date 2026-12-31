@@ -70,6 +70,9 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented. [F4 → Power](m8-supply.md#power-history-and-forecast) shows
   body history and circuit deficits by priority. `SupplyPowerForecastTests`
   compares two full lunar nights and a line upgrade with live dispatch.
+- [M8.C3.4 · SOM reserve control](https://github.com/Xenotriver/SpaceProgramManager/issues/63)
+  implemented. [District permissions](m8-supply.md#som-power-reserves)
+  protect emergency power through staged load shedding and a separate restart threshold.
 
 ### M8 integration order
 
@@ -80,7 +83,7 @@ loop playable during development.
 | Package | Next dependency |
 |---|---|
 | Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
-| Power #63–64 and industry #65–69 | SOM reserve control (#63) and geology (#65) can start independently. Industrial planning can use forecasts and still needs automated power and recipes. |
+| Power #64 and industry #65–69 | The power map (#64) and geology (#65) can start independently. Industrial planning can use forecasts and still needs automated power and recipes. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)

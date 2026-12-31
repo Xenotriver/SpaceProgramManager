@@ -33,6 +33,7 @@ repair the carrier, send a replacement or recover materials locally.
 Build, isolate and repair [transmission lines](docs/m8-supply.md#transmission-lines) between neighbouring stores.
 Check [solar generation](docs/m8-supply.md#solar-generation) in **F4 → Power** for night, terrain shadows, weather and damage.
 Browse past energy use and [forecast shortages](docs/m8-supply.md#power-history-and-forecast) by priority through the next sunrise.
+Authorize [SOM power reserves](docs/m8-supply.md#som-power-reserves) to protect life support and radio links during shortages.
 Assign [recovery crews](docs/m8-supply.md#recovery-crews) in **F4 → Inventory**.
 Use **F4 → Ledger** to [trace a material shortage](docs/m8-supply.md#material-ledger)
 or check the body balance.

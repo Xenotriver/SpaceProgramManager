@@ -1000,6 +1000,8 @@ public sealed partial class CampaignState
             {
                 building.Status = BuildingStatus.Idle;
                 building.StatusReason = "maintenance unpaid";
+                if (Meta.Economy?.Warehouses.TryGetValue(building.Id, out var store) == true)
+                    store.Accessible = false;
                 idled++;
                 continue;
             }
