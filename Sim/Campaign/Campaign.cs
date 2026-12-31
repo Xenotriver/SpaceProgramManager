@@ -603,6 +603,7 @@ public sealed partial class CampaignState
         Meta.Economy?.DismantleStorage(removed.Id, Meta.GameTimeHours);
         if (removed.Office != null) _officeCount--;
         state.Remove(removed);
+        _solarSites.Remove((ulong)removed.ParentHex);
         if (removed.DefId == EngineFactoryState.BuildingId)
             Meta.EngineFactories.Remove(removed.Id);
         if (_registry.TryGet(removed.DefId, out var definition) && definition is not null)
@@ -637,6 +638,7 @@ public sealed partial class CampaignState
             if (building.DefId == EngineFactoryState.BuildingId) Meta.EngineFactories.Remove(building.Id);
             Meta.Economy?.Orders.Remove(building.Id);
             Meta.Economy?.DismantleStorage(building.Id, Meta.GameTimeHours);
+            _solarSites.Remove((ulong)building.ParentHex);
             if (Meta.Economy is { } body && _registry.TryGet(building.DefId, out var def) && def != null)
                 body.BeginSalvage(building, building.Span?.Scale(def) ?? def, Meta.GameTimeHours);
         }

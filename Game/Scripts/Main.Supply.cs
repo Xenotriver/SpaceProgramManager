@@ -422,6 +422,14 @@ public partial class Main
         foreach (var s in agency.Delivered.Where(s => s.Terminal == null).Reverse().Take(8))
             Note(freight, $"Delivered   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
         var energy = Page("Power");
+        foreach (var panel in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
+        {
+            if (_campaign.SolarAt(panel) is not { } sun) continue;
+            var light = sun.Night ? "Night" : sun.Shaded ? "Terrain shadow" : "Direct sun";
+            Note(energy, $"{panel.DefId} · {panel.Operation} · {light} · {sun.OutputKw:N2} kW\n" +
+                $"Sun {sun.Elevation:N1}° · bearing {sun.Azimuth:N1}° · horizon {sun.Horizon:N1}°\n" +
+                $"Clear sky {sun.ClearSkyKw:N2} kW · terrain −{sun.TerrainLossKw:N2} · weather −{sun.WeatherLossKw:N2} · damage −{sun.DamageLossKw:N2} kW");
+        }
         var industry = Page("Industry");
         var deposit = _campaign.Prospect(hex);
         Note(industry, deposit.Survey switch

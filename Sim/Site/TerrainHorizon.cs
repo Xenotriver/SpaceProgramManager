@@ -6,10 +6,32 @@ using Sim.World;
 namespace Sim.Site;
 
 /// <summary>Local skyline from two rings of baked fine-cell elevations.</summary>
-internal static class LunarHorizon
+internal static class TerrainHorizon
 {
     public static double[] Calculate(RegionTile tile, H3Index cell, Dictionary<ulong, int> ordinals,
-        double radiusKm)
+        double radiusKm) => Calculate(cell, radiusKm,
+            h => ordinals.TryGetValue((ulong)h, out var i) ? tile.ElevationM(i) : null);
+
+    // Live generation needs the full disk, including cells in other shards.
+    // Read each touched tile once, then retain only the 24 angular bins.
+    public static double[] ForSite(BodyWorld world, H3Index cell)
+    {
+        var tiles = new Dictionary<ulong, Dictionary<ulong, short>>();
+        short? Elevation(H3Index h)
+        {
+            var region = (ulong)HexGrid.Region(h, world.RegionResolution);
+            if (!tiles.TryGetValue(region, out var heights))
+            {
+                if (!world.TryGetRegion(region, out var tile)) return null; // Partial scenario bake.
+                tiles.Add(region, heights = new(tile.HexCount));
+                for (int i = 0; i < tile.HexCount; i++) heights[(ulong)tile.Cells[i]] = tile.ElevationM(i);
+            }
+            return heights[(ulong)h];
+        }
+        return Calculate(cell, world.Manifest.Body.RadiusKm, Elevation);
+    }
+
+    private static double[] Calculate(H3Index cell, double radiusKm, Func<H3Index, short?> elevation)
     {
         const int sectors = 24;
         var horizon = new double[sectors];
@@ -17,10 +39,10 @@ internal static class LunarHorizon
         var (lat, lon) = HexGrid.ToLatLon(cell);
         var (sinLat, cosLat) = Math.SinCos(lat * Math.PI / 180);
         var radius = radiusKm * 1000;
-        var observer = radius + tile.ElevationM(ordinals[(ulong)cell]);
+        var observer = radius + (elevation(cell) ?? throw new InvalidDataException("Missing observer elevation."));
         foreach (var neighbor in cell.GridDiskDistances(2))
         {
-            if (neighbor.Distance == 0 || !ordinals.TryGetValue((ulong)neighbor.Index, out var i))
+            if (neighbor.Distance == 0 || elevation(neighbor.Index) is not { } height)
                 continue;
 
             // Project the neighbour's radial vector onto local east, north and up.
@@ -30,7 +52,7 @@ internal static class LunarHorizon
             var east = c * sinDelta;
             var north = cosLat * s - sinLat * c * cosDelta;
             var up = sinLat * s + cosLat * c * cosDelta;
-            var r = radius + tile.ElevationM(i);
+            var r = radius + height;
             var angle = Math.Atan2(r * up - observer, r * Math.Sqrt(east * east + north * north))
                 * 180 / Math.PI;
 

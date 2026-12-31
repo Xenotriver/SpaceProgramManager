@@ -59,6 +59,10 @@ scenarios and scale measurements. GitHub issue #21 is closed.
 - [M8.C1.5 · Logistics centre](https://github.com/Xenotriver/SpaceProgramManager/issues/59)
   implemented. The [traffic map](m8-supply.md#logistics-centre) covers
   dispatch, queued stock, transfer priority and delayed delivery navigation.
+- [M8.C3.1 · Terrain and solar generation](https://github.com/Xenotriver/SpaceProgramManager/issues/60)
+  implemented. [Live solar generation](m8-supply.md#solar-generation) uses
+  cross-region horizons on all three bodies. `SolarGenerationTests` checks
+  directional shadows and battery charge in both simulation tiers after reload.
 
 ### M8 integration order
 
@@ -69,7 +73,7 @@ loop playable during development.
 | Package | Next dependency |
 |---|---|
 | Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
-| Power #60–64 and industry #65–69 | Terrain generation and geology can start independently. Line work uses C0.4. Industrial planning can use forecasts and still needs automated power and recipes. |
+| Power #61–64 and industry #65–69 | Line work (#61) and geology (#65) can start independently. Industrial planning can use forecasts and still needs automated power and recipes. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)
@@ -865,8 +869,8 @@ verification remains pending.
 
 Changing any Earth fingerprint field blocked load and overwrite and left
 the agency file byte-identical. No existing save or playable bake was
-replaced. Higher-resolution lunar horizons, runtime solar generation and
-battery storage remain separate M6.5 work.
+replaced. The M8 supply simulation now covers live solar generation and
+battery storage. Higher-resolution lunar horizons remain open.
 
 ## M7.C0 Background simulation
 

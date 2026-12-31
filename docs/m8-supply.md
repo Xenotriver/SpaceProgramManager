@@ -343,6 +343,19 @@ Open its delivery site to arrange transport. Match the short order ID to the
 terminal queue. Reopening the ledger refreshes the same shortage until the
 material is available.
 
+## Solar generation
+
+At an array site, **F4 → Power** shows the Sun's elevation and bearing,
+the terrain angle in that direction and the array's current output. Check
+the operation state first. Night gives zero clear-sky power. During daylight,
+the terrain, weather and damage rows show successive losses in kW. A shaded
+array recovers automatically once the Sun clears the ridge. An eastern ridge
+can block morning production while leaving the afternoon clear.
+
+[Live generation](architecture.md#live-solar-generation) uses heights within
+two fine-cell rings on all three bodies, including across region boundaries.
+The annual placement score remains a separate estimate.
+
 ## Accounting and simulation
 
 The agency owns a primary depot, secondary receiving stores, installation
@@ -372,9 +385,8 @@ and recovery jobs.
 The power allocator serves whole loads in priority and installation ID
 order. It tries generation before batteries, calculates losses along
 breadth-first paths and commits a draw only if the entire load fits.
-Batteries charge from unused local generation. Solar output follows a
-circular seasonal model and local hour angle, with weather and damage
-modifiers. Mining uses a deterministic gameplay estimate. New bakes write
+Batteries charge from unused local generation. Mining uses a deterministic
+gameplay estimate. New bakes write
 oreGradeV1 as a percentage based on relief, crater coverage and biome.
 Existing bakes default to 20%. Depletion and surveys persist in the root.
 
@@ -386,8 +398,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C3 needs terrain horizons in live generation, fault and maintenance jobs
-  for links, network history, load forecasts and network map controls.
+- C3 needs fault and maintenance jobs for links, network history, load forecasts and network map controls.
 - C4 needs atmospheric collection, research gates, geology calibration,
   region survey maps, industrial cost reports and longer autonomy tests.
   The current smelter hosts multiple processes.
