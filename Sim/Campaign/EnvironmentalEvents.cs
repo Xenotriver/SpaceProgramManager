@@ -101,12 +101,14 @@ public sealed partial class CampaignState
         => IsTechUnlocked(hazard.ProtectionTech) ? 0.5 : 1;
 
     // All durations are at most a day, shorter than the bounded history window.
-    public EnvironmentalEvent? ActiveEnvironment(ulong region)
+    public EnvironmentalEvent? ActiveEnvironment(ulong region) => EnvironmentAt(region, Meta.GameTimeHours);
+
+    private EnvironmentalEvent? EnvironmentAt(ulong region, double hour)
     {
         for (var i = Meta.EventLog.Count - 1; i >= 0; i--)
         {
             var entry = Meta.EventLog[i];
-            var age = Meta.GameTimeHours - entry.GameHour;
+            var age = hour - entry.GameHour;
             if (age >= 24) break;
             if (age < 0 || entry.BodyKey != _world.BodyKey || entry.TargetRegion != region) continue;
             return EnvironmentalCatalogue.All.FirstOrDefault(e => e.Id == entry.DefId && age < e.Hours);
@@ -118,7 +120,7 @@ public sealed partial class CampaignState
     {
         var output = -def.PowerKw * building.Capacity;
         if (!def.Id.StartsWith("solar_array_", StringComparison.Ordinal)) return output;
-        if (Meta.Economy is { Depot.Hex: not 0 }) return PanelOutput(building, def, hazard).OutputKw;
+        if (Meta.Economy is { Depot.Hex: not 0 }) return PanelOutput(building, def, hazard, Meta.GameTimeHours).OutputKw;
         return output * WeatherFactor(hazard);
     }
 

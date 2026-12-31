@@ -422,6 +422,55 @@ public partial class Main
         foreach (var s in agency.Delivered.Where(s => s.Terminal == null).Reverse().Take(8))
             Note(freight, $"Delivered   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
         var energy = Page("Power");
+        if (body.Depot.Hex != 0)
+        {
+            var forecast = new Button { Text = "Forecast power for this circuit" };
+            var result = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            energy.AddChild(forecast);
+            energy.AddChild(result);
+            void Forecast()
+            {
+                if (_campaign.ForecastPower(hex) is not { } f) return;
+                var horizon = f.SolarReturns ? "Solar generation resumes" : "One local day ends";
+                var lines = new List<string>
+                {
+                    $"{horizon} in {f.EndHour - f.StartHour:N2} h · {agency.EpochUtc.AddHours(f.EndHour):dd MMM yyyy HH:mm}",
+                    $"Demand {f.RequestedKwh:N2} kWh · unserved {f.UnservedKwh:N2} kWh · stored {f.InitialKwh:N2} → {f.FinalKwh:N2} kWh"
+                };
+                foreach (var p in f.Priorities.Where(p => p.DemandKw > 0))
+                {
+                    var risk = p.FirstShortageHour is { } time
+                        ? $"first shortage in {time - f.StartHour:N2} h · {agency.EpochUtc.AddHours(time):dd MMM HH:mm}"
+                        : "supplied throughout";
+                    lines.Add($"P{p.Priority} · {p.DemandKw:N2} kW · {risk}");
+                }
+                lines.Add("Assumes current loads and committed line work. Excludes new events.");
+                result.Text = string.Join("\n", lines);
+            }
+            forecast.Pressed += Forecast;
+            if (smokeTraffic) Forecast();
+        }
+        var history = body.Grid.History;
+        if (history.Count > 0)
+        {
+            var browse = new HBoxContainer();
+            energy.AddChild(browse);
+            browse.AddChild(new Label { Text = $"Power history · {key.ToUpperInvariant()} · intervals back" });
+            var offset = new SpinBox { MaxValue = history.Count - 1, Step = 1 };
+            browse.AddChild(offset);
+            var sample = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            energy.AddChild(sample);
+            void ShowSample(double back)
+            {
+                var h = history[^(1 + (int)back)];
+                sample.Text = $"{agency.EpochUtc.AddHours(h.Start):dd MMM HH:mm} – {agency.EpochUtc.AddHours(h.End):dd MMM HH:mm} · " +
+                    $"mean output {h.GenerationKw:N2} kW · demand {h.DemandKw:N2} kW · served {h.ServedKw:N2} kW\n" +
+                    $"Energy (kWh) · generated {h.GeneratedKwh:N2} · delivered {h.ServedKwh:N2} / {h.RequestedKwh:N2} · stored {h.StoredKwh:N2}\n" +
+                    $"Line input {h.TransferredKwh:N2} kWh · line losses {h.LineLossKwh:N2} kWh · battery losses {h.BatteryLossKwh:N2} kWh";
+            }
+            offset.ValueChanged += ShowSample;
+            ShowSample(0);
+        }
         foreach (var panel in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
         {
             if (_campaign.SolarAt(panel) is not { } sun) continue;
@@ -484,9 +533,13 @@ public partial class Main
             foreach (var building in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
             {
                 Note(energy, $"{building.DefId}   {building.Status}   {building.StatusReason}");
-                int priority = body.Grid.Priorities.GetValueOrDefault(building.Id, 3);
-                ActionButton(energy, $"Power priority · {(body.Grid.Priorities.ContainsKey(building.Id) ? $"P{priority}" : "Auto")} · cycle",
-                    () => { body.Grid.Priorities[building.Id] = (priority + 1) % 5; return true; });
+                if (_campaign.Registry.TryGet(building.DefId, out var def) && def is { PowerKw: > 0 })
+                {
+                    bool manual = body.Grid.Priorities.TryGetValue(building.Id, out int priority);
+                    if (!manual) priority = CampaignState.DefaultPowerPriority(building, def);
+                    ActionButton(energy, $"Power priority · {(manual ? "" : "Auto ")}P{priority} · cycle",
+                        () => { body.Grid.Priorities[building.Id] = (priority + 1) % 5; return true; });
+                }
                 if (building.DefId != "smelter") continue;
                 if (body.Orders.TryGetValue(building.Id, out var job) && job.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled))
                     ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(stores, body));

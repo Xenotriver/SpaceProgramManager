@@ -343,6 +343,28 @@ Open its delivery site to arrange transport. Match the short order ID to the
 terminal queue. Reopening the ledger refreshes the same shortage until the
 material is available.
 
+## Power history and forecast
+
+After founding a depot, open **F4 → Power**. Use **intervals back** to move
+from the latest reading through up to 720 samples for the whole body.
+Each sample covers at most one game hour. Mean generation, demand and
+served power use kW. Energy totals use kWh and include line input at each
+hop, line losses, battery conversion losses and charge left at the end.
+The gap between demand and delivery measures unmet demand.
+
+Select **Forecast power for this circuit** to project the selected site's
+network through the first generating step after darkness. If solar
+generation never stops or never resumes, the forecast ends after one
+local solar day rounded up to a 15-minute step. The result shows demand,
+unserved energy, initial and final charge, and the first shortage for
+each priority with a load. P0 receives power first.
+
+The forecast uses a private copy of batteries and lines. It includes
+committed work, service expiry, local sun angles, terrain shadows and
+the expiry of current weather. Manual switches and unrepaired faults
+isolate sites. Present loads and other generation remain constant.
+Future orders, new incidents and new SOM decisions can change the result.
+
 ## Transmission lines
 
 Open **F4 → Power** at a store and connect an adjacent store. The first
@@ -428,7 +450,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C3 needs network history, load forecasts and network map controls.
+- C3 needs SOM reserve policies and network map controls.
 - C4 needs atmospheric collection, research gates, geology calibration,
   region survey maps, industrial cost reports and longer autonomy tests.
   The current smelter hosts multiple processes.

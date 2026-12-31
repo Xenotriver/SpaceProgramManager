@@ -20,10 +20,17 @@ public sealed partial class CampaignState
     {
         if (Meta.Economy is not { Depot.Hex: not 0 } || !panel.DefId.StartsWith("solar_array_", StringComparison.Ordinal)
             || !_registry.TryGet(panel.DefId, out var def) || def == null) return null;
-        return PanelOutput(panel, def, ActiveEnvironment(SurfaceRegion((ulong)panel.ParentHex)));
+        return PanelOutput(panel, def, ActiveEnvironment(SurfaceRegion((ulong)panel.ParentHex)), Meta.GameTimeHours);
     }
 
-    private SolarReport PanelOutput(BuildingInstance panel, BuildingDef def, EnvironmentalEvent? hazard)
+    private (double Day, double Year) SolarCycle => _world.BodyKey switch
+    {
+        "moon" => (708.734, 8766.0),
+        "mars" => (24.6597, 16488.0),
+        _ => (24.0, 8766.0)
+    };
+
+    private SolarReport PanelOutput(BuildingInstance panel, BuildingDef def, EnvironmentalEvent? hazard, double t)
     {
         var hex = (ulong)panel.ParentHex;
         if (!_solarSites.TryGetValue(hex, out var site))
@@ -31,13 +38,7 @@ public sealed partial class CampaignState
             var (lat, lon) = HexGrid.ToLatLon(panel.ParentHex);
             _solarSites[hex] = site = new(lat, lon, TerrainHorizon.ForSite(_world, panel.ParentHex));
         }
-        var (day, year) = _world.BodyKey switch
-        {
-            "moon" => (708.734, 8766.0),
-            "mars" => (24.6597, 16488.0),
-            _ => (24.0, 8766.0)
-        };
-        var t = Meta.GameTimeHours;
+        var (day, year) = SolarCycle;
         var (elevation, azimuth) = SolarExposure.Position(site.Latitude, _siteConfig.AxialTiltDeg,
             360 * t / year, 360 * t / day + site.Longitude);
         var horizon = Math.Max(0, site.Horizon[(int)(azimuth * site.Horizon.Length / 360)]);

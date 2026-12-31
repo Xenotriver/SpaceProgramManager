@@ -15,6 +15,17 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C3.3 Power history (additive v10)
+
+Missing `grid.history` defaults to an empty list. Keep the last 720
+chronological samples per body, including the latest partial interval.
+Each records start and end in game hours, generation, demand, delivery,
+line input, line and battery losses, and final charge in kWh. Reject
+future, overlapping, nonpositive or overlong intervals (maximum one hour),
+negative or nonfinite quantities, delivery above demand, line losses
+above line input and priorities outside P0–P4. Recompute mean power and
+circuit forecasts on demand.
+
 ### M8.C3.2 Transmission lines (additive v10)
 
 An older manual link retains its endpoints, rating, loss and manual

@@ -158,11 +158,11 @@ public sealed partial class CampaignState
     private readonly List<Candidate> _gridLoads = [];
     private readonly Dictionary<ulong, double> _generation = [];
 
-    private static int PowerPriority(Candidate c) => c.Def.Id switch
+    public static int DefaultPowerPriority(BuildingInstance building, BuildingDef def) => def.Id switch
     {
         "comms_relay" or "cryogenic_tank_farm" => 1,
-        _ when c.Building.Office != null => 2,
-        _ => c.Def.Category switch
+        _ when building.Office != null => 2,
+        _ => def.Category switch
         {
             BuildingCategory.LifeSupport or BuildingCategory.Habitat => 0,
             BuildingCategory.Logistics => 2,
@@ -176,7 +176,7 @@ public sealed partial class CampaignState
         var grid = body.Grid;
         grid.Begin(hours, _generation, Connections);
         foreach (var c in _gridLoads.OrderBy(c => grid.Priorities.GetValueOrDefault(c.Building.Id,
-            PowerPriority(c))).ThenBy(c => c.Building.Id))
+            DefaultPowerPriority(c.Building, c.Def))).ThenBy(c => c.Building.Id))
         {
             var hex = (ulong)c.Building.ParentHex;
 
@@ -213,7 +213,7 @@ public sealed partial class CampaignState
             c.Building.Status = BuildingStatus.Idle;
             idled++;
         }
-        grid.Finish();
+        grid.Finish(Meta.GameTimeHours);
         AdvanceLines(grid, hours);
     }
 }

@@ -11,7 +11,7 @@ public sealed class Battery
     public double Efficiency { get; init; } = .95;
 }
 
-public sealed class PowerGrid
+public sealed partial class PowerGrid
 {
     public Dictionary<ulong, Battery> Batteries { get; init; } = [];
     public List<PowerLink> Links { get; init; } = [];
@@ -41,9 +41,11 @@ public sealed class PowerGrid
         _discharged.Clear();
         _available.Clear();
         _hasGeneration = false;
+        _generatedKw = _requestedKw = _servedKw = 0;
         foreach (var (hex, kw) in generation)
         {
             _available.Add(hex, kw);
+            _generatedKw += kw;
             _hasGeneration |= kw > 0;
         }
         bool rebuild = _adjacent.Count == 0 || !ReferenceEquals(_connectors, connectors);
@@ -81,6 +83,14 @@ public sealed class PowerGrid
     public bool Supply(ulong target, double kw)
     {
         if (!double.IsFinite(kw) || kw < 0 || _hours <= 0) return false;
+        _requestedKw += kw;
+        if (!TrySupply(target, kw)) return false;
+        _servedKw += kw;
+        return true;
+    }
+
+    private bool TrySupply(ulong target, double kw)
+    {
         if (_available.GetValueOrDefault(target) >= kw)
         {
             if (kw > 0) _available[target] -= kw;
@@ -164,14 +174,23 @@ public sealed class PowerGrid
         return false;
     }
 
-    public void Finish()
+    public void Finish(double? endHour = null)
     {
+        double stored = 0, losses = 0;
         foreach (var (hex, cell) in Batteries)
         {
-            if (_discharged.ContainsKey(hex)) continue;
-            var kw = Math.Min(cell.MaxKw, _available.GetValueOrDefault(hex));
-            cell.EnergyKwh = Math.Min(cell.CapacityKwh, cell.EnergyKwh + kw * _hours * cell.Efficiency);
+            if (_discharged.TryGetValue(hex, out var output))
+                losses += output * _hours * (1 / cell.Efficiency - 1);
+            else
+            {
+                var kw = Math.Min(cell.MaxKw, _available.GetValueOrDefault(hex));
+                var before = cell.EnergyKwh;
+                cell.EnergyKwh = Math.Min(cell.CapacityKwh, before + kw * _hours * cell.Efficiency);
+                losses += (cell.EnergyKwh - before) * (1 / cell.Efficiency - 1);
+            }
+            stored += cell.EnergyKwh;
         }
+        if (endHour is { } end && _hours > 0) RecordPower(end, stored, losses);
         _hours = 0;
     }
 }

@@ -84,11 +84,15 @@ public class SupplyPowerLineTests
         var root = new AgencyCampaignStore(Path.Combine(s.Fixture.Root, "agency"));
         root.Save(s.Agency);
         var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(root.MetaPath))!;
-        var line = json["state"]!["bodies"]!["earth"]!["grid"]!["links"]![0]!.AsObject();
+        var oldGrid = json["state"]!["bodies"]!["earth"]!["grid"]!.AsObject();
+        oldGrid.Remove("history");
+        var line = oldGrid["links"]![0]!.AsObject();
         foreach (var name in new[] { "work", "remainingHours", "fault", "serviceHours", "response", "level" })
             line.Remove(name);
         File.WriteAllText(root.MetaPath, json.ToJsonString());
-        var legacy = Assert.Single(root.Load(s.Agency.Fingerprints).Body("earth").Grid.Links);
+        var restoredGrid = root.Load(s.Agency.Fingerprints).Body("earth").Grid;
+        Assert.Empty(restoredGrid.History);
+        var legacy = Assert.Single(restoredGrid.Links);
         Assert.True(legacy.Online);
         Assert.Equal(PowerLink.ServiceInterval, legacy.ServiceHours);
         line["serviceHours"] = .25;

@@ -70,7 +70,8 @@ public sealed partial class AgencyCampaign
                         || !d.Valid(p.Value)))
                 || !b.ValidRecovery()
                 || b.Depot.Hex != 0 && !ValidHex(key, b.Depot.Hex) || b.Outposts.Keys.Any(h => !ValidHex(key, h))
-                || b.Grid == null || b.Grid.Batteries == null || b.Grid.Links == null || b.Grid.Priorities == null
+                || b.Grid == null || !b.Grid.ValidHistory(GameTimeHours) || b.Grid.Batteries == null || b.Grid.Links == null || b.Grid.Priorities == null
+                || b.Grid.Priorities.Values.Any(p => p is < 0 or > 4)
                 || b.Grid.Batteries.Any(p => !ValidHex(key, p.Key) || p.Value is not { } cell
                     || !Valid(cell.MaxKw) || !Valid(cell.CapacityKwh) || !Valid(cell.EnergyKwh)
                     || cell.EnergyKwh > cell.CapacityKwh || !(cell.Efficiency > 0 && cell.Efficiency <= 1))

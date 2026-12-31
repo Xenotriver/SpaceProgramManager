@@ -66,6 +66,10 @@ scenarios and scale measurements. GitHub issue #21 is closed.
 - [M8.C3.2 · Transmission lines](https://github.com/Xenotriver/SpaceProgramManager/issues/61)
   implemented. [Line work](m8-supply.md#transmission-lines) covers construction,
   upgrades, service, environmental faults, alternate routes and SOM repairs.
+- [M8.C3.3 · Energy history and lunar night](https://github.com/Xenotriver/SpaceProgramManager/issues/62)
+  implemented. [F4 → Power](m8-supply.md#power-history-and-forecast) shows
+  body history and circuit deficits by priority. `SupplyPowerForecastTests`
+  compares two full lunar nights and a line upgrade with live dispatch.
 
 ### M8 integration order
 
@@ -76,7 +80,7 @@ loop playable during development.
 | Package | Next dependency |
 |---|---|
 | Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
-| Power #62–64 and industry #65–69 | Power history (#62) and geology (#65) can start independently. Industrial planning can use forecasts and still needs automated power and recipes. |
+| Power #63–64 and industry #65–69 | SOM reserve control (#63) and geology (#65) can start independently. Industrial planning can use forecasts and still needs automated power and recipes. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)
