@@ -214,7 +214,7 @@ public sealed partial class CampaignState
         }
 
         var stationed = Meta.Rovers.Count(item =>
-            item.LocationRegion == regionIndex && (TerrainModeFor(item) == TerrainMode.Waterborne) == waterborne);
+            item.Health > 0 && item.LocationRegion == regionIndex && (TerrainModeFor(item) == TerrainMode.Waterborne) == waterborne);
         if (stationed >= capacity)
             return new RoverActionResult(RoverActionStatus.NoCapacity, $"{facilityName} is full");
 
@@ -260,7 +260,7 @@ public sealed partial class CampaignState
     /// </summary>
     public RoverActionResult DispatchRover(string roverId, ulong toRegion, ulong toHex, int? targetPart = null)
     {
-        if (Meta.Economy?.Surface.Any(s => s.RoverId == roverId) == true)
+        if (Meta.Economy?.Surface.Any(s => s.UsesCarrier(roverId)) == true)
             return new(RoverActionStatus.NotAvailable, "Complete cargo delivery first.");
         return DispatchVehicle(roverId, toRegion, toHex, targetPart);
     }
@@ -899,6 +899,7 @@ public sealed partial class CampaignState
         if (Meta.Economy is { Depot.Hex: not 0 } body) RunGrid(body, hours, ref idled);
         AdvanceAdministration(hours);
         DelaySurfaceTraffic(hours);
+        CheckCarrierFailures();
         CheckRoutes();
         arrived += CompleteRoverArrivals();
         UnloadCargo();

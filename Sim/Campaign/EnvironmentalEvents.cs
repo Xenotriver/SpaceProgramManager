@@ -66,6 +66,14 @@ public sealed partial class CampaignState
         if (hazard.RadioBlackout && !IsTechUnlocked(hazard.ProtectionTech)) summary += " · radio blackout";
         if (hazard.ImpactSeverity > 0)
         {
+            var trip = Meta.Economy?.Surface.FirstOrDefault(s => s.Rescue == null && s.RoverId != null
+                && Meta.Rovers.Any(r => r.Id == s.RoverId && r.LocationRegion == region));
+            // Reuse the daily target draw so adding freight never changes the event sequence.
+            if (trip != null)
+            {
+                var severity = (target >> 62) == 0 ? 1 : hazard.ImpactSeverity;
+                DamageCarrier(trip.Id, CampaignDefaults.DefaultRoverHealth * severity * Vulnerability(hazard));
+            }
             var building = Buildings(region)
                 .Where(b => !b.HasDamage && b.Status is BuildingStatus.Operational or BuildingStatus.Idle)
                 .OrderBy(b => b.Id).FirstOrDefault();

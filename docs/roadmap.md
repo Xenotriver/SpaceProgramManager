@@ -52,25 +52,29 @@ scenarios and scale measurements. GitHub issue #21 is closed.
 - [M8.C1.3 · SOM forecasts](https://github.com/Xenotriver/SpaceProgramManager/issues/57)
   implemented. [Supply forecasts](m8-supply.md#som-forecasts) include lead
   times, planned construction, source restrictions and funding requests.
+- [M8.C1.4 · Surface rescue](https://github.com/Xenotriver/SpaceProgramManager/issues/58)
+  implemented. [Vehicle rescue](m8-supply.md#surface-rescue) covers repairs,
+  relief vehicles, loss accounting and local salvage. `SupplyRescueTests`
+  checks interrupted rescue, safe positions and replenishment after loss.
 
 ### M8 integration order
 
-All six C0 tasks (#49–54) and C1.1–3 (#55–57) are implemented.
+All six C0 tasks (#49–54) and C1.1–4 (#55–58) are implemented.
 Track dependencies by package to keep the current supply
 loop playable during development.
 
 | Package | Next dependency |
 |---|---|
-| Surface transport #58–59 | Vehicle rescue (#58) can start before the logistics centre and flow map (#59). |
-| Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion needs surface rescue. |
-| Power #60–64 and industry #65–69 | Terrain generation and geology can start independently. Line work uses C0.4. Industrial planning needs surface forecasts, automated power and recipes. |
+| Surface transport #59 | The logistics centre and flow map can now use forecasts and rescue status. |
+| Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
+| Power #60–64 and industry #65–69 | Terrain generation and geology can start independently. Line work uses C0.4. Industrial planning can use forecasts and still needs automated power and recipes. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)
 has a continuous versus reloaded comparison for simultaneous terminal unloading,
-production and salvage. Surface checks cover empty approaches, loaded trips
-and a blocked river transfer. Physical cargo flights and rescue still need
-checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
+production and salvage. Surface checks cover empty approaches, loaded trips,
+a blocked river transfer and a relief vehicle in transit. Physical cargo flights
+still need checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
 has a local battery fast path and [industrial measurements](development.md#m8-supply-checks).
 Fleet, multi-district and rendered iGPU coverage remain open.
 

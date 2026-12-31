@@ -62,6 +62,8 @@ public sealed partial class AgencyCampaign
         {
             if (b.Ledger == null || !b.Ledger.Valid(this, key)
                 || b.Warehouses == null || b.Losses == null || b.Recovery == null
+                || b.Losses.Any(p => p.Key == Guid.Empty || p.Value == null || p.Value.Any(item =>
+                    !Resources.Catalogue.TryGetValue(item.Key, out var def) || !def.Valid(item.Value)))
                 || b.Warehouses.Any(p => p.Value == null || !p.Value.Valid() || !ValidHex(key, p.Value.Hex))
                 || b.Recovery.Any(r => r == null || !ValidHex(key, r.Hex) || !Valid(r.ReadyHour)
                     || r.Materials == null || r.Materials.Any(p => !Resources.Catalogue.TryGetValue(p.Key, out var d)
@@ -91,7 +93,7 @@ public sealed partial class AgencyCampaign
                     || d.Resource == null || !Resources.Catalogue.ContainsKey(d.Resource) || !Valid(d.Minimum)
                     || !Valid(d.Target) || !Valid(d.Maximum) || d.Minimum > d.Target || d.Target > d.Maximum
                     || d.SourceHex is { } source && (source == d.Hex || !ValidHex(key, source))
-                    || !Valid(d.Construction) || !Valid(d.FundingShortfall)
+                    || !Valid(d.RestoreTo) || d.RestoreTo > d.Maximum || !Valid(d.Construction) || !Valid(d.FundingShortfall)
                     || d.RequestedHour is { } requested && !Valid(requested)
                     || !Enum.IsDefined(d.Routing) || !Valid(d.SafetyStock)))
                 throw new InvalidDataException($"Invalid supply infrastructure on {key}.");
@@ -111,6 +113,11 @@ public sealed partial class AgencyCampaign
                     || s.RoverId == null && (s.Leg == 0 || s.Collecting)
                     || s.RoverId != null && (!Guid.TryParse(s.RoverId, out var carrier)
                         || carrier == Guid.Empty || !carriers.Add(carrier))
+                    || s.Rescue is { } rescue && (s.RoverId == null || s.UnloadHour != null
+                        || !ValidHex(key, rescue.Hex) || rescue.Part < 0
+                        || rescue.RepairUntil is { } end && (rescue.Destroyed || !Valid(end) || rescue.ReplacementId != null)
+                        || rescue.ReplacementId is { } spare && (!Guid.TryParse(spare, out var replacement)
+                            || replacement == Guid.Empty || !carriers.Add(replacement)))
                     || b.At(s.Hex)?.Holds.GetValueOrDefault(s.Id) is not { Inputs.Count: 0 } destination
                     || (s.EquipmentId == null) != (destination.Outputs.Count > 0)
                     || destination.Outputs.Values.Any(n => n <= 0))

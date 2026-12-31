@@ -122,6 +122,29 @@ public class SupplyRiverTransferTests
             Assert.Equal(agency.Credits, loaded.Credits);
             Assert.Equal(body.Ledger.History.ToArray(), loaded.Body("earth").Ledger.History.ToArray());
 
+            // A wreck on the reloaded return trip shrinks the two remaining
+            // capacity holds. No stock or reservation reappears upstream.
+            var remote = loaded.Body("earth");
+            Assert.True(restored.ShipVia(lastRover.Id, region, source, "metals", 30, second, first).Success);
+            var returning = Assert.Single(remote.Surface);
+            for (int i = 0; i < 20 && returning.RoverId != barge.Id; i++) resumed.Advance(.25);
+            Assert.Equal(barge.Id, returning.RoverId);
+            Assert.True(restored.DamageCarrier(returning.Id, 100));
+            Assert.False(remote.At(second)!.Holds.ContainsKey(returning.Id));
+            Assert.Equal(24, remote.At(first)!.Holds[returning.Id].Outputs["metals"]);
+            Assert.Equal(24, remote.Depot.Holds[returning.Id].Outputs["metals"]);
+            Assert.False(restored.SendReplacement(returning.Id, firstRover.Id));
+            var relief = new RoverState { DefId = RoverCatalogue.BargeId, LocationRegion = region,
+                LocationHex = second, LocationPart = outlet.Water };
+            restored.Meta.Rovers.Add(relief);
+            Assert.True(restored.SendReplacement(returning.Id, relief.Id));
+            restored.ValidateSurfaceCargo();
+            root.Save(loaded);
+            resumed.Advance(10);
+            Assert.Empty(remote.Surface);
+            Assert.All(remote.Inventories(), store => Assert.Empty(store.Holds));
+            Assert.Equal(250, remote.Total("metals") + remote.Losses[returning.Id]["metals"]);
+
             // Return a serialised unit over the same banks in reverse. The
             // hangar at the transfer point cannot issue it during the wait.
             var tank = new EquipmentUnit(Guid.NewGuid(), EquipmentKind.Tank, "small_tank")

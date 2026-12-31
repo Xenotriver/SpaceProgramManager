@@ -200,7 +200,7 @@ public class SupplyRoutingTests
         Assert.Equal(10, s.State.Forecast(d with { Construction = 12 }).Needed);
     }
 
-    private sealed class District : IDisposable
+    internal sealed class District : IDisposable
     {
         public readonly Fixture Fixture = new("earth");
         public readonly BodyWorld World;

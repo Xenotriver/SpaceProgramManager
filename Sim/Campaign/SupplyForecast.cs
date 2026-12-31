@@ -45,7 +45,7 @@ public sealed partial class CampaignState
         var free = store.Available(d.Resource);
         var rate = Consumption(body, d, agency.GameTimeHours);
         var projected = free + incoming;
-        var target = Math.Min(d.Maximum, d.Target + d.Construction);
+        var target = Math.Min(d.Maximum, Math.Max(d.RestoreTo, d.Target + d.Construction));
         var gap = Math.Max(0, target - projected);
         if (def.Unit == "units") gap = Math.Floor(gap);
         double lead = 0;
@@ -69,6 +69,6 @@ public sealed partial class CampaignState
         }
         var threshold = Math.Max(d.Minimum, d.SafetyStock) + d.Construction + rate * lead;
         return new(free, incoming, rate, rate > 0 ? Math.Max(0, free - d.Construction) / rate : null,
-            lead, projected < threshold ? gap : 0);
+            lead, projected < threshold ? gap : Math.Max(0, d.RestoreTo - projected));
     }
 }

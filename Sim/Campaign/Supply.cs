@@ -24,6 +24,7 @@ public sealed record Demand(ulong Hex, string Resource, double Minimum, double T
     public SurfacePriority Routing { get; init; }
     public ulong? SourceHex { get; init; }
     public double Construction { get; set; }
+    public double RestoreTo { get; set; }
     public double FundingShortfall { get; set; }
     public double? RequestedHour { get; set; }
 }
@@ -226,7 +227,9 @@ public sealed partial class CampaignState
             d.FundingShortfall = 0;
             if (!offices.TryGetValue(SurfaceRegion(d.Hex), out var office) || !office.Active
                 || BudgetFor(office.OfficeId) == null) continue;
-            if (Forecast(d).Needed <= 0)
+            var forecast = Forecast(d);
+            if (forecast.Free + forecast.Incoming >= d.RestoreTo) d.RestoreTo = 0;
+            if (forecast.Needed <= 0)
             {
                 d.RequestedHour = null;
                 continue;

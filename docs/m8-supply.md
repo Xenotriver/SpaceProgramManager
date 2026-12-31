@@ -101,6 +101,31 @@ once per blockage. Raise the district limit or replenish agency funds.
 An isolated office keeps its existing policy and capped budget until
 reconnection or temporary delegation.
 
+## Surface rescue
+
+A nearby impact on the Moon or Mars can disable a carrier. One quarter of
+impact target draws represent direct hits at full severity before shielding.
+A vehicle at zero health is destroyed. The last completed route node, including
+the bank or water part, is the rescue point. Closed crossings still trigger
+rerouting and hourly retries. Open **F4 → Logistics** to act.
+
+- Repair a disabled carrier in two hours using one depot spare part.
+- Send an idle vehicle with the same terrain mode. Cargo stays on the
+  stranded vehicle until the replacement reaches it. An empty pickup can
+  be reassigned without visiting the wreck. After unloading, a damaged
+  carrier retains its reduced health. Wrecks leave the fleet.
+- Abort the rescue to release the replacement or stop work. The spare part
+  is spent when work starts. The shipment and reservations remain intact.
+- At an existing storage site, end a material shipment and recover its
+  survivors locally instead. This releases all onward holds. The crew needs
+  one hour and compatible storage. Manage the job in **F4 → Inventory**.
+
+A destroyed carrier retains the catalogue recovery fraction of each resource,
+rounded down for indivisible items. Sealed serial equipment moves intact.
+Logistics lists recent losses by shipment or facility. A transit loss shrinks
+all outstanding holds together. SOM can replace the missing quantity even
+when surviving cargo still covers the reorder minimum.
+
 ## Equipment and local hangars
 
 Open a site to select its hangar. Outside site view the equipment panels
@@ -336,8 +361,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 - C0 covers the founding supply loop. Individual equipment transfers
   currently use surface routes only. Long campaign balance belongs to C5.
-- C1 supports direct and two-port deliveries. Vehicle
-  rescue after vehicle loss and dedicated flow overlays remain open.
+- C1 still needs the multi-site logistics centre and flow map.
 - C2 uses contracted freight with fixed mass and volume ceilings, estimated
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain

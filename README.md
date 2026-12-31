@@ -26,7 +26,9 @@ dock and the progress of unloading. Use **F4 → Logistics** at the receiving
 site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars)
 or [route cargo through two river ports](docs/m8-supply.md#surface-deliveries).
 SOM can compare fleet cost and delivery time, combine loads and use return trips.
-Use [SOM forecasts](docs/m8-supply.md#som-forecasts) to plan stock before construction and check time to depletion.
+Use [SOM forecasts](docs/m8-supply.md#som-forecasts) to plan construction
+stock and check time to depletion. For [stranded cargo](docs/m8-supply.md#surface-rescue),
+repair the carrier, send a replacement or recover materials locally.
 Assign [recovery crews](docs/m8-supply.md#recovery-crews) in **F4 → Inventory**.
 Use **F4 → Ledger** to [trace a material shortage](docs/m8-supply.md#material-ledger)
 or check the body balance.

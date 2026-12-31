@@ -265,7 +265,7 @@ public partial class Main
             Note(logistics, "Choose both river ports for a relay. Leave both on direct for one vehicle.");
         foreach (var rover in _campaign.Rovers.Where(r => r.LocationHex != hex && r.Status is RoverStatus.Idle or RoverStatus.Docked))
         {
-            if (rover.Health <= 0 || rover.Cargo.Count != 0 || body.Surface.Any(s => s.RoverId == rover.Id)) continue;
+            if (rover.Health <= 0 || rover.Cargo.Count != 0 || body.Surface.Any(s => s.UsesCarrier(rover.Id))) continue;
             if (rover.LocationHex is not { } origin) continue;
             ActionButton(logistics, $"Deliver here with {rover.Name} from {origin}", () =>
                 _campaign.ShipVia(rover.Id, region, hex, Item(), amount.Value,
@@ -349,6 +349,28 @@ public partial class Main
             var cargo = body.Equipment.Find(u => u.Id == s.EquipmentId)?.DesignId
                 ?? string.Join(", ", body.At(s.Hex)!.Holds[s.Id].Outputs.Select(p =>
                     $"{p.Key} {Sim.Campaign.Resources.Catalogue[p.Key].Format(p.Value)}"));
+            if (s.Rescue is { } rescue)
+            {
+                var stage = rescue.RepairUntil is { } end ? $"repair in {end - agency.GameTimeHours:N1} h"
+                    : rescue.ReplacementId is { } spare ? $"relief vehicle {spare[..8]} assigned"
+                    : "awaiting rescue";
+                Note(logistics, $"{s.Id.ToString("N")[..8]} · {carrier?.Name} {(rescue.Destroyed ? "destroyed" : "disabled")}" +
+                    $" at {rescue.Hex} part {rescue.Part} · {cargo} → {s.Hex} · {stage}");
+                if (!s.Collecting && s.EquipmentId == null && body.Local(rescue.Hex).Any())
+                    ActionButton(logistics, "End shipment and recover cargo here", () => _campaign.RecoverLocally(s.Id));
+                if (rescue.ReplacementId != null || rescue.RepairUntil != null)
+                    ActionButton(logistics, "Abort rescue and keep cargo booked", () => _campaign.AbortRescue(s.Id));
+                else
+                {
+                    if (!rescue.Destroyed)
+                        ActionButton(logistics, "Repair · 2 h · 1 depot spare part", () => _campaign.RepairCarrier(s.Id));
+                    foreach (var spareRover in _campaign.Rovers.Where(r => r.Health > 0 && r.Cargo.Count == 0
+                        && r.Status is RoverStatus.Idle or RoverStatus.Docked && !body.Surface.Any(o => o.UsesCarrier(r.Id))))
+                        ActionButton(logistics, $"Send {spareRover.Name} from {spareRover.LocationHex}",
+                            () => _campaign.SendReplacement(s.Id, spareRover.Id));
+                }
+                continue;
+            }
             var status = carrier == null ? $"Waiting at port {s.Pickup()}"
                 : s.Collecting ? $"{carrier.Name} collecting at {s.Pickup()}"
                 : s.UnloadHour != null ? $"{carrier.Name} unloading at {s.Dropoff()}"
@@ -357,6 +379,10 @@ public partial class Main
             Note(logistics, $"{s.Id.ToString("N")[..8]}   ·   {cargo}   ·   leg {s.Leg + 1}/{s.Ports.Length + 1}   " +
                 $"{s.Pickup()} → {s.Dropoff()}   ·   {status}");
         }
+
+        foreach (var (id, lost) in body.Losses.TakeLast(8))
+            Note(logistics, $"Losses · order or facility {id.ToString("N")[..8]} · " +
+                string.Join(", ", lost.Select(p => $"{p.Key} {Sim.Campaign.Resources.Catalogue[p.Key].Format(p.Value)}")));
 
         var freight = Page("Freight");
         Note(freight, "Destination is this site. A first landing consumes one module. Subsequent shipments use local free capacity.");

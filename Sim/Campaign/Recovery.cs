@@ -4,7 +4,7 @@ using Sim.Hex;
 
 namespace Sim.Campaign;
 
-public enum RecoveryKind { Legacy, Contents, Structure, Replacement }
+public enum RecoveryKind { Legacy, Contents, Structure, Replacement, SurfaceCargo }
 
 public sealed record RecoveryJob(Guid Installation, ulong Hex, double ReadyHour, Dictionary<string, double> Materials)
 {

@@ -15,6 +15,21 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C1.4 Surface rescue (additive v10)
+
+Missing `rescue` means normal transport. A disabled carrier still owns the
+surviving cargo in the v7 shard. The root records its safe hex, part,
+destruction flag and either a repair deadline or a replacement ID. The
+replacement travels empty using the usual shard route and arrival clock.
+Validate the disabled carrier at the recorded node, reserve both vehicle
+IDs exclusively and check every outstanding output hold against survivors.
+Store transit losses under the shipment ID in the existing body `losses`
+map. Never debit the stationary ledger twice. A local salvage operation
+moves survivors into a `SurfaceCargo` recovery job keyed by shipment ID.
+Demand `restoreTo` defaults to zero. It records the pre-loss stock projection
+up to the cap and clears once incoming and free stock cover it. Existing
+v10 saves acquire these fields on their next normal save.
+
 ### M8.C1.3 Supply forecasts (additive v10)
 
 Absent demand fields default to unrestricted surface pickup (`sourceHex`
