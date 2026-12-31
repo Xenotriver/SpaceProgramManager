@@ -214,5 +214,6 @@ public sealed partial class CampaignState
             idled++;
         }
         grid.Finish();
+        AdvanceLines(grid, hours);
     }
 }

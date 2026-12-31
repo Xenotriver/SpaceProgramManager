@@ -15,6 +15,18 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C3.2 Transmission lines (additive v10)
+
+An older manual link retains its endpoints, rating, loss and manual
+`offline` switch. Missing fields mean a commissioned L1 line with 720
+service hours left, no fault, no work and zero SOM response. The first
+endpoint owns future bills. Preserve work kind and hours remaining, fault,
+level, service counter, response fraction and optional district start hour.
+The latter matches an expense keyed by the two sorted H3 IDs written as
+little-endian 64-bit values. Resume without charging again. Reject unknown
+work or faults, incompatible work and fault combinations, and invalid
+levels, counters or progress. Automatic module cables remain derived.
+
 ### M8.C1.5 Logistics centre (additive v10)
 
 Missing surface shipment `priority` defaults to P2, preserving the original

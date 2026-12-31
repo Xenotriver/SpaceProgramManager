@@ -64,6 +64,11 @@ public sealed partial class CampaignState
         if (hazard.SolarLoss > 0) summary += $" · solar −{hazard.SolarLoss * Vulnerability(hazard):P0}";
         if (hazard.TravelLoss > 0) summary += $" · travel −{hazard.TravelLoss * Vulnerability(hazard):P0}";
         if (hazard.RadioBlackout && !IsTechUnlocked(hazard.ProtectionTech)) summary += " · radio blackout";
+        if ((hazard.ImpactSeverity > 0 || hazard.RadioBlackout && !IsTechUnlocked(hazard.ProtectionTech))
+            && Meta.Economy?.Grid.Links.FirstOrDefault(l => l.Online &&
+                (SurfaceRegion(l.A) == region || SurfaceRegion(l.B) == region)) is { } line
+            && line.Trip(hazard.ImpactSeverity > 0 ? LineFault.Impact : LineFault.Surge))
+            summary += $" · line {line.A} ↔ {line.B} down";
         if (hazard.ImpactSeverity > 0)
         {
             var trip = Meta.Economy?.Surface.FirstOrDefault(s => s.Rescue == null && s.RoverId != null

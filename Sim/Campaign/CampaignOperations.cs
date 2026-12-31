@@ -265,6 +265,7 @@ public sealed partial class CampaignState
                 building.Service = building.Service with { Pending = new(job.Value, progress, reason) };
             }
         }
+        ServiceLines(network, headquarters, blocked, workloads, hours);
         foreach (var hq in headquarters.Values)
         {
             var budget = hq.Budget!;

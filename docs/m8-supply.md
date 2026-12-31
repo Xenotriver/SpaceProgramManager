@@ -343,6 +343,36 @@ Open its delivery site to arrange transport. Match the short order ID to the
 terminal queue. Reopening the ledger refreshes the same shortage until the
 material is available.
 
+## Transmission lines
+
+Open **F4 → Power** at a store and connect an adjacent store. The first
+endpoint supplies the materials for the entire life of the line. Costs are
+paid once, before work begins. Insufficient unreserved local stock or credits
+blocks the whole transaction.
+
+| Work | Hours | Credits | Metals | Electronics |
+|---|---:|---:|---:|---:|
+| Build | 4 | 10,000 | 5 | 1 |
+| Service | 1 | 500 | 1 | 0 |
+| Repair | 2 | 2,000 | 2 | 1 |
+| Upgrade | 6 | 15,000 | 8 | 2 |
+
+New lines carry 50 kW with 4% loss. Each upgrade through L3 doubles the
+rating and halves the loss. Work disconnects the line for its full duration.
+A completed line can carry power in the next simulation interval. Opening
+the switch keeps it disconnected even after work ends. The grid searches
+available routes again on each draw. A manual line takes precedence over
+an automatic module cable between the same endpoints.
+
+Service falls due after 720 connected hours. Overdue lines trip. Nearby
+impacts and unshielded solar storms can trip one online line touching the
+affected region. The SOM responsible for the first endpoint can service
+a line in the last 24 operating hours or repair a fault. Enable preventive
+work, technical repairs for wear or environmental repairs for storm and
+impact damage. Office response time, isolation permissions, remaining
+district budget, local materials and agency credits apply. The SOM leaves
+manually isolated lines alone.
+
 ## Solar generation
 
 At an array site, **F4 → Power** shows the Sun's elevation and bearing,
@@ -398,7 +428,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C3 needs fault and maintenance jobs for links, network history, load forecasts and network map controls.
+- C3 needs network history, load forecasts and network map controls.
 - C4 needs atmospheric collection, research gates, geology calibration,
   region survey maps, industrial cost reports and longer autonomy tests.
   The current smelter hosts multiple processes.

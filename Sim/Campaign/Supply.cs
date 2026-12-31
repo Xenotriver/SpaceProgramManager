@@ -334,13 +334,4 @@ public sealed partial class AgencyCampaign
         Credits -= 50000;
         return true;
     }
-
-    public bool ConnectPower(string key, ulong a, ulong b)
-    {
-        var body = Body(key);
-        if (a == 0 || b == 0 || body.At(a) == null || body.At(b) == null || Credits < 10000 ||
-            !body.Grid.Connect(a, b)) return false;
-        Credits -= 10000;
-        return true;
-    }
 }

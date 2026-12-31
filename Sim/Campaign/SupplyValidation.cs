@@ -75,7 +75,7 @@ public sealed partial class AgencyCampaign
                     || !Valid(cell.MaxKw) || !Valid(cell.CapacityKwh) || !Valid(cell.EnergyKwh)
                     || cell.EnergyKwh > cell.CapacityKwh || !(cell.Efficiency > 0 && cell.Efficiency <= 1))
                 || b.Grid.Links.Any(l => l == null || !ValidHex(key, l.A) || !ValidHex(key, l.B)
-                    || !Valid(l.MaxKw) || !Valid(l.Loss) || l.Loss >= 1 || l.A == l.B)
+                    || !l.Valid() || !Valid(l.MaxKw) || !Valid(l.Loss) || l.Loss >= 1 || l.A == l.B)
                 || b.Deposits == null || b.Deposits.Any(p => !ValidHex(key, p.Key) || p.Value == null
                     || p.Value.Survey is < 0 or > 2 || p.Value.OreGrade is < 1 or > 100
                     || !Valid(p.Value.OreKg) || !Valid(p.Value.IceKg) || !Valid(p.Value.RegolithKg))

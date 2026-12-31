@@ -30,6 +30,7 @@ SOM can compare fleet cost and delivery time, combine loads and use return trips
 Use [SOM forecasts](docs/m8-supply.md#som-forecasts) to plan construction
 stock and check time to depletion. For [stranded cargo](docs/m8-supply.md#surface-rescue),
 repair the carrier, send a replacement or recover materials locally.
+Build, isolate and repair [transmission lines](docs/m8-supply.md#transmission-lines) between neighbouring stores.
 Check [solar generation](docs/m8-supply.md#solar-generation) in **F4 → Power** for night, terrain shadows, weather and damage.
 Assign [recovery crews](docs/m8-supply.md#recovery-crews) in **F4 → Inventory**.
 Use **F4 → Ledger** to [trace a material shortage](docs/m8-supply.md#material-ledger)

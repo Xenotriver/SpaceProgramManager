@@ -449,15 +449,29 @@ public partial class Main
                 ActionButton(energy, "Expand storage by 1,000 kWh · 50,000 credits", () => agency.InstallBattery(key, hex));
             }
             else ActionButton(energy, "Install 1,000 kWh battery · 50,000 credits", () => agency.InstallBattery(key, hex));
+            static string Terms(LineWork work)
+            {
+                var bill = LineBill.For(work);
+                return $"{bill.Hours} h · {bill.Credits:N0} cr · {bill.Metals} metals" +
+                    (bill.Electronics == 0 ? "" : $" · {bill.Electronics} electronics");
+            }
             foreach (var neighbor in Sim.Hex.HexGrid.Neighbors(tile.Cells[_siteParentOrdinal]).Select(n => (ulong)n))
                 if (body.At(neighbor) != null && !_campaign.Connections.Any(c => c.Active &&
                     (c.A == hex && c.B == neighbor || c.B == hex && c.A == neighbor)) && !body.Grid.Links.Any(l =>
                     l.A == hex && l.B == neighbor || l.A == neighbor && l.B == hex))
-                    ActionButton(energy, $"Connect {neighbor} · 10,000 credits", () => agency.ConnectPower(key, hex, neighbor));
+                    ActionButton(energy, $"Connect {neighbor} · {Terms(LineWork.Build)}", () => agency.ConnectPower(key, hex, neighbor));
             foreach (var link in body.Grid.Links.Where(l => l.A == hex || l.B == hex))
-                ActionButton(energy, $"{link.A} ↔ {link.B}   {link.FlowKw:F1} / {link.MaxKw} kW  ·  {(link.Offline ? "Reconnect" : "Disconnect")}",
+            {
+                var status = link.Work != LineWork.None ? $"{link.Work} · {link.RemainingHours:N2} h left"
+                    : link.Fault != LineFault.None ? $"Failed · {link.Fault}" : link.Online ? "Online" : "Switched off";
+                Note(energy, $"L{link.Level} · {link.A} ↔ {link.B} · {status}\n" +
+                    $"{link.FlowKw:N1} / {link.MaxKw:N0} kW · {link.Loss:P1} loss · service in {link.ServiceHours:N1} h · materials at {link.A}");
+                ActionButton(energy, link.Offline ? "Close switch" : "Open switch",
                     () => { link.Offline = !link.Offline; return true; });
-
+                foreach (var work in new[] { LineWork.Service, LineWork.Repair, LineWork.Upgrade })
+                    if (link.CanStart(work))
+                        ActionButton(energy, $"{work} · {Terms(work)}", () => agency.StartLineWork(key, link, work));
+            }
         }
         var connectors = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
         foreach (var c in connectors)

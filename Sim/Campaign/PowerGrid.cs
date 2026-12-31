@@ -3,12 +3,6 @@ using Sim.Hex;
 
 namespace Sim.Campaign;
 
-public sealed record PowerLink(ulong A, ulong B, double MaxKw, double Loss)
-{
-    public bool Offline { get; set; }
-    public double FlowKw { get; internal set; }
-}
-
 public sealed class Battery
 {
     public double CapacityKwh { get; init; }
@@ -118,7 +112,7 @@ public sealed class PowerGrid
             foreach (var edge in edges)
             {
                 var other = h == edge.A ? edge.B : edge.A;
-                if (!edge.Offline && edge.FlowKw < edge.MaxKw && other != target && parent.TryAdd(other, (h, edge)))
+                if (edge.Online && edge.FlowKw < edge.MaxKw && other != target && parent.TryAdd(other, (h, edge)))
                     nodes.Add(other);
             }
         }
