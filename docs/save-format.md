@@ -15,6 +15,13 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C1.3 Supply forecasts (additive v10)
+
+Absent demand fields default to unrestricted surface pickup (`sourceHex`
+null), zero `construction` allowance and zero `fundingShortfall`. Reject
+invalid source cells, self-pickups and negative or nonfinite amounts. Rebuild
+rates and lead times from the ledger, fleet and bookings after load.
+
 ### M8.C1.1–2 Surface freight (additive v10)
 
 Keep v10 roots and v7 vehicle shards. A missing `ports` array means a direct

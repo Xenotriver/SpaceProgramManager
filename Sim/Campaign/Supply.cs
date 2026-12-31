@@ -22,6 +22,9 @@ public sealed record Demand(ulong Hex, string Resource, double Minimum, double T
     double SafetyStock, int Priority, bool AllowPurchases = false)
 {
     public SurfacePriority Routing { get; init; }
+    public ulong? SourceHex { get; init; }
+    public double Construction { get; set; }
+    public double FundingShortfall { get; set; }
     public double? RequestedHour { get; set; }
 }
 public sealed record FreightProfile(string Source, string Destination, ulong Hex, string Resource,
@@ -56,6 +59,8 @@ public sealed partial class AgencyCampaign
         return true;
     }
 
+    internal static double CargoPrice(double mass, double deltaV) => 100000 + (500 + mass) * deltaV * 100;
+
     public bool ScheduleCargo(string from, string to, ulong hex, Dictionary<string, double> items,
         double limit = double.MaxValue, double deltaVBudget = 16)
     {
@@ -65,7 +70,7 @@ public sealed partial class AgencyCampaign
             || !double.IsFinite(deltaVBudget) || CargoWindow.Find(from, to, CurrentDateUtc) is not { } window
             || window.DeltaV > deltaVBudget || Inventory.Volume(items) > 4000) return false;
         var mass = Inventory.Mass(items);
-        var price = 100000 + (500 + mass) * window.DeltaV * 100;
+        var price = CargoPrice(mass, window.DeltaV);
         if (mass > 2000 || price > Credits || price > limit) return false;
         var store = destination.At(hex);
         if (store == null && (items.GetValueOrDefault("module") < 1
@@ -217,38 +222,60 @@ public sealed partial class CampaignState
         var ready = new List<Demand>();
         foreach (var d in body.Demands.OrderBy(d => d.Priority).ThenBy(d => d.Hex).ThenBy(d => d.Resource, StringComparer.Ordinal))
         {
+            var previousShortfall = d.FundingShortfall;
+            d.FundingShortfall = 0;
             if (!offices.TryGetValue(SurfaceRegion(d.Hex), out var office) || !office.Active
                 || BudgetFor(office.OfficeId) == null) continue;
-            if (Needed(body, d) <= 0)
+            if (Forecast(d).Needed <= 0)
             {
                 d.RequestedHour = null;
                 continue;
             }
             d.RequestedHour ??= agency.GameTimeHours;
             if (Workload(office.OfficeId)?.ResponseHours is { } delay
-                && agency.GameTimeHours - d.RequestedHour.Value >= delay) ready.Add(d);
+                && agency.GameTimeHours - d.RequestedHour.Value >= delay)
+            {
+                ready.Add(d);
+                d.FundingShortfall = previousShortfall;
+            }
         }
         foreach (var d in ready)
         {
-            var needed = Needed(body, d);
+            var requested = d.FundingShortfall > 0;
+            d.FundingShortfall = 0;
+            var needed = Forecast(d).Needed;
             if (needed <= 0) continue;
             var region = SurfaceRegion(d.Hex);
             var office = offices[region];
             var budget = BudgetFor(office.OfficeId)!;
-            if (SendSupply(body, d, ready) || PlanProduction(body, body.At(d.Hex)!, region, d.Resource)) continue;
+            if (SendSupply(body, d, needed, ready) || PlanProduction(body, body.At(d.Hex)!, region, d.Resource)) continue;
             var before = agency.Credits;
+            var funds = Math.Min(before, budget.Remaining);
+            double shortfall = double.PositiveInfinity;
             foreach (var p in agency.FreightProfiles.Where(p => p.Destination == _world.BodyKey
                 && p.Hex == d.Hex && p.Resource == d.Resource && p.Quantity <= needed))
             {
                 if (p.LastFlight + p.MinimumInterval > agency.GameTimeHours ||
                     agency.Body(p.Source).Depot.Available(p.Resource) < p.Quantity + p.SafetyStock) continue;
+                if (CargoWindow.Find(p.Source, p.Destination, agency.CurrentDateUtc) is not { } window) continue;
+                var price = AgencyCampaign.CargoPrice(Resources.Catalogue[p.Resource].Kg * p.Quantity, window.DeltaV);
+                if (price > funds && price <= p.MaximumCost) shortfall = Math.Min(shortfall, price - funds);
                 if (!agency.ScheduleCargo(p.Source, p.Destination, p.Hex, new() { [p.Resource] = p.Quantity },
                         Math.Min(p.MaximumCost, budget.Remaining))) continue;
                 p.LastFlight = agency.Shipments[^1].Departure;
                 break;
             }
             if (before == agency.Credits && _world.BodyKey == "earth" && d.AllowPurchases)
-                agency.Purchase(d.Hex, Terminal.Rail, d.Resource, needed, budget.Remaining);
+            {
+                var quote = agency.QuotePurchase(d.Hex, Terminal.Rail, d.Resource, needed, budget.Remaining);
+                if (quote.Allowed) agency.Purchase(d.Hex, Terminal.Rail, d.Resource, needed, budget.Remaining);
+                else if (quote.Blocked == "Insufficient budget.") shortfall = Math.Min(shortfall, quote.Price - funds);
+            }
+            if (before == agency.Credits && double.IsFinite(shortfall))
+            {
+                d.FundingShortfall = shortfall;
+                if (!requested) MaintenanceNotice?.Invoke($"SOM supply · {d.Resource} at {d.Hex} needs {shortfall:N0} cr more");
+            }
             if (before > agency.Credits)
             {
                 var live = BudgetFor(office.HeadquartersId)!;

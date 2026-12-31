@@ -90,6 +90,9 @@ public sealed partial class AgencyCampaign
                 || b.Demands == null || b.Demands.Any(d => d == null || !ValidHex(key, d.Hex)
                     || d.Resource == null || !Resources.Catalogue.ContainsKey(d.Resource) || !Valid(d.Minimum)
                     || !Valid(d.Target) || !Valid(d.Maximum) || d.Minimum > d.Target || d.Target > d.Maximum
+                    || d.SourceHex is { } source && (source == d.Hex || !ValidHex(key, source))
+                    || !Valid(d.Construction) || !Valid(d.FundingShortfall)
+                    || d.RequestedHour is { } requested && !Valid(requested)
                     || !Enum.IsDefined(d.Routing) || !Valid(d.SafetyStock)))
                 throw new InvalidDataException($"Invalid supply infrastructure on {key}.");
             var carriers = new HashSet<Guid>();

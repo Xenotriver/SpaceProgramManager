@@ -280,6 +280,13 @@ public partial class Main
             Note(logistics, "Set the target using Quantity below. SOM applies the policy when the district is staffed and funded.");
             var threshold = Number(logistics, "Reorder below (% of target)", 50, 100, 1);
             var reserve = Number(logistics, "Protect from export (% of target)", 25, 100);
+            var construction = Number(logistics, "Planned construction (extra units)", 0, 50000);
+            var maximum = Number(logistics, "Maximum stock (0 = target + construction)", 0, 100000);
+            var origins = body.Inventories().Select(s => s.Hex).Where(h => h != 0 && h != hex).Distinct().Order().ToArray();
+            var originPicker = new OptionButton();
+            originPicker.AddItem("Surface source   ·   any");
+            foreach (var h in origins) originPicker.AddItem($"Surface source   ·   {h}");
+            logistics.AddChild(originPicker);
             var priority = Number(logistics, "Priority (0 is highest)", 2, 4);
             var routing = new OptionButton();
             routing.AddItem("SOM   ·   Lowest fleet cost per unit");
@@ -287,23 +294,44 @@ public partial class Main
             logistics.AddChild(routing);
             var buying = new CheckBox { Text = "Allow automatic rail purchases", Visible = key == "earth" };
             logistics.AddChild(buying);
-            Demand Policy() => new(hex, Item(), amount.Value * threshold.Value / 100, amount.Value, amount.Value,
+            Demand Policy() => new(hex, Item(), amount.Value * threshold.Value / 100, amount.Value,
+                maximum.Value == 0 ? amount.Value + construction.Value : maximum.Value,
                 amount.Value * reserve.Value / 100, (int)priority.Value, key == "earth" && buying.ButtonPressed)
-                { Routing = (SurfacePriority)routing.Selected };
+                {
+                    Routing = (SurfacePriority)routing.Selected, Construction = construction.Value,
+                    SourceHex = originPicker.Selected > 0 ? origins[originPicker.Selected - 1] : null
+                };
+            string Outlook(Demand d)
+            {
+                var f = _campaign.Forecast(d);
+                var time = f.HoursLeft is { } h ? $"empty in {h:N1} h" : "no sustained use recorded";
+                return $"{f.Free:N1} free · {f.Incoming:N1} incoming · {f.PerHour:N2}/h · {time} · " +
+                    $"lead {f.LeadHours:N1} h · order {f.Needed:N1}" +
+                    (d.FundingShortfall > 0 ? $" · Funding requested: {d.FundingShortfall:N0} cr more" : "");
+            }
+            var editable = _campaign.CanEditSupply(hex);
+            if (!editable) Note(logistics, "Isolated office · reconnect or appoint a delegate to change policy.");
             var preview = new Button { Text = "Compare surface supply with current stock" };
             logistics.AddChild(preview);
             var estimate = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
             logistics.AddChild(estimate);
             preview.Pressed += () =>
             {
+                if (Policy().Maximum < amount.Value)
+                {
+                    estimate.Text = "Maximum stock must cover the target.";
+                    return;
+                }
                 var quote = _campaign.QuoteSurface(Policy());
                 estimate.Text = quote == null ? "Target covered or no feasible surface delivery."
                     : $"{_campaign.Rovers.First(r => r.Id == quote.RoverId).Name} from {quote.Origin}   ·   " +
                       $"{Sim.Campaign.Resources.Catalogue[Item()].Format(quote.Amount)}   ·   {quote.Ports.Length + 1} legs   ·   " +
                       $"≈ {quote.Hours:N1} h   ·   fleet cost {quote.Cost:N1}   ·   {quote.EmptyKm:N1} km empty";
+                estimate.Text += "\n" + Outlook(Policy());
             };
             ActionButton(logistics, "Set SOM target", () =>
             {
+                if (!editable || Policy().Maximum < amount.Value) return false;
                 body.Demands.RemoveAll(d => d.Hex == hex && d.Resource == Item());
                 body.Demands.Add(Policy());
                 return true;
@@ -311,7 +339,8 @@ public partial class Main
             foreach (var d in body.Demands.Where(d => d.Hex == hex))
             {
                 Note(logistics, $"P{d.Priority} · {d.Resource} · {d.Routing} · reorder below {d.Minimum:N1} · reserve {d.SafetyStock:N1} · purchases {(d.AllowPurchases ? "on" : "off")}");
-                ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => body.Demands.Remove(d));
+                Note(logistics, $"Source {d.SourceHex?.ToString() ?? "any"} · construction {d.Construction:N1} · cap {d.Maximum:N1} · {Outlook(d)}");
+                ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => editable && body.Demands.Remove(d));
             }
         }
         foreach (var s in body.Surface)
@@ -347,13 +376,13 @@ public partial class Main
             if (store != null)
                 ActionButton(freight, $"Authorize SOM from {source} for selected cargo", () =>
                 {
-                    if (agency.FreightProfiles.Any(p => p.Source == source && p.Destination == key && p.Hex == hex && p.Resource == Item())) return false;
+                    if (!_campaign.CanEditSupply(hex) || agency.FreightProfiles.Any(p => p.Source == source && p.Destination == key && p.Hex == hex && p.Resource == Item())) return false;
                     agency.FreightProfiles.Add(new(source, key, hex, Item(), amount.Value, ceiling.Value, days.Value * 24, keep.Value));
                     return true;
                 });
         }
         foreach (var p in agency.FreightProfiles.Where(p => p.Hex == hex && p.Destination == key))
-            ActionButton(freight, $"Revoke {p.Source} · {p.Quantity} {p.Resource} · {p.MaximumCost:N0} credits every {p.MinimumInterval / 24} days", () => agency.FreightProfiles.Remove(p));
+            ActionButton(freight, $"Revoke {p.Source} · {p.Quantity} {p.Resource} · {p.MaximumCost:N0} credits every {p.MinimumInterval / 24} days", () => _campaign.CanEditSupply(hex) && agency.FreightProfiles.Remove(p));
         foreach (var s in agency.Shipments.Where(s => s.Terminal == null))
         {
             Note(freight, $"{s.Source} → {s.Destination}   {s.Stage}   ETA {agency.EpochUtc.AddHours(s.Arrival):dd MMM yyyy HH:mm}   {s.Cost:N0} credits");

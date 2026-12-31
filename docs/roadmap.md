@@ -49,16 +49,19 @@ scenarios and scale measurements. GitHub issue #21 is closed.
 - [M8.C1.2 · SOM routing](https://github.com/Xenotriver/SpaceProgramManager/issues/56)
   implemented. `SupplyRoutingTests` checks cost and time preferences, empty
   approaches, combined loads, priority and return trips.
+- [M8.C1.3 · SOM forecasts](https://github.com/Xenotriver/SpaceProgramManager/issues/57)
+  implemented. [Supply forecasts](m8-supply.md#som-forecasts) include lead
+  times, planned construction, source restrictions and funding requests.
 
 ### M8 integration order
 
-All six C0 tasks (#49–54) and C1.1–2 (#55–56) are implemented.
+All six C0 tasks (#49–54) and C1.1–3 (#55–57) are implemented.
 Track dependencies by package to keep the current supply
 loop playable during development.
 
 | Package | Next dependency |
 |---|---|
-| Surface transport #57–59 | Forecasts (#57) and vehicle rescue (#58) can start. Both feed the logistics centre and flow map (#59). |
+| Surface transport #58–59 | Vehicle rescue (#58) can start before the logistics centre and flow map (#59). |
 | Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion needs surface rescue. |
 | Power #60–64 and industry #65–69 | Terrain generation and geology can start independently. Line work uses C0.4. Industrial planning needs surface forecasts, automated power and recipes. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |

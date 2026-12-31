@@ -495,6 +495,9 @@ public sealed partial class CampaignState
         if (!TryPay(def.Cost, out var paymentError, hex, stores, preview, MaterialReason.Construction, installation))
             return PlacementResult.FailLocal(paymentError, result.LocalFootprint);
         if (preview) return result;
+        if (Meta.Economy is { } supply)
+            foreach (var d in supply.Demands.Where(d => d.Hex == hex))
+                d.Construction = Math.Max(0, d.Construction - def.Cost.GetValueOrDefault(d.Resource));
 
         var regionIndex = tile.Entry.Index;
         if (Meta.Economy is { Depot.Hex: 0 } economy) economy.Deploy(economy.Depot, hex);

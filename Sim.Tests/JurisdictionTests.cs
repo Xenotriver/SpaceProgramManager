@@ -100,7 +100,10 @@ public sealed class JurisdictionTests
         Assert.Equal(district.Regions, isolated.Regions);
         Assert.Equal(AdministrationStatus.Suspended, isolated.Offices.Single(o => o.Id == relay.Id).Status);
         Assert.Equal(AdministrationStatus.Degraded, isolated.Owners[path[4]].Status);
+        var site = (ulong)world.GetRegion(path[4]).Cells[0];
+        Assert.False(state.CanEditSupply(site));
         Assert.True(state.SetTemporaryDelegate(root.Id, local.Id, true).Success);
+        Assert.True(state.CanEditSupply(site));
         Assert.True(state.AreaForOffice(root.Id)!.Owners[path[4]].Delegated);
         Assert.Equal(detail.Regions, state.AreaForOffice(local.Id)!.Regions);
         Assert.True(state.TrySetPaused(world.GetRegion(path[2]), 0, LocalGrid.Center, false, out _));

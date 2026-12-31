@@ -76,6 +76,31 @@ reverse delivery of equal priority. P0 skips this extra handling. A vehicle
 collecting an order is busy and its source stock is reserved. A port's
 transient cargo never counts towards its own replenishment target.
 
+## SOM forecasts
+
+In **F4 → Logistics**, choose any surface source or restrict pickups to one
+site. This also applies to combined and return loads. Rail and space freight
+require separate permission. Quantity sets the replenishment target.
+Add materials for planned construction before placing buildings. Placement
+deducts the paid bill from this allowance. The cap limits the combined
+target and allowance. Source exports protect both the reserve and the build
+allowance.
+
+The forecast uses withdrawals from the site's receiving store over the last
+72 hours available in the ledger. Two distinct consumption times establish
+a rate. Processing, maintenance, manufacturing, fuel and events count.
+Exports and one-time construction bills do not. Hours left assumes no new
+deliveries and excludes committed stock and planned construction.
+
+Each hour SOM compares free and inbound quantities with the larger of the
+minimum and reserve, plus construction and expected consumption during
+office response and delivery. Delivery time uses the available surface quote,
+a matching freight window or the rail queue and unloading rate. The estimate
+can change with fleet availability. A funding notice gives the credit gap
+once per blockage. Raise the district limit or replenish agency funds.
+An isolated office keeps its existing policy and capped budget until
+reconnection or temporary delegation.
+
 ## Equipment and local hangars
 
 Open a site to select its hangar. Outside site view the equipment panels
@@ -311,7 +336,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 - C0 covers the founding supply loop. Individual equipment transfers
   currently use surface routes only. Long campaign balance belongs to C5.
-- C1 supports direct and two-port deliveries. Forecast-based scheduling,
+- C1 supports direct and two-port deliveries. Vehicle
   rescue after vehicle loss and dedicated flow overlays remain open.
 - C2 uses contracted freight with fixed mass and volume ceilings, estimated
   delta-v and automatic arrival. Physical vehicle assignment, technology

@@ -65,20 +65,10 @@ public sealed partial class CampaignState
         BestConnection(body, order.Leg == 1, order.Pickup(), order.PickupPart(),
             order.Dropoff(), order.DropoffPart(), order.Routing)?.Carrier;
 
-    // A transfer hold reserves space only. Counting it as replenishment would
-    // starve a port with its own local demand for the same resource.
-    private static double Needed(AgencyBodyState body, Demand d)
-    {
-        if (body.At(d.Hex) is not { Accessible: true } store) return 0;
-        var projected = store.Available(d.Resource) + store.Holds
-            .Where(p => !body.Surface.Any(s => s.Id == p.Key && s.Hex != d.Hex))
-            .Sum(p => p.Value.Outputs.GetValueOrDefault(d.Resource));
-        return projected < d.Minimum ? Math.Min(d.Target, d.Maximum) - projected : 0;
-    }
-
     private static double Exportable(AgencyBodyState body, Inventory source, string resource)
     {
-        var floor = body.Demands.Find(d => d.Hex == source.Hex && d.Resource == resource)?.SafetyStock ?? 0;
+        var policy = body.Demands.Find(d => d.Hex == source.Hex && d.Resource == resource);
+        var floor = policy == null ? 0 : policy.SafetyStock + policy.Construction;
         return source.Available(resource) - floor;
     }
 
@@ -97,11 +87,13 @@ public sealed partial class CampaignState
         return BatchSize(def, amount, kg ?? double.PositiveInfinity, litres ?? double.PositiveInfinity);
     }
 
-    public SurfaceQuote? QuoteSurface(Demand demand)
+    public SurfaceQuote? QuoteSurface(Demand demand) => FindSurfaceTrip(demand, Forecast(demand).Needed);
+
+    private SurfaceQuote? FindSurfaceTrip(Demand demand, double gap)
     {
         if (Meta.Economy is not { } body || body.At(demand.Hex) is not { } target
             || !Resources.Catalogue.TryGetValue(demand.Resource, out var def)) return null;
-        var required = ReceivingLimit(target, demand.Resource, Needed(body, demand));
+        var required = ReceivingLimit(target, demand.Resource, gap);
         if (required <= 0) return null;
         var available = Meta.Rovers.Where(r => AvailableCarrier(body, r)).ToArray();
         if (available.Length == 0) return null;
@@ -122,6 +114,7 @@ public sealed partial class CampaignState
         }
         foreach (var source in body.Outposts.Values.Prepend(body.Depot))
         {
+            if (demand.SourceHex != null && demand.SourceHex != source.Hex) continue;
             if (source.Hex == 0 || source.Hex == demand.Hex || !source.CanReserveCapacity([])) continue;
             var supply = Math.Min(required, Exportable(body, source, demand.Resource));
             if (supply <= 0) continue;
@@ -161,31 +154,33 @@ public sealed partial class CampaignState
             .ThenBy(q => q.Origin).ThenBy(q => q.RoverId, StringComparer.Ordinal).FirstOrDefault();
     }
 
-    private bool SendSupply(AgencyBodyState body, Demand d, IReadOnlyList<Demand> ready)
+    private bool SendSupply(AgencyBodyState body, Demand d, double needed, IReadOnlyList<Demand> ready)
     {
-        if (QuoteSurface(d) is not { } quote) return false;
+        if (FindSurfaceTrip(d, needed) is not { } quote) return false;
         var rover = Meta.Rovers.Single(r => r.Id == quote.RoverId);
         var source = body.At(quote.Origin)!;
         // Fill a necessary empty approach with a ready reverse load. Never
         // add handling time to a P0 delivery or pre-empt more urgent requests.
         if (quote.EmptyKm > 0 && rover.LocationHex == d.Hex && d.Priority > 0)
         {
-            foreach (var back in ready.Where(p => p.Hex == source.Hex && p.Priority == d.Priority))
+            foreach (var back in ready.Where(p => p.Hex == source.Hex && p.Priority == d.Priority
+                && (p.SourceHex == null || p.SourceHex == d.Hex)))
             {
                 var stock = Exportable(body, body.At(d.Hex)!, back.Resource);
                 var (kg, litres) = LoadLimits(rover);
                 var amount = BatchSize(Resources.Catalogue[back.Resource],
-                    ReceivingLimit(source, back.Resource, Math.Min(stock, Needed(body, back))), kg, litres);
+                    ReceivingLimit(source, back.Resource, Math.Min(stock, Forecast(back).Needed)), kg, litres);
                 if (amount > 0 && Ship(rover.Id, SurfaceRegion(source.Hex), source.Hex, back.Resource, amount).Success)
                     return true;
             }
         }
         var items = new Dictionary<string, double> { [d.Resource] = quote.Amount };
         var limits = LoadLimits(rover);
-        foreach (var extra in ready.Where(p => p.Hex == d.Hex && p.Resource != d.Resource))
+        foreach (var extra in ready.Where(p => p.Hex == d.Hex && p.Resource != d.Resource
+            && (p.SourceHex == null || p.SourceHex == source.Hex)))
         {
             var amount = BatchSize(Resources.Catalogue[extra.Resource],
-                Math.Min(Needed(body, extra), Exportable(body, source, extra.Resource)),
+                Math.Min(Forecast(extra).Needed, Exportable(body, source, extra.Resource)),
                 limits.Kg - Inventory.Mass(items), limits.Litres - Inventory.Volume(items));
             if (amount <= 0) continue;
             items[extra.Resource] = amount;

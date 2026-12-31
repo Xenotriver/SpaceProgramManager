@@ -157,6 +157,49 @@ public class SupplyRoutingTests
         Assert.Equal(5, loaded.Body("earth").At(s.A)!.Available("metals"));
     }
 
+    [Fact]
+    public void ForecastOrdersBeforeMinimumAndCountsReservedInboundOnlyOnce()
+    {
+        using var s = new District();
+        var store = s.Body.Depot;
+        store.Stock["metals"] = 20;
+        s.Body.At(s.A)!.Stock["metals"] = 40;
+        s.Body.At(s.B)!.Stock["metals"] = 50;
+        s.Vehicle(s.A, 1);
+        s.Vehicle(s.B, 30);
+        for (int i = 0; i < 3; i++)
+        {
+            s.Sim.Advance(1);
+            Assert.True(store.TryChange([new("metals", -3)], MaterialReason.Processing));
+        }
+        var policy = new Demand(s.Home, "metals", 7, 30, 30, 0, 1) { SourceHex = s.A };
+        s.Body.Demands.Add(policy);
+        var f = s.State.Forecast(policy);
+        Assert.Equal(3, f.PerHour);
+        Assert.Equal(11d / 3, f.HoursLeft);
+        Assert.True(f.Free > policy.Minimum);
+        Assert.Equal(19, f.Needed);
+        s.Sim.Advance(2);
+        Assert.Equal(s.A, Assert.Single(s.Body.Surface).Origin);
+        Assert.Equal(19, s.State.Forecast(policy).Incoming);
+        Assert.Equal(0, s.State.Forecast(policy).Needed);
+        s.Sim.Advance(8);
+        Assert.Equal(30, store.Available("metals"));
+        Assert.Equal(50, s.Body.At(s.B)!.Available("metals"));
+    }
+
+    [Fact]
+    public void ConstructionAndReservationsRaiseDemandWithinCap()
+    {
+        using var s = new District();
+        var store = s.Body.At(s.A)!;
+        store.Stock["metals"] = 20;
+        Assert.True(store.Reserve(Guid.NewGuid(), new() { ["metals"] = 5 }, []));
+        var d = new Demand(s.A, "metals", 10, 20, 25, 0, 1);
+        Assert.Equal(0, s.State.Forecast(d).Needed);
+        Assert.Equal(10, s.State.Forecast(d with { Construction = 12 }).Needed);
+    }
+
     private sealed class District : IDisposable
     {
         public readonly Fixture Fixture = new("earth");
