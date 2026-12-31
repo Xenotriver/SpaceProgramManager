@@ -22,7 +22,8 @@ On the Earth globe press **/**, type a city such as `Gdansk` and press Enter.
 Open **F4 → Terminals** to preview access, then found a depot in **Inventory**.
 Civilian terminals serve the city hex and neighbouring land. A remote start
 has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
-dock and the progress of unloading. Use **F4 → Logistics** at the receiving
+dock and the progress of unloading. Use [F4 → Logistics](docs/m8-supply.md#logistics-centre) to filter orders,
+follow vehicles and locate delays across the body. Open **Dispatch** at the receiving
 site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars)
 or [route cargo through two river ports](docs/m8-supply.md#surface-deliveries).
 SOM can compare fleet cost and delivery time, combine loads and use return trips.

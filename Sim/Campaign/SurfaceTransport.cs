@@ -26,6 +26,7 @@ public sealed class SurfaceShipment
     public SurfacePort[] Ports { get; init; } = [];
     public int Leg { get; set; }
     public bool Collecting { get; set; }
+    public int Priority { get; set; } = 2;
     public SurfacePriority Routing { get; init; }
 
     public ulong Pickup() => Leg == 0 ? Origin : Ports[Leg - 1].Hex;
@@ -67,7 +68,7 @@ public sealed partial class CampaignState
     private RoverActionResult DispatchCargo(string roverId, ulong region, ulong hex,
         Dictionary<string, double> items, double kg, double litres, ulong firstPort, ulong secondPort,
         EquipmentUnit? unit = null, ulong? sourceHex = null, SurfacePriority routing = SurfacePriority.Cost,
-        SurfacePort[]? selectedPorts = null)
+        SurfacePort[]? selectedPorts = null, int priority = 2)
     {
         var rover = Meta.Rovers.Find(r => r.Id == roverId);
         if (Meta.Economy is not { } body || Meta.Agency is not { } agency || rover == null
@@ -95,7 +96,7 @@ public sealed partial class CampaignState
         {
             Id = agency.NextId(), RoverId = roverId, Origin = start, Hex = hex, Region = region,
             EquipmentId = unit?.Id, Ports = selectedPorts ?? [], Routing = routing,
-            Collecting = start != rover.LocationHex
+            Priority = Math.Clamp(priority, 0, 4), Collecting = start != rover.LocationHex
         };
         var stops = order.Ports.Select(p => p.Hex).Append(hex).ToArray();
         if (stops.Contains(start) || stops.Distinct().Count() != stops.Length ||
@@ -148,7 +149,7 @@ public sealed partial class CampaignState
     {
         if (Meta.Economy is not { Surface.Count: > 0 } body) return;
         var now = Meta.GameTimeHours;
-        foreach (var order in body.Surface.ToArray())
+        foreach (var order in body.Surface.OrderBy(s => s.Priority).ToArray())
         {
             var rover = Meta.Rovers.Find(r => r.Id == order.RoverId);
             if (rover?.Status == RoverStatus.Enroute || order.RetryHour > now) continue;

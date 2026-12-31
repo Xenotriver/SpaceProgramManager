@@ -3,7 +3,7 @@ using Sim.Campaign;
 
 public partial class Main
 {
-    private void OpenSupply()
+    private void OpenSupply(bool smokeTraffic = false)
     {
         if (_agency is not { } agency || _mode != Mode.Site)
         {
@@ -248,7 +248,10 @@ public partial class Main
         }
         foreach (var unit in body.StoredAt(hex))
             Note(inventory, $"{unit.Kind}   {unit.DesignId}   ·   {unit.Id.ToString("N")[..8]}   ·   {unit.History.Last().Action}");
-        var logistics = Page("Logistics");
+        var traffic = Page("Logistics");
+        BuildTraffic(traffic, Close, ActionButton, Item, amount, hex, smokeTraffic);
+        if (smokeTraffic) tabs.CurrentTab = tabs.GetTabCount() - 1;
+        var logistics = Page("Dispatch");
         var ports = _campaign.TransferPorts().Select(p => p.Hex).Distinct().ToArray();
         OptionButton PortPicker(string caption)
         {

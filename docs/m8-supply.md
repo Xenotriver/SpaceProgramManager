@@ -39,9 +39,30 @@ from v1 through v9 remain archived for use with earlier versions.
 The supply window pauses the clock. A successful command closes the window
 and requests a save. Use F4 again to check the result.
 
+## Logistics centre
+
+Open **F4 → Logistics** at any site to review surface traffic on this body.
+Filter the list by cargo, receiving SOM district and status. Select a row to
+see its carrier, load, stops, next action and time until that step. A blocked
+trip can have an unknown ETA. **Open blockage** takes you to the affected
+store, transfer point or stopped vehicle. Close the window to resume time.
+
+The north-up map fits all matching routes. Arrows mark direction, squares
+mark transfers and amber highlights the selected leg. The selected moving
+vehicle follows its planned track. Other legs connect the booked stops.
+Choose an idle vehicle, destination, resource and quantity to send a direct
+load. Use **Dispatch** for equipment, relay routes, rescues and SOM policies.
+
+P0 has first choice of the next available transfer vehicle. Cycling an
+order's priority affects that shipment. Cycling a queued SOM request changes
+the policy. Cancelling an empty approach or a pending transfer releases the
+reservations and leaves stock at the pickup. Loaded vehicles finish the
+current leg. Remove the SOM target to prevent a new request for the same
+shortage.
+
 ## Surface deliveries
 
-Open **F4 → Logistics** at the destination. Leave both selectors on direct
+Open **F4 → Dispatch** at the destination. Leave both selectors on direct
 for one trip. On Earth with hydrology enabled, build two operational barge
 ports on navigable river banks. Choose **Load barge at** and **Unload barge at**,
 then select a land vehicle at the source. The origin, ports and receiver
@@ -78,7 +99,7 @@ transient cargo never counts towards its own replenishment target.
 
 ## SOM forecasts
 
-In **F4 → Logistics**, choose any surface source or restrict pickups to one
+In **F4 → Dispatch**, choose any surface source or restrict pickups to one
 site. This also applies to combined and return loads. Rail and space freight
 require separate permission. Quantity sets the replenishment target.
 Add materials for planned construction before placing buildings. Placement
@@ -107,7 +128,7 @@ A nearby impact on the Moon or Mars can disable a carrier. One quarter of
 impact target draws represent direct hits at full severity before shielding.
 A vehicle at zero health is destroyed. The last completed route node, including
 the bank or water part, is the rescue point. Closed crossings still trigger
-rerouting and hourly retries. Open **F4 → Logistics** to act.
+rerouting and hourly retries. Open **F4 → Dispatch** to act.
 
 - Repair a disabled carrier in two hours using one depot spare part.
 - Send an idle vehicle with the same terrain mode. Cargo stays on the
@@ -122,7 +143,7 @@ rerouting and hourly retries. Open **F4 → Logistics** to act.
 
 A destroyed carrier retains the catalogue recovery fraction of each resource,
 rounded down for indivisible items. Sealed serial equipment moves intact.
-Logistics lists recent losses by shipment or facility. A transit loss shrinks
+Dispatch lists recent losses by shipment or facility. A transit loss shrinks
 all outstanding holds together. SOM can replace the missing quantity even
 when surviving cargo still covers the reorder minimum.
 
@@ -137,7 +158,7 @@ eight outstanding part orders per body.
 
 **F4 → Inventory** lists available equipment by design and short serial number.
 To move one item, park an empty rover or barge at the origin and open
-**F4 → Logistics** at the destination. Select the vehicle and serial number.
+**F4 → Dispatch** at the destination. Select the vehicle and serial number.
 This uses the normal surface route, travel and handling times. The packed
 volume estimate is one litre per kg. A rover can carry 500 kg and a barge
 10,000 kg. Oversized vehicles must be assembled at the launch site.
@@ -361,7 +382,6 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 - C0 covers the founding supply loop. Individual equipment transfers
   currently use surface routes only. Long campaign balance belongs to C5.
-- C1 still needs the multi-site logistics centre and flow map.
 - C2 uses contracted freight with fixed mass and volume ceilings, estimated
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain

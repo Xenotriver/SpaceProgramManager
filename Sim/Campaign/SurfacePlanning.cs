@@ -171,7 +171,10 @@ public sealed partial class CampaignState
                 var amount = BatchSize(Resources.Catalogue[back.Resource],
                     ReceivingLimit(source, back.Resource, Math.Min(stock, Forecast(back).Needed)), kg, litres);
                 if (amount > 0 && Ship(rover.Id, SurfaceRegion(source.Hex), source.Hex, back.Resource, amount).Success)
+                {
+                    body.Surface[^1].Priority = Math.Clamp(back.Priority, 0, 4);
                     return true;
+                }
             }
         }
         var items = new Dictionary<string, double> { [d.Resource] = quote.Amount };
@@ -189,6 +192,7 @@ public sealed partial class CampaignState
                 items.Remove(extra.Resource);
         }
         return DispatchCargo(rover.Id, SurfaceRegion(d.Hex), d.Hex, items, Inventory.Mass(items),
-            Inventory.Volume(items), 0, 0, sourceHex: source.Hex, routing: d.Routing, selectedPorts: quote.Ports).Success;
+            Inventory.Volume(items), 0, 0, sourceHex: source.Hex, routing: d.Routing, selectedPorts: quote.Ports,
+            priority: d.Priority).Success;
     }
 }

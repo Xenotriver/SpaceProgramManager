@@ -109,6 +109,15 @@ public class SupplyRiverTransferTests
             capacity["metals"]++;
             Finish(state, sim, body);
 
+            var cancelled = root.Load(agency.Fingerprints);
+            var cancelState = new CampaignState(world, registry);
+            cancelState.EnableHydrology(cancelled.RiverDataset!);
+            cancelState.RestoreMeta(shard.LoadMeta(fingerprint));
+            new AgencySimulation(cancelled, new Dictionary<string, CampaignState> { ["earth"] = cancelState });
+            Assert.True(cancelState.CancelSurface(id));
+            Assert.Equal(30, cancelled.Body("earth").At(first)!.Available("metals"));
+            Assert.All(cancelled.Body("earth").Inventories(), store => Assert.Empty(store.Holds));
+
             var loaded = root.Load(agency.Fingerprints);
             var restored = new CampaignState(world, registry);
             restored.EnableHydrology(loaded.RiverDataset!);

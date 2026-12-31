@@ -15,6 +15,13 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C1.5 Logistics centre (additive v10)
+
+Missing surface shipment `priority` defaults to P2, preserving the original
+list order on ties. Accept P0 through P4. Filters, map geometry and selection
+are transient. Cancelling a pending pickup releases its input hold and all
+remaining output holds together. It never issues the cargo.
+
 ### M8.C1.4 Surface rescue (additive v10)
 
 Missing `rescue` means normal transport. A disabled carrier still owns the

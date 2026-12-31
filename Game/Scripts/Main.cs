@@ -399,7 +399,17 @@ public partial class Main : Node2D
             }
         }
 
-        if (HasArgument("--supply"))
+        if (!skipCli && HasArgument("--smoke-logistics"))
+        {
+            if (!PrepareTrafficSmoke())
+            {
+                GD.PushError("logistics smoke requires a fresh unsaved land site and frame budget");
+                GetTree().Quit(1);
+                return;
+            }
+            OpenSupply(smokeTraffic: true);
+        }
+        else if (HasArgument("--supply"))
             OpenSupply();
 
         if (HasArgument("--map"))

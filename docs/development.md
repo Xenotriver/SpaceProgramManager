@@ -749,6 +749,9 @@ check that regression rates have not increased.
 
 Use F4 on a site or run the CI smoke with
 `--body=earth --view=site --region=590500691156402175 --hex=61 --supply --supply-ledger`.
+Replace `--supply --supply-ledger` with `--smoke-logistics --fresh --nosave
+--frame-budget=20 --frames=30` to check the delayed filter and delivery
+after storage reopens. Look for `logistics: delayed delivery resumed`.
 Run the supply tests and optional Release workload with the synthetic
 Earth bake available in SPM_DATA.
 

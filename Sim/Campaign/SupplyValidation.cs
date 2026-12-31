@@ -103,7 +103,7 @@ public sealed partial class AgencyCampaign
                 if (s == null || s.Id == Guid.Empty || !ids.Add(s.Id) || !ValidHex(key, s.Origin)
                     || !ValidHex(key, s.Hex) || s.Origin == s.Hex || !Valid(s.RetryHour)
                     || s.Region != (ulong)HexGrid.Region(new H3Index(s.Hex), Fingerprints[key].RegionResolution)
-                    || !Enum.IsDefined(s.Routing) || s.Ports == null || s.Ports.Length is not (0 or 2)
+                    || s.Priority is < 0 or > 4 || !Enum.IsDefined(s.Routing) || s.Ports == null || s.Ports.Length is not (0 or 2)
                     || s.Ports.Length > 0 && (key != "earth" || RiverDataset == null
                         || s.Ports.Any(p => p == null || !ValidHex(key, p.Hex) || p.Hex == s.Hex
                             || p.Hex == s.Origin || p.Land < 0 || p.Water < 0 || p.Water == p.Land)

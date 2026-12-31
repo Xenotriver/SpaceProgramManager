@@ -56,16 +56,18 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented. [Vehicle rescue](m8-supply.md#surface-rescue) covers repairs,
   relief vehicles, loss accounting and local salvage. `SupplyRescueTests`
   checks interrupted rescue, safe positions and replenishment after loss.
+- [M8.C1.5 · Logistics centre](https://github.com/Xenotriver/SpaceProgramManager/issues/59)
+  implemented. The [traffic map](m8-supply.md#logistics-centre) covers
+  dispatch, queued stock, transfer priority and delayed delivery navigation.
 
 ### M8 integration order
 
-All six C0 tasks (#49–54) and C1.1–4 (#55–58) are implemented.
+All six C0 tasks (#49–54) and all five C1 tasks (#55–59) are implemented.
 Track dependencies by package to keep the current supply
 loop playable during development.
 
 | Package | Next dependency |
 |---|---|
-| Surface transport #59 | The logistics centre and flow map can now use forecasts and rescue status. |
 | Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
 | Power #60–64 and industry #65–69 | Terrain generation and geology can start independently. Line work uses C0.4. Industrial planning can use forecasts and still needs automated power and recipes. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
