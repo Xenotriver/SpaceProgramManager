@@ -3,7 +3,7 @@ using Sim.Campaign;
 
 public partial class Main
 {
-    private void OpenSupply(bool smokeTraffic = false)
+    private void OpenSupply(bool smokeTraffic = false, ulong? powerFocus = null)
     {
         if (_agency is not { } agency || _mode != Mode.Site)
         {
@@ -73,6 +73,8 @@ public partial class Main
         {
             if (e is InputEventKey { Keycode: Key.Escape, Pressed: true }) Close();
         };
+        int powerTab = -1;
+        ulong powerSite = powerFocus ?? hex;
         Button ActionButton(Container page, string title, Func<bool> execute)
         {
             var button = new Button { Text = title };
@@ -86,7 +88,9 @@ public partial class Main
                 }
                 _campaign.Meta.Credits = agency.Credits;
                 var saved = !saving || _campaignService.SaveSimulation();
+                bool refreshPower = tabs.CurrentTab == powerTab;
                 Close();
+                if (refreshPower) Callable.From(() => OpenSupply(powerFocus: powerSite)).CallDeferred();
                 _shell.PushToast(saved ? "Supply updated" : "Supply changed. Save failed.");
             };
             return button;
@@ -422,80 +426,18 @@ public partial class Main
         foreach (var s in agency.Delivered.Where(s => s.Terminal == null).Reverse().Take(8))
             Note(freight, $"Delivered   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
         var energy = Page("Power");
-        if (body.Depot.Hex != 0)
+        powerTab = tabs.GetTabCount() - 1;
+        var smokePower = HasArgument("--smoke-power") && HasArgument("--fresh") && HasArgument("--nosave") && _frameBudgetEnabled;
+        if (smokePower) PreparePowerSmoke(body);
+        // Avoid projecting every circuit when opening an unrelated supply page.
+        tabs.TabChanged += index =>
         {
-            var forecast = new Button { Text = "Forecast power for this circuit" };
-            var result = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-            energy.AddChild(forecast);
-            energy.AddChild(result);
-            void Forecast()
-            {
-                if (_campaign.ForecastPower(hex) is not { } f) return;
-                var horizon = f.SolarReturns ? "Solar generation resumes" : "One local day ends";
-                var lines = new List<string>
-                {
-                    $"{horizon} in {f.EndHour - f.StartHour:N2} h · {agency.EpochUtc.AddHours(f.EndHour):dd MMM yyyy HH:mm}",
-                    $"Demand {f.RequestedKwh:N2} kWh · unserved {f.UnservedKwh:N2} kWh · stored {f.InitialKwh:N2} → {f.FinalKwh:N2} kWh"
-                };
-                foreach (var p in f.Priorities.Where(p => p.DemandKw > 0))
-                {
-                    var risk = p.FirstShortageHour is { } time
-                        ? $"first shortage in {time - f.StartHour:N2} h · {agency.EpochUtc.AddHours(time):dd MMM HH:mm}"
-                        : "supplied throughout";
-                    lines.Add($"P{p.Priority} · {p.DemandKw:N2} kW · {risk}");
-                }
-                lines.Add("Assumes current loads and committed line work. Excludes new events.");
-                result.Text = string.Join("\n", lines);
-            }
-            forecast.Pressed += Forecast;
-            if (smokeTraffic) Forecast();
-        }
-        if (_campaign.Jurisdiction().TryGetValue(region, out var district) &&
-            _campaign.BudgetFor(district.OfficeId) is { } budget)
-        {
-            var power = budget.Power ?? new PowerReserve();
-            var enabled = new CheckBox { Text = $"Allow SOM reserve control · {(district.Active ? "active district" : "district suspended")}",
-                ButtonPressed = budget.Power != null };
-            energy.AddChild(enabled);
-            var reserve = Number(energy, "Minimum reserve (%)", power.ReservePercent, 99, 1);
-            var resume = Number(energy, "Resume all priorities above reserve (%)", power.ResumePercent, 100, 2);
-            var protect = Number(energy, "Protect P0 through priority", power.ProtectedThrough, 3);
-            Note(energy, "P4 stops first. Only protected loads can use the emergency reserve. Set resume above minimum.");
-            ActionButton(energy, "Apply to SOM district", () => _campaign.SetPowerReserve(district.OfficeId,
-                enabled.ButtonPressed ? new PowerReserve((int)reserve.Value, (int)resume.Value, (int)protect.Value) : null).Success);
-        }
-        foreach (var d in body.Grid.Decisions.AsEnumerable().Reverse().Take(5))
-            Note(energy, $"{agency.EpochUtc.AddHours(d.Hour):dd MMM HH:mm} · SOM · {d.Hex} · {d.Reason} · {d.ChargeKwh:N1} kWh · " +
-                (d.FromPriority is { } p ? $"restrict P{p}–P4" : "restrictions lifted"));
-        var history = body.Grid.History;
-        if (history.Count > 0)
-        {
-            var browse = new HBoxContainer();
-            energy.AddChild(browse);
-            browse.AddChild(new Label { Text = $"Power history · {key.ToUpperInvariant()} · intervals back" });
-            var offset = new SpinBox { MaxValue = history.Count - 1, Step = 1 };
-            browse.AddChild(offset);
-            var sample = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-            energy.AddChild(sample);
-            void ShowSample(double back)
-            {
-                var h = history[^(1 + (int)back)];
-                sample.Text = $"{agency.EpochUtc.AddHours(h.Start):dd MMM HH:mm} – {agency.EpochUtc.AddHours(h.End):dd MMM HH:mm} · " +
-                    $"mean output {h.GenerationKw:N2} kW · demand {h.DemandKw:N2} kW · served {h.ServedKw:N2} kW\n" +
-                    $"Energy (kWh) · generated {h.GeneratedKwh:N2} · delivered {h.ServedKwh:N2} / {h.RequestedKwh:N2} · stored {h.StoredKwh:N2}\n" +
-                    $"Line input {h.TransferredKwh:N2} kWh · line losses {h.LineLossKwh:N2} kWh · battery losses {h.BatteryLossKwh:N2} kWh";
-            }
-            offset.ValueChanged += ShowSample;
-            ShowSample(0);
-        }
-        foreach (var panel in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
-        {
-            if (_campaign.SolarAt(panel) is not { } sun) continue;
-            var light = sun.Night ? "Night" : sun.Shaded ? "Terrain shadow" : "Direct sun";
-            Note(energy, $"{panel.DefId} · {panel.Operation} · {light} · {sun.OutputKw:N2} kW\n" +
-                $"Sun {sun.Elevation:N1}° · bearing {sun.Azimuth:N1}° · horizon {sun.Horizon:N1}°\n" +
-                $"Clear sky {sun.ClearSkyKw:N2} kW · terrain −{sun.TerrainLossKw:N2} · weather −{sun.WeatherLossKw:N2} · damage −{sun.DamageLossKw:N2} kW");
-        }
+            if (index != powerTab || energy.GetChildCount() != 0) return;
+            if (body.Depot.Hex != 0)
+                BuildPower(energy, powerSite, site => powerSite = site, ActionButton, Number, smokePower);
+            else Note(energy, "Found a depot to activate the power grid.");
+        };
+        if (powerFocus != null || smokePower) tabs.CurrentTab = powerTab;
         var industry = Page("Industry");
         var deposit = _campaign.Prospect(hex);
         Note(industry, deposit.Survey switch
@@ -507,41 +449,7 @@ public partial class Main
         if (deposit.Survey < 2)
             ActionButton(industry, deposit.Survey == 0 ? "Survey with a local rover or lab" : "Analyze with a local lab",
                 () => _campaign.Survey(hex));
-        if (store != null)
-        {
-            if (body.Grid.Batteries.TryGetValue(hex, out var battery))
-            {
-                Note(energy, $"Battery  {battery.EnergyKwh:N1} / {battery.CapacityKwh:N0} kWh  ·  {battery.MaxKw} kW");
-                ActionButton(energy, "Expand storage by 1,000 kWh · 50,000 credits", () => agency.InstallBattery(key, hex));
-            }
-            else ActionButton(energy, "Install 1,000 kWh battery · 50,000 credits", () => agency.InstallBattery(key, hex));
-            static string Terms(LineWork work)
-            {
-                var bill = LineBill.For(work);
-                return $"{bill.Hours} h · {bill.Credits:N0} cr · {bill.Metals} metals" +
-                    (bill.Electronics == 0 ? "" : $" · {bill.Electronics} electronics");
-            }
-            foreach (var neighbor in Sim.Hex.HexGrid.Neighbors(tile.Cells[_siteParentOrdinal]).Select(n => (ulong)n))
-                if (body.At(neighbor) != null && !_campaign.Connections.Any(c => c.Active &&
-                    (c.A == hex && c.B == neighbor || c.B == hex && c.A == neighbor)) && !body.Grid.Links.Any(l =>
-                    l.A == hex && l.B == neighbor || l.A == neighbor && l.B == hex))
-                    ActionButton(energy, $"Connect {neighbor} · {Terms(LineWork.Build)}", () => agency.ConnectPower(key, hex, neighbor));
-            foreach (var link in body.Grid.Links.Where(l => l.A == hex || l.B == hex))
-            {
-                var status = link.Work != LineWork.None ? $"{link.Work} · {link.RemainingHours:N2} h left"
-                    : link.Fault != LineFault.None ? $"Failed · {link.Fault}" : link.Online ? "Online" : "Switched off";
-                Note(energy, $"L{link.Level} · {link.A} ↔ {link.B} · {status}\n" +
-                    $"{link.FlowKw:N1} / {link.MaxKw:N0} kW · {link.Loss:P1} loss · service in {link.ServiceHours:N1} h · materials at {link.A}");
-                ActionButton(energy, link.Offline ? "Close switch" : "Open switch",
-                    () => { link.Offline = !link.Offline; return true; });
-                foreach (var work in new[] { LineWork.Service, LineWork.Repair, LineWork.Upgrade })
-                    if (link.CanStart(work))
-                        ActionButton(energy, $"{work} · {Terms(work)}", () => agency.StartLineWork(key, link, work));
-            }
-        }
         var connectors = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
-        foreach (var c in connectors)
-            Note(energy, $"Module → {(c.A == hex ? c.B : c.A)} · {(c.Active ? $"production connected · auto power {c.FlowKw:F1} kW" : "inactive")}");
         var stores = _campaign.ProductionStores(hex).ToArray();
         Note(industry, $"Production access · {stores.Length} storage locations");
         if (stores.Length > 0 || connectors.Length > 0 || store != null)
@@ -549,14 +457,6 @@ public partial class Main
             Note(industry, "Build a miner or ice extractor for automatic collection. Select a batch at a smelter below.");
             foreach (var building in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
             {
-                Note(energy, $"{building.DefId}   {building.Status}   {building.StatusReason}");
-                if (_campaign.Registry.TryGet(building.DefId, out var def) && def is { PowerKw: > 0 })
-                {
-                    bool manual = body.Grid.Priorities.TryGetValue(building.Id, out int priority);
-                    if (!manual) priority = CampaignState.DefaultPowerPriority(building, def);
-                    ActionButton(energy, $"Power priority · {(manual ? "" : "Auto ")}P{priority} · cycle",
-                        () => { body.Grid.Priorities[building.Id] = (priority + 1) % 5; return true; });
-                }
                 if (building.DefId != "smelter") continue;
                 if (body.Orders.TryGetValue(building.Id, out var job) && job.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled))
                     ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(stores, body));

@@ -20,6 +20,7 @@ public sealed partial class PowerGrid
     private readonly Dictionary<ulong, List<PowerLink>> _adjacent = [];
     private readonly Dictionary<ulong, double> _available = [];
     private readonly Dictionary<ulong, double> _discharged = [];
+    internal PowerTrace? Trace { get; init; }
     private double _hours;
     private bool _hasGeneration;
     private IReadOnlyList<ModuleConnection>? _connectors;
@@ -39,6 +40,7 @@ public sealed partial class PowerGrid
     {
         if (hours <= 0 || !double.IsFinite(hours)) throw new ArgumentOutOfRangeException(nameof(hours));
         _hours = hours;
+        _rejectedTiers.Clear();
         foreach (var hex in Reserves.Keys) SettleReserve(hex, Batteries[hex], startHour);
         _discharged.Clear();
         _available.Clear();
@@ -85,9 +87,15 @@ public sealed partial class PowerGrid
     public bool Supply(ulong target, double kw, int priority = 0)
     {
         ReserveLimited = false;
+        _limitedSources.Clear();
         if (!double.IsFinite(kw) || kw < 0 || _hours <= 0) return false;
         _requestedKw += kw;
-        if (!TrySupply(target, kw, priority)) return false;
+        if (!TrySupply(target, kw, priority))
+        {
+            foreach (var hex in _limitedSources)
+                _rejectedTiers[hex] = Math.Min(priority, _rejectedTiers.GetValueOrDefault(hex, 4));
+            return false;
+        }
         _servedKw += kw;
         return true;
     }
@@ -160,7 +168,11 @@ public sealed partial class PowerGrid
                 amount *= 1 - link.Loss;
             }
             if (kw > 1e-9) continue;
-            foreach (var (edge, flow) in flows) edge.FlowKw += flow;
+            foreach (var (edge, flow) in flows)
+            {
+                Trace?.Transfer(edge, parent.TryGetValue(edge.A, out var hop) && ReferenceEquals(hop.Link, edge), flow);
+                edge.FlowKw += flow;
+            }
             foreach (var draw in draws)
             {
                 if (!draw.Battery) _available[draw.Hex] -= draw.Amount;
@@ -173,6 +185,7 @@ public sealed partial class PowerGrid
             }
             return true;
         }
+        Trace?.Rejected(target, parent, flows);
         return false;
     }
 

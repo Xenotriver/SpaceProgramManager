@@ -73,17 +73,20 @@ scenarios and scale measurements. GitHub issue #21 is closed.
 - [M8.C3.4 · SOM reserve control](https://github.com/Xenotriver/SpaceProgramManager/issues/63)
   implemented. [District permissions](m8-supply.md#som-power-reserves)
   protect emergency power through staged load shedding and a separate restart threshold.
+- [M8.C3.5 · Power network map](https://github.com/Xenotriver/SpaceProgramManager/issues/64)
+  implemented. [F4 → Power](m8-supply.md#power-network-map) shows current
+  dispatch, overloads, affected installations, remote commands and history.
 
 ### M8 integration order
 
-All six C0 tasks (#49–54) and all five C1 tasks (#55–59) are implemented.
+C0 (#49–54), C1 (#55–59) and C3 (#60–64) are implemented.
 Track dependencies by package to keep the current supply
 loop playable during development.
 
 | Package | Next dependency |
 |---|---|
 | Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
-| Power #64 and industry #65–69 | The power map (#64) and geology (#65) can start independently. Industrial planning can use forecasts and still needs automated power and recipes. |
+| Industry #65–69 | Start with geology (#65). Industrial planning can reuse forecasts and SOM reserve controls. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)

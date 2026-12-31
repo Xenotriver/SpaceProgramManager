@@ -58,6 +58,8 @@ public sealed partial class PowerGrid
 {
     public const int DecisionLimit = 100;
     public List<ReserveDecision> Decisions { get; init; } = [];
+    private readonly HashSet<ulong> _limitedSources = [];
+    private readonly Dictionary<ulong, int> _rejectedTiers = [];
     internal Dictionary<ulong, PowerReserve> Reserves { get; } = [];
     [JsonIgnore] public bool ReserveLimited { get; private set; }
 
@@ -80,7 +82,11 @@ public sealed partial class PowerGrid
         var available = Output(cell.EnergyKwh);
         if (!Reserves.TryGetValue(hex, out var policy) || priority <= policy.ProtectedThrough) return available;
         var permitted = policy.Cutoff(cell) <= priority ? 0 : Output(Math.Max(0, cell.EnergyKwh - policy.Floor(cell, priority)));
-        ReserveLimited |= permitted < available;
+        if (permitted < available)
+        {
+            ReserveLimited = true;
+            _limitedSources.Add(hex);
+        }
         return permitted;
     }
 
@@ -88,6 +94,10 @@ public sealed partial class PowerGrid
     {
         var policy = Reserves.GetValueOrDefault(hex);
         var next = policy?.Cutoff(cell);
+        // A whole load may have been rejected just above its floor. Keep the
+        // tier off through a small recharge instead of cycling every tick.
+        if (policy != null && cell.EnergyKwh < policy.Restart(cell) && _rejectedTiers.TryGetValue(hex, out int tier))
+            next = Math.Min(next ?? tier, tier);
         if (next == cell.RestrictedFrom) return;
         var reason = policy == null || cell.RestrictedFrom <= policy.ProtectedThrough ? ReserveReason.PolicyChanged
             : next == null ? ReserveReason.Recharged : ReserveReason.LowCharge;

@@ -343,6 +343,30 @@ Open its delivery site to arrange transport. Match the short order ID to the
 terminal queue. Reopening the ledger refreshes the same shortage until the
 material is available.
 
+## Power network map
+
+Open **F4 → Power** from any site on the body. The diagram covers all
+developed regions, including settlements running in the background. Select
+a numbered site or a line on the map or use the two lists. **Local** fits
+the selected site and its neighbours when distant sites crowd the map.
+
+- G marks generators, L marks loads and B marks batteries. An amber ring
+  means the site has no online path to the depot. A separate circuit may
+  still supply itself. Red lettering indicates unmet demand.
+- Arrows follow power delivery. Dashed lines are offline. A red line
+  blocked at least one whole load. Select it to see the rating, committed
+  flow, loss rate, lost kW and the installations supplied or blocked.
+  A rejected draw can leave actual flow at zero.
+- Select a store to build to a neighbour or expand battery capacity.
+  Select a manual line for switching, repair, service and upgrades.
+  At any site, cycle a load's priority or restore its automatic priority,
+  inspect solar output, change district permissions or forecast its circuit.
+- The current balance projects a 15-minute dispatch at the current sun
+  angle on a private copy. It reflects completed work and switch changes
+  immediately. The charts below show past mean generation, demand and
+  delivery in kW and stored energy in kWh. A partial interval can include
+  time before a repair. Close F4 to resume the simulation.
+
 ## SOM power reserves
 
 At a claimed site in **F4 → Power**, enable reserve control, choose a
@@ -472,7 +496,6 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C3 needs network map controls.
 - C4 needs atmospheric collection, research gates, geology calibration,
   region survey maps, industrial cost reports and longer autonomy tests.
   The current smelter hosts multiple processes.

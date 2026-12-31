@@ -43,7 +43,7 @@ public class SupplyPowerReserveTests
         Assert.Equal(grid.Decisions.Single(), restored.Decisions.Single());
         var shard = new CampaignStore(Path.Combine(s.Fixture.Root, "shard"));
         shard.SaveRegion(s.Region, s.State.Buildings(s.Region));
-        var loaded = s.Fixture.CreateCampaign(s.World);
+        var loaded = new CampaignState(s.World, s.State.Registry);
         loaded.InstallRegion(shard.LoadRegion(s.Region), s.World.GetRegion(s.Region));
         Assert.Equal(new PowerReserve(20, 40, 0), loaded.BudgetFor(s.Office.Id)!.Power);
 
@@ -108,6 +108,22 @@ public class SupplyPowerReserveTests
     }
 
     [Fact]
+    public void WholeLoadRejectedAboveItsFloorWaitsForRestart()
+    {
+        using var s = new Station();
+        var cell = s.Body.Grid.Batteries[s.Home];
+        Assert.True(s.State.SetPowerReserve(s.Office.Id, new()).Success);
+        cell.EnergyKwh = 34.4;
+        s.Sim.Advance(.25);
+        Assert.True(cell.EnergyKwh > 100.0 / 3);
+        Assert.Equal(4, cell.RestrictedFrom);
+        cell.EnergyKwh = 39;
+        s.Sim.Advance(.25);
+        Assert.Equal("SOM power reserve", s.RemoteLoad.StatusReason);
+        Assert.Single(s.Body.Grid.Decisions);
+    }
+
+    [Fact]
     public void LowerPriorityTiersShedEarlierAndRevocationReleasesAllLoads()
     {
         using var s = new Station();
@@ -153,7 +169,7 @@ public class SupplyPowerReserveTests
                 MakeDef("life", powerKw: 1) with { Category = BuildingCategory.LifeSupport },
                 MakeDef("storage_warehouse", powerKw: 1), MakeDef("manual", powerKw: 1),
                 MakeDef("comms_relay", powerKw: 1), MakeDef("remote", powerKw: 1) };
-            State = Fixture.CreateCampaign(World, defs);
+            State = new CampaignState(World, new BuildingRegistry(defs)) { Reliability = new(0) };
             Sim = new(Agency, new Dictionary<string, CampaignState> { ["earth"] = State });
             foreach (var (def, cell) in defs.Zip(LocalGrid.Cells))
                 Assert.True(State.TryPlace(def, tile, def.Id == "remote" ? neighbor : Fixture.CenterOrdinal, cell).Success);

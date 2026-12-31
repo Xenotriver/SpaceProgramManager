@@ -31,6 +31,7 @@ Use [SOM forecasts](docs/m8-supply.md#som-forecasts) to plan construction
 stock and check time to depletion. For [stranded cargo](docs/m8-supply.md#surface-rescue),
 repair the carrier, send a replacement or recover materials locally.
 Build, isolate and repair [transmission lines](docs/m8-supply.md#transmission-lines) between neighbouring stores.
+Select a site or overloaded line on the [power map](docs/m8-supply.md#power-network-map) to see affected loads and manage remote circuits.
 Check [solar generation](docs/m8-supply.md#solar-generation) in **F4 → Power** for night, terrain shadows, weather and damage.
 Browse past energy use and [forecast shortages](docs/m8-supply.md#power-history-and-forecast) by priority through the next sunrise.
 Authorize [SOM power reserves](docs/m8-supply.md#som-power-reserves) to protect life support and radio links during shortages.

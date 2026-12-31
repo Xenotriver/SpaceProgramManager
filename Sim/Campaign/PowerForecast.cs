@@ -20,15 +20,9 @@ public sealed partial class CampaignState
         var panels = new List<(ulong Region, ulong Hex, BuildingInstance Panel, BuildingDef Def)>();
         var steady = new Dictionary<ulong, double>();
         var demand = new double[5];
-        foreach (var region in _developed)
-        foreach (var b in Buildings(region))
+        foreach (var (region, hex, b, def, enabled) in PowerAssets())
         {
-            var hex = (ulong)b.ParentHex;
-            if (!sites.Contains(hex) || b.Paused || b.Capacity <= 0 ||
-                b.Status is not (BuildingStatus.Operational or BuildingStatus.Idle) ||
-                b.StatusReason == "maintenance unpaid" || !_registry.TryGet(b.DefId, out var def) || def == null ||
-                b.DefId == EngineFactoryState.BuildingId && !HasEngineOrders(b)) continue;
-            def = b.Span?.Scale(def) ?? def;
+            if (!enabled || !sites.Contains(hex)) continue;
             if (def.PowerKw > 0)
             {
                 var priority = body.Grid.Priorities.GetValueOrDefault(b.Id, DefaultPowerPriority(b, def));
@@ -93,16 +87,12 @@ public sealed partial class CampaignState
         // Include committed work, but never let a derived cable bypass a
         // switched-off or failed manual connection between the same sites.
         var candidates = new List<PowerLink>();
-        var manual = new HashSet<(ulong, ulong)>();
-        foreach (var line in original.Links)
+        foreach (var route in PowerRoutes(original))
         {
-            manual.Add((Math.Min(line.A, line.B), Math.Max(line.A, line.B)));
-            if (!line.Offline && (line.Fault == LineFault.None || line.Work == LineWork.Repair))
-                candidates.Add(line with { FlowKw = 0 });
+            var line = route.Link;
+            if (route.Automatic ? route.Online : !line.Offline && (line.Fault == LineFault.None || line.Work == LineWork.Repair))
+                candidates.Add(line with { FlowKw = 0, Offline = false });
         }
-        foreach (var module in Connections)
-            if (module.Active && !manual.Contains((Math.Min(module.A, module.B), Math.Max(module.A, module.B))))
-                candidates.Add(new(module.A, module.B, module.Cable.MaxKw, module.Cable.Loss));
 
         var neighbors = new Dictionary<ulong, List<ulong>>();
         void Join(ulong from, ulong to)
@@ -122,8 +112,7 @@ public sealed partial class CampaignState
         while (queue.TryDequeue(out var hex))
         {
             if (original.Batteries.TryGetValue(hex, out var cell))
-                copy.Batteries[hex] = new() { CapacityKwh = cell.CapacityKwh, EnergyKwh = cell.EnergyKwh,
-                    MaxKw = cell.MaxKw, Efficiency = cell.Efficiency, RestrictedFrom = cell.RestrictedFrom };
+                copy.Batteries[hex] = CopyBattery(cell);
             if (neighbors.TryGetValue(hex, out var others))
                 foreach (var other in others)
                     if (circuit.Add(other)) queue.Enqueue(other);
