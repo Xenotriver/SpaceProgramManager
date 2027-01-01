@@ -59,7 +59,7 @@ public static class BuildingCatalogue
                 PowerKw = 5,
                 ThroughputPerHour = new Dictionary<string, double> { ["co2_scrubbed"] = 250 },
                 MaintenancePerHour = new Dictionary<string, double> { ["credits"] = 12, ["chemicals"] = .05 },
-                VisualKey = "air_reclaimer",
+                VisualKey = Co2Collector,
                 FootprintColor = "#62BFD888"
             })
             .ToArray();

@@ -2337,23 +2337,25 @@ public partial class Main : Node2D
         var places = ArgumentValues("--place").ToArray();
         if (_mode == Mode.Site)
         {
-            // Site view uses axial coordinates: --place=q,r[,building-id]. Repeating the flag
+            // Site view uses axial coordinates: --place=q,r[,building-id[,layout]]. Repeating the flag
             // places several installations in the same site in order.
             foreach (var place in places)
             {
                 var parts = place.Split(',');
-                if (parts.Length is 2 or 3
+                var size = ModelSize.Medium;
+                if (parts.Length is 2 or 3 or 4
+                    && (parts.Length != 4 || Enum.TryParse(parts[3], true, out size) && Enum.IsDefined(size))
                     && int.TryParse(parts[0], out var q)
                     && int.TryParse(parts[1], out var r))
                 {
-                    if (parts.Length == 2 || _siteView.SetActiveBuilding(parts[2]))
+                    if (parts.Length == 2 || _siteView.SetActiveBuilding(parts[2], size))
                         _siteView.PlaceAt(q, r);
                     else
                         GD.PushWarning($"Unknown building id: {parts[2]}");
                 }
                 else
                 {
-                    GD.PushWarning($"Invalid site placement '--place={place}' (expected q,r[,building-id])");
+                    GD.PushWarning($"Invalid site placement '--place={place}' (expected q,r[,building-id[,layout]])");
                 }
             }
         }
@@ -4157,7 +4159,8 @@ public partial class Main : Node2D
                 ? new Color(0.85f, 0.85f, 0.92f)
                 : Color.FromHtml(active.FootprintColor);
             DrawRect(new Rect2(PanelLeft + 18, PanelTop + 112, 12, 12), color);
-            DrawString(_font, new Vector2(PanelLeft + 38, PanelTop + 123), active.DisplayName,
+            var title = BuildingAssets.HasSizes(active.Id) ? $"{active.DisplayName} · {active.ModelSize}" : active.DisplayName;
+            DrawString(_font, new Vector2(PanelLeft + 38, PanelTop + 123), title,
                 HorizontalAlignment.Left, -1, 13, AccentText);
             DrawString(_font, new Vector2(PanelLeft + 18, PanelTop + 146),
                 $"{FootprintHexes(active)} local cell(s) · , / . cycle ({_siteView.BuildingChoiceCount})",

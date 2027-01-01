@@ -58,7 +58,7 @@ inputs still apply. Other purchases retain their usual costs.
 
 After building, open `Game/ModelLab.tscn` in Godot .NET and press **F6**, or run
 `godot-mono --path Game res://ModelLab.tscn` from the repository root.
-The default **Buildings** library contains 45 model sets. **1–4** select the
+The default **Buildings** library contains 63 model sets. **1–4** select the
 four work stages, **5** shows the completed structure and **↑ / ↓** switch LOD.
 Both selectors preserve the camera. The info line includes triangle counts.
 No separate asset directory, bake or save is required.
@@ -113,6 +113,19 @@ with Blender 5.2 and Godot .NET.
 dotnet build SpaceProgramManager.slnx
 & $godot --headless --path Game res://ModelLab.tscn -- --check-buildings
 ```
+
+New buildings use three layouts by default. Keep the simulation ID as the
+medium model stem and append `_small` and `_large` for the other two. The
+single-layout list in `BuildingAssets` preserves older installations.
+Register a recipe in `tools/building_models/industry.py` for an installation
+on a standard hex deck. Each stage places components in metres and the same
+recipe supplies the finished building. Keep all six sockets aligned across
+layouts. Model Lab checks all three layouts, the build tabs and each mesh.
+
+For the comparison sheet, run the Blender catalogue command above with
+`-- --industry` appended. It renders `output/Industry.png`. Use `-- --plants`
+instead for an editable `output/Industry.blend` containing the 18 industrial
+layouts with all 360 GLBs. Neither operation needs the external kit.
 
 The builder keeps original LOD0 files and the three existing hand-authored
 LOD sets. It assembles construction components, adds temporary equipment and
@@ -218,7 +231,7 @@ $siteShot = 'C:\Users\xenot\AppData\Local\Temp\opencode\spm\site.png'
 | `--rot=<deg>` | Persistent isometric yaw shared by colony and area views, quantised to the nearest 60°. Flat views store it without drawing it. |
 | `--relief=<scale>` | Colony or isometric-area relief exaggeration (default `1.0`). |
 | `--active=<defId>` | Building definition to place. Requires `--view=site`. |
-| `--place=<q>,<r>[,<building-id>]` | Place at a local grid cell, optionally selecting the building by id. Repeat for more installations; requires `--view=site`. |
+| `--place=<q>,<r>[,<building-id>[,<layout>]]` | Place at a local grid cell in Site View. Pass small, medium or large for modular layouts. Repeat for additional installations. |
 | `--route=<from>,<to>` | Plan a rover route between two fine-hex ordinals in the region view. Logs the leg count, distance in km and travel hours or an unreachable result. Reverse the ordinals to compare directed grades. |
 | `--dispatch=<rover-id>,<region>,<hex>` | Send a rover along a planned cross-region route. |
 | `--drill=<region>` | Dev hook: call the AreaView left-click handler for a region (opens the true region view). |

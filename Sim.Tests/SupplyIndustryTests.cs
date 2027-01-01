@@ -222,6 +222,30 @@ public class SupplyIndustryTests
         Assert.Equal(24, save.Load(s.Agency.Fingerprints).Body("earth").Demands.Single().DeadlineHour);
     }
 
+    [Fact]
+    public void LayoutSurvivesSiteAndRegionalPlacementWithoutChangingTheRecipeOrCost()
+    {
+        using var s = new Site();
+        var tile = s.World.GetRegion(s.Region);
+        var def = s.State.Registry["workshop"];
+        var before = s.State.Meta.Credits;
+        Assert.True(s.State.TryPlace(def with { ModelSize = ModelSize.Small },
+            tile, s.Fixture.CenterOrdinal, new(2, 0)).Success);
+        var large = def with { ModelSize = ModelSize.Large };
+        var neighbour = s.Fixture.NeighborOrdinals.First();
+        Assert.True(s.State.RegionPlacement(large, tile, neighbour, preview: true).Success);
+        Assert.True(s.State.RegionPlacement(large, tile, neighbour).Success);
+        Assert.Equal(before - 2 * def.Cost["credits"], s.State.Meta.Credits);
+        var store = new CampaignStore(Path.Combine(s.Fixture.Root, "layout"));
+        store.SaveRegion(s.Region, s.State.Buildings(s.Region));
+        var loaded = store.LoadRegion(s.Region).Buildings.Where(b => b.DefId == def.Id).ToArray();
+        Assert.Equal(3, loaded.Length);
+        Assert.Equal(ModelSize.Medium, loaded.Single(b => b.Id == s.Workshop.Id).ModelSize);
+        Assert.Equal(ModelSize.Small, loaded.Single(b => b.LocalCenter == new LocalCell(2, 0)).ModelSize);
+        Assert.Equal(ModelSize.Large, loaded.Single(b => b.ParentHex == tile.Cells[neighbour]).ModelSize);
+        Assert.Equal(ModelSize.Medium, def.ModelSize);
+    }
+
     private sealed class Site : IDisposable
     {
         public readonly Fixture Fixture = new("earth");

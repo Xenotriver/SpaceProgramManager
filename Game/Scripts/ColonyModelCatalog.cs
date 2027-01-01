@@ -83,7 +83,6 @@ internal sealed class ColonyModelCatalog
     private static readonly Dictionary<string, string[]> Aliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["habitat_module_large"] = ["living-quarters"],
-        [Sim.Buildings.BuildingCatalogue.Co2Collector] = ["air_reclaimer"],
     };
 
     private static readonly string ExternalKitRoot = ProjectSettings.GlobalizePath(
@@ -146,11 +145,6 @@ internal sealed class ColonyModelCatalog
     private static IEnumerable<string> CandidateStems(string id)
     {
         yield return id;
-        if (Sim.Campaign.Recipe.IsPlant(id))
-        {
-            var visual = Sim.Buildings.MoonBuildings.All.Single(b => b.Id == id).VisualKey;
-            if (visual != id) yield return visual;
-        }
         if (!Aliases.TryGetValue(id, out var aliases))
             yield break;
         foreach (var alias in aliases)

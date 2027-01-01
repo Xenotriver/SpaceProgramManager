@@ -85,12 +85,7 @@ public static class MoonBuildings
         Category = BuildingCategory.Production, RequiredTech = tech, PowerKw = kw,
         Cost = new Dictionary<string, double> { ["credits"] = 100_000 * kw, ["metals"] = 4 * kw, ["electronics"] = kw / 2 },
         BuildTimeHours = 8 * kw, ThroughputPerHour = new Dictionary<string, double>(),
-        VisualKey = id switch
-        {
-            "water_plant" => "water_reclaimer", "electrolyzer" => "air_reclaimer",
-            "synthesis" => "cryogenic_tank_farm", "sorter" => "regolith_miner",
-            _ => "engine_factory"
-        },
+        VisualKey = id,
         FootprintColor = "#E69F4488"
     };
 

@@ -64,8 +64,8 @@ public partial class SiteView : Node2D
     private Bank? _bridgeStart;
     private string? _bridgeType;
     private string? _bridgeQuote;
-    private BuildingDef? _activeBuilding;
-    private readonly List<BuildingDef> _buildingChoices = new();
+    private BuildPicker _picker = null!;
+    private BuildingDef? _activeBuilding => _picker?.Selected;
     private IReadOnlyList<BuildingInstance> _installations = Array.Empty<BuildingInstance>();
 
     private LocalCell[] _cells = Array.Empty<LocalCell>();
@@ -121,7 +121,7 @@ public partial class SiteView : Node2D
     public BuildingDef? ActiveBuilding => _activeBuilding;
 
     /// <summary>Number of building definitions available for cycling.</summary>
-    public int BuildingChoiceCount => _buildingChoices.Count;
+    public int BuildingChoiceCount => _picker.Count;
 
     /// <summary>Validation error for the hovered preview, or empty.</summary>
     public string GhostError => _ghostError;
@@ -160,12 +160,12 @@ public partial class SiteView : Node2D
         _campaign = campaign;
         campaign.MarkVisited(tile.Entry.Index);
 
-        _buildingChoices.Clear();
-        _buildingChoices.AddRange(registry.All.Values
+        _hovered = -1;
+        _picker.Load(campaign, registry.All.Values
             .Where(d => campaign.Rivers != null || !EarthBuildings.RequiresRivers(d.Id))
             .OrderBy(def => def.Category)
-            .ThenBy(def => def.Id, StringComparer.Ordinal));
-        _activeBuilding = _buildingChoices.FirstOrDefault(d => _bridgeStart != null && d.Id == _bridgeType) ?? _buildingChoices.FirstOrDefault();
+            .ThenBy(def => def.Id, StringComparer.Ordinal).ToArray(),
+            _bridgeStart != null ? _bridgeType : null);
 
         BuildGeometry();
         RefreshInstallations();
@@ -175,9 +175,6 @@ public partial class SiteView : Node2D
         _selected = -1;
         Visible = true;
         EmitSignal(SignalName.BuildingsChanged, _installations.Count);
-        if (_activeBuilding is not null)
-            EmitSignal(SignalName.ActiveBuildingChanged, _activeBuilding.Id);
-
         GD.Print($"site view: hex {hexOrdinal} · H3 {tile.Cells[hexOrdinal]} · {_cells.Length} local cells");
         QueueRedraw();
     }
@@ -185,6 +182,13 @@ public partial class SiteView : Node2D
     public override void _Ready()
     {
         _models = new(this);
+        _picker = new BuildPicker(this, regional: false, () =>
+        {
+            if (_activeBuilding is not { } def) return;
+            EmitSignal(SignalName.ActiveBuildingChanged, def.Id);
+            UpdateGhost();
+            QueueRedraw();
+        });
         _font = ThemeDB.FallbackFont;
 
         var white = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
@@ -283,6 +287,7 @@ public partial class SiteView : Node2D
         UpdateGhost();
 
         var message = $"Placed {_activeBuilding.DisplayName} at {cell}";
+        if (BuildingAssets.HasSizes(_activeBuilding.Id)) message += $" · layout {_activeBuilding.ModelSize}";
         if (result.Warnings.Count > 0)
             message += $" · {string.Join(" · ", result.Warnings)}";
 
@@ -509,34 +514,9 @@ public partial class SiteView : Node2D
     }
 
     /// <summary>Selects the previous/next building definition.</summary>
-    public void CycleActiveBuilding(int direction)
-    {
-        if (_buildingChoices.Count == 0)
-            return;
+    public void CycleActiveBuilding(int direction) => _picker.Cycle(direction);
 
-        var index = _activeBuilding is null
-            ? 0
-            : _buildingChoices.FindIndex(def => def.Id == _activeBuilding.Id);
-        if (index < 0)
-            index = 0;
-
-        index = ((index + direction) % _buildingChoices.Count + _buildingChoices.Count) % _buildingChoices.Count;
-        SetActiveBuilding(_buildingChoices[index].Id);
-    }
-
-    /// <summary>Selects a building definition by id.</summary>
-    public bool SetActiveBuilding(string defId)
-    {
-        var def = _buildingChoices.FirstOrDefault(candidate => candidate.Id == defId);
-        if (def is null)
-            return false;
-
-        _activeBuilding = def;
-        EmitSignal(SignalName.ActiveBuildingChanged, def.Id);
-        UpdateGhost();
-        QueueRedraw();
-        return true;
-    }
+    public bool SetActiveBuilding(string defId, ModelSize size = ModelSize.Medium) => _picker.Select(defId, size);
 
     private void HandleMouseButton(InputEventMouseButton button)
     {

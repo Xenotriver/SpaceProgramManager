@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).parent))
 from mesh import Model, paint, read, simplify
+from industry import FAMILIES, SIZES, plant
 
 ROOT = Path(__file__).resolve().parents[2]
 KIT = ROOT / "Solar System Colonies"
@@ -269,6 +270,29 @@ def variants(source, stage):
         yield filename, original.read_bytes() if stage == 5 and original.exists() else raw
 
 
+def plant_variants():
+    # Keep all six connector transforms independent of the machinery layout.
+    markers = read(ASSETS / "colony/smelter.glb")[1]
+    assert len(markers) == 6
+    for recipe in FAMILIES:
+        for suffix, lanes in SIZES.items():
+            name = recipe.__name__ + suffix
+            for stage in range(1, 6):
+                m = plant(PARTS, recipe, lanes, stage)
+                if stage == 1:
+                    supplies(m, 0, .68, 0)
+                if stage in (2, 3):
+                    hoist(m, 10.4, .62, -1, 8 if stage == 2 else 13)
+                if stage == 4:
+                    scaffold(m, 11, .62, 0)
+                if stage < 5:
+                    barrier(m, 0, .62, 10.4)
+                for tier, raw in enumerate(m.tiers(markers)):
+                    tail = (f"_stage{stage}" if stage < 5 else "") + (f"_LOD{tier}" if tier else "")
+                    yield name + tail + ".glb", raw
+            print(name, flush=True)
+
+
 def main():
     sources = sorted(p for p in ASSETS.rglob("*.glb") if "_LOD" not in p.stem)
     assert sources and (PARTS / "assemblies").is_dir()
@@ -278,8 +302,12 @@ def main():
                 for filename, raw in variants(source, stage):
                     archive.writestr(ZipInfo(filename), raw, compress_type=ZIP_DEFLATED, compresslevel=9)
             print(source.stem, flush=True)
+        for filename, raw in plant_variants():
+            archive.writestr(ZipInfo(filename), raw, compress_type=ZIP_DEFLATED, compresslevel=9)
+        assert len(set(archive.namelist())) == len(archive.namelist())
+        count = len(archive.namelist())
     OUTPUT.with_suffix(".tmp").replace(OUTPUT)
-    print(f"{len(sources)} models, {len(sources)*20} GLBs in {OUTPUT}")
+    print(f"{count//20} models, {count} GLBs in {OUTPUT}")
 
 
 if __name__ == "__main__":

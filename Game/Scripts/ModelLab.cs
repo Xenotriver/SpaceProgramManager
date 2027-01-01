@@ -71,17 +71,28 @@ public partial class ModelLab : Node3D
     // Load the bundled bytes directly so an artist's loose GLBs cannot hide a missing export.
     private static void CheckBuildings()
     {
+        BuildPicker.CheckCatalogue();
         var catalog = ColonyModelCatalog.Shared;
+        var families = new Dictionary<string, string>();
         foreach (var def in Sim.Buildings.EarthBuildings.All.Concat(Sim.Buildings.BuildingCatalogue.For("mars"))
+                     .Concat(Sim.Buildings.MoonBuildings.All)
                      .DistinctBy(d => d.Id))
         {
             string[] ids = Sim.Buildings.EarthBuildings.IsBridge(def.Id)
-                ? [def.Id + "_end", def.Id + "_mid"] : [def.Id];
+                ? [def.Id + "_end", def.Id + "_mid"]
+                : BuildingAssets.HasSizes(def.Id)
+                    ? Enum.GetValues<Sim.Buildings.ModelSize>().Select(size => BuildingAssets.ModelId(def.Id, size)).ToArray()
+                    : [def.Id];
             foreach (var id in ids)
-                if (catalog.Resolve(id) is not { } model || !BuildingAssets.Contains(model.Id))
+            {
+                if (BuildingAssets.HasSizes(def.Id)) families.Add(id, def.Id);
+                if (catalog.Resolve(id) is not { } model || !BuildingAssets.Contains(model.Id)
+                    || BuildingAssets.HasSizes(def.Id) && model.Id != id)
                     throw new InvalidDataException($"Missing model for {id}.");
+            }
         }
 
+        var familyPorts = new Dictionary<string, Dictionary<string, Transform3D>>();
         int checkedCount = 0;
         foreach (var name in BuildingAssets.Names)
         {
@@ -98,6 +109,12 @@ public partial class ModelLab : Node3D
                         var ports = root.GetChildren().OfType<Node3D>()
                             .Where(n => n is not MeshInstance3D)
                             .ToDictionary(n => n.Name.ToString(), n => n.Transform);
+                        if (families.TryGetValue(name, out var family))
+                        {
+                            if (ports.Count != 6) throw new InvalidDataException($"Incomplete sockets in {label}.");
+                            familyPorts.TryAdd(family, ports);
+                            sockets ??= familyPorts[family];
+                        }
                         sockets ??= ports;
                         if (sockets.Count != ports.Count || sockets.Any(p =>
                             !ports.TryGetValue(p.Key, out var port) || !p.Value.IsEqualApprox(port)))
