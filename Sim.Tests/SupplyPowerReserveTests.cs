@@ -14,8 +14,7 @@ public class SupplyPowerReserveTests
         using var s = new Station();
         var grid = s.Body.Grid;
         var cell = grid.Batteries[s.Home];
-        var order = new ProductionOrder(s.Mill.Id, 2);
-        s.Body.Orders.Add(order.Id, order);
+        var order = s.Body.Orders[s.Mill.Id];
         Assert.True(s.State.SetPowerReserve(s.Office.Id, new(20, 40, 0)).Success);
         s.Sim.Advance(.25);
         Assert.Equal(ProductionStage.InProgress, order.Stage);
@@ -165,7 +164,7 @@ public class SupplyPowerReserveTests
             Agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(World.Manifest) });
             Body = Agency.Body("earth");
             var defs = new[] { MakeDef(CampaignState.LargeHabitat), MakeDef("generator", powerKw: -20),
-                MakeDef("smelter", powerKw: 1) with { Category = BuildingCategory.Production },
+                MakeDef("workshop", powerKw: 1) with { Category = BuildingCategory.Production },
                 MakeDef("life", powerKw: 1) with { Category = BuildingCategory.LifeSupport },
                 MakeDef("storage_warehouse", powerKw: 1), MakeDef("manual", powerKw: 1),
                 MakeDef("comms_relay", powerKw: 1), MakeDef("remote", powerKw: 1) };
@@ -179,6 +178,8 @@ public class SupplyPowerReserveTests
             Assert.True(State.TryHireAdministrator(Region, Office.Id).Success);
             Body.Grid.Batteries[Home] = new Battery { MaxKw = 30, CapacityKwh = 100, EnergyKwh = 80, Efficiency = 1 };
             Assert.True(Body.Grid.Connect(Home, Remote));
+            State.UnlockTech("fabrication");
+            Assert.True(State.QueueBatch(Region, Mill.Id, Recipe.Catalogue[2]));
             Pause(Manual, true);
             Pause(Source, true);
         }

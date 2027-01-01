@@ -21,6 +21,7 @@ public sealed record Shipment(Guid Id, string Source, ulong Origin, string Desti
 public sealed record Demand(ulong Hex, string Resource, double Minimum, double Target, double Maximum,
     double SafetyStock, int Priority, bool AllowPurchases = false)
 {
+    public double? DeadlineHour { get; init; }
     public SurfacePriority Routing { get; init; }
     public ulong? SourceHex { get; init; }
     public double Construction { get; set; }
@@ -251,29 +252,10 @@ public sealed partial class CampaignState
             var region = SurfaceRegion(d.Hex);
             var office = offices[region];
             var budget = BudgetFor(office.OfficeId)!;
-            if (SendSupply(body, d, needed, ready) || PlanProduction(body, body.At(d.Hex)!, region, d.Resource)) continue;
             var before = agency.Credits;
             var funds = Math.Min(before, budget.Remaining);
-            double shortfall = double.PositiveInfinity;
-            foreach (var p in agency.FreightProfiles.Where(p => p.Destination == _world.BodyKey
-                && p.Hex == d.Hex && p.Resource == d.Resource && p.Quantity <= needed))
-            {
-                if (p.LastFlight + p.MinimumInterval > agency.GameTimeHours ||
-                    agency.Body(p.Source).Depot.Available(p.Resource) < p.Quantity + p.SafetyStock) continue;
-                if (CargoWindow.Find(p.Source, p.Destination, agency.CurrentDateUtc) is not { } window) continue;
-                var price = AgencyCampaign.CargoPrice(Resources.Catalogue[p.Resource].Kg * p.Quantity, window.DeltaV);
-                if (price > funds && price <= p.MaximumCost) shortfall = Math.Min(shortfall, price - funds);
-                if (!agency.ScheduleCargo(p.Source, p.Destination, p.Hex, new() { [p.Resource] = p.Quantity },
-                        Math.Min(p.MaximumCost, budget.Remaining))) continue;
-                p.LastFlight = agency.Shipments[^1].Departure;
-                break;
-            }
-            if (before == agency.Credits && _world.BodyKey == "earth" && d.AllowPurchases)
-            {
-                var quote = agency.QuotePurchase(d.Hex, Terminal.Rail, d.Resource, needed, budget.Remaining);
-                if (quote.Allowed) agency.Purchase(d.Hex, Terminal.Rail, d.Resource, needed, budget.Remaining);
-                else if (quote.Blocked == "Insufficient budget.") shortfall = Math.Min(shortfall, quote.Price - funds);
-            }
+            if (SourceDemand(agency, body, d, needed, ready, funds, out var shortfall))
+                shortfall = double.PositiveInfinity;
             if (before == agency.Credits && double.IsFinite(shortfall))
             {
                 d.FundingShortfall = shortfall;

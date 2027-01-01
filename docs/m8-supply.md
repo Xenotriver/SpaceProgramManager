@@ -32,7 +32,7 @@ from v1 through v9 remain archived for use with earlier versions.
    cycle between P0 and P4. A lower number receives power first.
 7. In **Industry**, survey with a rover and analyze with a science lab.
    A regolith miner collects ore and regolith. A smelter can turn 10 kg of
-   ore into 8 kg of metals and 2 kg of minerals. Process 2 kg of metals
+   ore into 8 kg of metals and 2 kg of minerals. Use a Component Workshop to process 2 kg of metals
    into a component, then produce two spare parts. Repairs use local parts
    when they cover the material bill. Credits remain payable.
 
@@ -286,7 +286,7 @@ line between the same endpoints controls that power path, including
 when switched off. It does not interrupt access to production inventory.
 
 Production searches the connected network breadth first, starting locally.
-Miners and reclaimers can deposit output in reachable stores, smelters can
+Miners and reclaimers can deposit output in reachable stores, specialist plants can
 combine inputs and reserve output space, and factories can source metals.
 If a reserved destination becomes disconnected, the batch waits for
 reconnection. F4 in Site View shows connections under Power and storage
@@ -361,8 +361,60 @@ when conditions permit. Check **F4 → Industry** for the reason.
 **Ledger** labels receipts as Atmosphere. They leave ore, ice and regolith
 untouched. Four operating hours supply the 1,000 L of CO₂ needed for a
 methane batch. Ship it by rover or consume it locally with 4,000 L of
-hydrogen. The existing smelter recipe takes two hours and produces
+hydrogen. The Methane Reactor recipe takes two hours and produces
 1,000 L of methane and 1.61 L of water.
+
+## Industry and production planning
+
+Open **F4 → Industry** at a site. Choose a resource and quantity to see
+a production estimate. Each batch needs one installation and the listed
+research. Idle plants draw no process power. The energy figures assume
+undamaged equipment. Outputs include all usable co-products. Gas densities
+are rounded, so electrolysis and synthesis report the residual mass as loss.
+
+| Plant | Research | Batch | Hours | kWh |
+|---|---|---|---:|---:|
+| Regolith Sorter | Smelting | 10 kg regolith → 2 kg glass + 8 kg minerals | 1 | 10 |
+| Smelter | Smelting | 10 kg ore → 8 kg metals + 2 kg minerals | 2 | 200 |
+| Component Workshop | Precision Fabrication | 2 kg metals → 1 component, or 1 component → 2 parts | 1 | 20 |
+| Water Treatment | Ice Extraction | 10 kg ice → 10 L water | 1 | 12 |
+| Electrolyzer | Industrial Electrochemistry | 1 L water → 620 L oxygen + 1,240 L hydrogen | 2 | 60 |
+| Methane Reactor | Industrial Electrochemistry | 1,000 L CO₂ + 4,000 L hydrogen → 1,000 L methane + 1.61 L water | 2 | 80 |
+
+In **Dispatch**, set the final stock target, routing preference and optional
+deadline in hours from now. The deadline stays fixed for that policy. SOM
+compares local production, surface deliveries, authorized freight profiles
+and permitted rail purchases. It minimizes estimated lateness first, then
+unit cost or time. Surface cost is a fleet score. Times are estimates and
+partial deliveries are compared by their next arrival. Materials in reachable
+stores count toward intermediate requirements. Each hour the planner checks
+for cycles and rebuilds the remaining chain. Starting local production keeps the stock target active
+even after one batch crosses the reorder threshold. It books one plant or transport
+operation at a time, previews the next grid allocation and commits power
+per tick. It never locks the entire future power supply. Actual departures
+and starts retain their normal inventory and capacity checks.
+
+Use **Inspect shortage** to find the active batch, see its blocker and
+change dispatch order within the installation's power tier. A damaged
+plant keeps issued materials. The remaining time changes with capacity.
+A stopped batch waits for repair or cancellation. The report shows current
+plant assignments and estimates depletion from recent extraction and
+survey bounds.
+
+The report covers up to 72 game hours, limited by the last 256 ledger
+entries. Import share divides inbound receipts by all local and inbound
+receipts. Local coverage divides local production and recovery by recorded
+use, capped at 100%. A dash means no denominator. These are flow ratios,
+not provenance tracking of opening stock.
+
+Standard costs use 1 cr/kg of feedstock, 0.1 cr/kWh, 4 cr/h labour and
+1 cr/h upkeep. Co-products share costs by recovered mass. Imported inputs
+replace their share of upstream production. Transport uses retained freight
+charges by mass, terminal charges excluding the 10 cr/unit goods price,
+and a surface allowance of 0.25 cr/kg. Estimates do not debit the treasury.
+For example, one locally made spare part uses half a component and one
+mass-allocated tenth of a smelting batch. Before transport it costs
+1 + 4 + 4.8 + 1.2 = 11 cr.
 
 ## Regional survey map
 
@@ -543,8 +595,5 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C4 needs specialist plants, research gates, industrial cost reports
-  and longer autonomy tests.
-  The current smelter hosts multiple processes.
 - C5 needs campaign playthroughs and scaling tests with active fleets,
   thousands of simultaneous orders and multiple staffed jurisdictions.

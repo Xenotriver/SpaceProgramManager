@@ -79,6 +79,21 @@ public sealed class BuildingRegistry
 /// </summary>
 public static class MoonBuildings
 {
+    private static BuildingDef Plant(string id, string name, string tech, double kw, string description) => new()
+    {
+        Id = id, DisplayName = name, Description = description,
+        Category = BuildingCategory.Production, RequiredTech = tech, PowerKw = kw,
+        Cost = new Dictionary<string, double> { ["credits"] = 100_000 * kw, ["metals"] = 4 * kw, ["electronics"] = kw / 2 },
+        BuildTimeHours = 8 * kw, ThroughputPerHour = new Dictionary<string, double>(),
+        VisualKey = id switch
+        {
+            "water_plant" => "water_reclaimer", "electrolyzer" => "air_reclaimer",
+            "synthesis" => "cryogenic_tank_farm", "sorter" => "regolith_miner",
+            _ => "engine_factory"
+        },
+        FootprintColor = "#E69F4488"
+    };
+
     public static IReadOnlyList<BuildingDef> All { get; } = new[]
     {
         // ===== POWER =====
@@ -327,6 +342,12 @@ public static class MoonBuildings
             VisualKey = "smelter",
             FootprintColor = "#FF444488"
         },
+
+        Plant("sorter", "Regolith Sorter", "smelting", 10, "Separates glass and minerals from regolith."),
+        Plant("water_plant", "Water Treatment", "ice_extraction", 12, "Melts and purifies ice for storage."),
+        Plant("electrolyzer", "Electrolyzer", "electrochemistry", 30, "Splits water into oxygen and hydrogen."),
+        Plant("synthesis", "Methane Reactor", "electrochemistry", 40, "Combines hydrogen with CO₂ and recovers water."),
+        Plant("workshop", "Component Workshop", "fabrication", 20, "Machines metal components and assembles repair parts."),
 
         // ===== SCIENCE =====
         new BuildingDef

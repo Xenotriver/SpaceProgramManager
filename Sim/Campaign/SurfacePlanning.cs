@@ -154,9 +154,8 @@ public sealed partial class CampaignState
             .ThenBy(q => q.Origin).ThenBy(q => q.RoverId, StringComparer.Ordinal).FirstOrDefault();
     }
 
-    private bool SendSupply(AgencyBodyState body, Demand d, double needed, IReadOnlyList<Demand> ready)
+    private bool SendSupply(AgencyBodyState body, Demand d, SurfaceQuote quote, IReadOnlyList<Demand> ready)
     {
-        if (FindSurfaceTrip(d, needed) is not { } quote) return false;
         var rover = Meta.Rovers.Single(r => r.Id == quote.RoverId);
         var source = body.At(quote.Origin)!;
         // Fill a necessary empty approach with a ready reverse load. Never

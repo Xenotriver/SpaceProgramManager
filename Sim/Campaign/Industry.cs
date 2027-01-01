@@ -3,25 +3,34 @@ using Sim.Hardware;
 
 namespace Sim.Campaign;
 
-public sealed record Recipe(string Name, double Hours, Dictionary<string, double> Inputs,
+public sealed record Recipe(string Name, string Plant, double Hours, Dictionary<string, double> Inputs,
     Dictionary<string, double> Outputs)
 {
+    public BuildingDef Facility { get; } = MoonBuildings.All.Single(b => b.Id == Plant);
+    public static bool IsPlant(string id) => Plants.Contains(id);
+    public string Research => Facility.RequiredTech;
+    public double EnergyKwh => Hours * Facility.PowerKw;
+    public double WasteKg => Inventory.Mass(Inputs) - Inventory.Mass(Outputs);
+
+    // Indices, amounts and units also describe the buffers of existing v10 orders.
     public static readonly Recipe[] Catalogue =
     [
-        new("Smelt ore", 2, new() { ["ore"] = 10 }, new() { ["metals"] = 8, ["minerals"] = 2 }),
-        new("Sort regolith", 1, new() { ["regolith"] = 10 }, new() { ["glass"] = 2, ["minerals"] = 8 }),
-        new("Components", 1, new() { ["metals"] = 2 }, new() { ["components"] = 1 }),
-        new("Spare parts", 1, new() { ["components"] = 1 }, new() { ["spare_parts"] = 2 }),
-        new("Melt ice", 1, new() { ["ice"] = 10 }, new() { ["water"] = 10 }),
-        new("Electrolysis", 2, new() { ["water"] = 1 }, new() { ["oxygen"] = 620, ["hydrogen"] = 1240 }),
-        new("Methane", 2, new() { ["co2_scrubbed"] = 1000, ["hydrogen"] = 4000 },
+        new("Smelt ore", "smelter", 2, new() { ["ore"] = 10 }, new() { ["metals"] = 8, ["minerals"] = 2 }),
+        new("Sort regolith", "sorter", 1, new() { ["regolith"] = 10 }, new() { ["glass"] = 2, ["minerals"] = 8 }),
+        new("Components", "workshop", 1, new() { ["metals"] = 2 }, new() { ["components"] = 1 }),
+        new("Spare parts", "workshop", 1, new() { ["components"] = 1 }, new() { ["spare_parts"] = 2 }),
+        new("Melt ice", "water_plant", 1, new() { ["ice"] = 10 }, new() { ["water"] = 10 }),
+        new("Electrolysis", "electrolyzer", 2, new() { ["water"] = 1 }, new() { ["oxygen"] = 620, ["hydrogen"] = 1240 }),
+        new("Methane", "synthesis", 2, new() { ["co2_scrubbed"] = 1000, ["hydrogen"] = 4000 },
             new() { ["methane"] = 1000, ["water"] = 1.61 })
     ];
+    private static readonly HashSet<string> Plants = Catalogue.Select(r => r.Plant).ToHashSet();
 }
 
 public enum ProductionStage { Planned, AwaitingMaterials, AwaitingStorage, InProgress, AwaitingPutaway, Completed, Cancelled }
 public sealed record ProductionOrder(Guid Id, int RecipeIndex)
 {
+    public int Priority { get; set; } = 2;
     public ProductionStage Stage { get; set; }
     public double Hours { get; set; }
     public Dictionary<string, double> Buffer { get; set; } = [];
@@ -95,6 +104,26 @@ public sealed record ProductionOrder(Guid Id, int RecipeIndex)
 
 public sealed partial class CampaignState
 {
+    public string? BatchBlock(BuildingInstance plant, Recipe recipe)
+    {
+        if (plant.DefId != recipe.Plant) return $"Requires {recipe.Facility.DisplayName}";
+        if (!IsTechUnlocked(recipe.Research)) return $"Research {recipe.Research}";
+        if (plant.Paused || plant.Capacity <= 0 || plant.Progress < 1) return $"{recipe.Facility.DisplayName} offline";
+        return null;
+    }
+
+    public bool QueueBatch(ulong region, Guid installation, Recipe recipe)
+    {
+        var index = Array.IndexOf(Recipe.Catalogue, recipe);
+        if (index < 0 || Meta.Economy is not { } body ||
+            Buildings(region).FirstOrDefault(b => b.Id == installation) is not { } plant ||
+            BatchBlock(plant, recipe) != null ||
+            body.Orders.GetValueOrDefault(installation) is { Stage: not (ProductionStage.Cancelled or ProductionStage.Completed) })
+            return false;
+        body.Orders[installation] = new(installation, index);
+        return true;
+    }
+
     // Check the same local stores at dispatch and at commit. A higher-priority
     // consumer or another collector can use the space in between.
     private string? CollectAtmosphere(BuildingInstance building, BuildingDef def, double hours, bool preview)
@@ -139,7 +168,8 @@ public sealed partial class CampaignState
         grid.Begin(hours, _generation, Connections, Math.Max(0, Meta.GameTimeHours - hours));
         var powered = new List<Candidate>();
         int Priority(Candidate c) => grid.Priorities.GetValueOrDefault(c.Building.Id, DefaultPowerPriority(c.Building, c.Def));
-        foreach (var c in _gridLoads.OrderBy(Priority).ThenBy(c => c.Building.Id))
+        foreach (var c in _gridLoads.OrderBy(Priority)
+            .ThenBy(c => body.Orders.GetValueOrDefault(c.Building.Id)?.Priority ?? 2).ThenBy(c => c.Building.Id))
         {
             var hex = (ulong)c.Building.ParentHex;
             bool supplied = grid.Supply(hex, c.Def.PowerKw, Priority(c));
@@ -171,10 +201,9 @@ public sealed partial class CampaignState
                 if (ProductionStores(hex).Any(store => deposit.Extract(store, c.Def.Id == "ice_extractor", work, c.Building.Id, hex))) continue;
                 c.Building.StatusReason = "Deposit depleted or storage full";
             }
-            else if (c.Def.Id == "smelter")
+            else if (Recipe.IsPlant(c.Def.Id) && body.Orders.TryGetValue(c.Building.Id, out var order))
             {
-                if (body.Orders.TryGetValue(c.Building.Id, out var order))
-                    order.Advance(ProductionStores(hex).ToArray(), work, body, hex);
+                order.Advance(ProductionStores(hex).ToArray(), work, body, hex);
                 continue;
             }
             else if (c.Def.ThroughputPerHour.Count == 0 || !c.Def.ThroughputPerHour.Any(p => p.Key != "power") ||

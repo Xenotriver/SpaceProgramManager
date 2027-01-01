@@ -295,8 +295,9 @@ public partial class Main
             foreach (var h in origins) originPicker.AddItem($"Surface source   ·   {h}");
             logistics.AddChild(originPicker);
             var priority = Number(logistics, "Priority (0 is highest)", 2, 4);
+            var deadline = Number(logistics, "Delivery due in hours (0 = flexible)", 0, 100000);
             var routing = new OptionButton();
-            routing.AddItem("SOM   ·   Lowest fleet cost per unit");
+            routing.AddItem("SOM   ·   Lowest supply cost per unit");
             routing.AddItem("SOM   ·   Shortest delivery time");
             logistics.AddChild(routing);
             var buying = new CheckBox { Text = "Allow automatic rail purchases", Visible = key == "earth" };
@@ -305,6 +306,7 @@ public partial class Main
                 maximum.Value == 0 ? amount.Value + construction.Value : maximum.Value,
                 amount.Value * reserve.Value / 100, (int)priority.Value, key == "earth" && buying.ButtonPressed)
                 {
+                    DeadlineHour = deadline.Value > 0 ? agency.GameTimeHours + deadline.Value : null,
                     Routing = (SurfacePriority)routing.Selected, Construction = construction.Value,
                     SourceHex = originPicker.Selected > 0 ? origins[originPicker.Selected - 1] : null
                 };
@@ -347,6 +349,7 @@ public partial class Main
             {
                 Note(logistics, $"P{d.Priority} · {d.Resource} · {d.Routing} · reorder below {d.Minimum:N1} · reserve {d.SafetyStock:N1} · purchases {(d.AllowPurchases ? "on" : "off")}");
                 Note(logistics, $"Source {d.SourceHex?.ToString() ?? "any"} · construction {d.Construction:N1} · cap {d.Maximum:N1} · {Outlook(d)}");
+                if (d.DeadlineHour is { } due) Note(logistics, $"Due in {due - agency.GameTimeHours:N1} h");
                 ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => editable && body.Demands.Remove(d));
             }
         }
@@ -442,12 +445,6 @@ public partial class Main
         var surveyTab = tabs.GetTabCount() - 1;
         var surveyPage = new VBoxContainer();
         industry.AddChild(surveyPage);
-        tabs.TabChanged += index =>
-        {
-            if (index == surveyTab && surveyPage.GetChildCount() == 0)
-                BuildSurveyMap(surveyPage, Close, ActionButton);
-        };
-        if (HasArgument("--smoke-geology")) tabs.CurrentTab = surveyTab;
         if (key == "mars" && _registry.TryGet(Sim.Buildings.BuildingCatalogue.Co2Collector, out var collector) && collector != null)
         {
             Note(industry, $"Atmospheric CO₂ · renewable · {collector.ThroughputPerHour["co2_scrubbed"]:N0} L/h at {collector.PowerKw} kW\n" +
@@ -456,25 +453,82 @@ public partial class Main
             foreach (var unit in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex && b.DefId == collector.Id))
                 Note(industry, $"{collector.DisplayName} · {unit.Operation} · {unit.StatusReason}");
         }
-        var connectors = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
         var stores = _campaign.ProductionStores(hex).ToArray();
-        Note(industry, $"Production access · {stores.Length} storage locations");
-        if (stores.Length > 0 || connectors.Length > 0 || store != null)
+        var plants = _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex && Recipe.IsPlant(b.DefId))
+            .OrderBy(b => b.Id).ToArray();
+        bool Busy(Guid id) => body.Orders.GetValueOrDefault(id) is
+            { Stage: not (ProductionStage.Completed or ProductionStage.Cancelled) };
+        Note(industry, $"Production · {stores.Length} stores · {plants.Count(p => Busy(p.Id))}/{plants.Length} plants assigned");
+        var report = new VBoxContainer();
+        industry.AddChild(report);
+        void Operation(Container parent, Guid id)
         {
-            Note(industry, "Build a miner or ice extractor for automatic collection. Select a batch at a smelter below.");
-            foreach (var building in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
+            var job = body.Orders[id];
+            var unit = plants.First(p => p.Id == id);
+            var recipe = Recipe.Catalogue[job.RecipeIndex];
+            Note(parent, $"{_registry[unit.DefId].DisplayName} · {id.ToString("N")[..8]} · {recipe.Name} · " +
+                $"{job.Stage} · {job.Hours:N2}/{recipe.Hours} h · {unit.StatusReason}");
+            var rank = Number(parent, "Batch priority within power tier (0 first)", job.Priority, 4);
+            ActionButton(parent, "Apply priority", () => _campaign.SetBatchPriority(id, (int)rank.Value));
+            if (job.Stage != ProductionStage.AwaitingPutaway)
+                ActionButton(parent, "Cancel and return inputs", () => job.Cancel(stores, body));
+        }
+        void ShowProduct(string id, double quantity)
+        {
+            foreach (var child in report.GetChildren()) { report.RemoveChild(child); child.QueueFree(); }
+            var flow = _campaign.IndustryReceipts(hex, id);
+            var cost = _campaign.LocalUnitCost(hex, id);
+            Note(report, $"{id} · {agency.GameTimeHours - flow.Since:N1} h of records · {flow.Local:N2} local · " +
+                $"{flow.Imported:N2} inbound · {flow.Used:N2} used");
+            Note(report, $"Local coverage {flow.LocalCoverage?.ToString("P0") ?? "—"} · " +
+                $"import share of receipts {flow.ImportShare?.ToString("P0") ?? "—"} · inbound transport {flow.Transport:N2} cr");
+            Note(report, $"Standard cost {cost.Total:N3} cr/{Sim.Campaign.Resources.Catalogue[id].Unit} · " +
+                $"materials {cost.Materials:N3} · energy {cost.Energy:N3} · labour {cost.Labour:N3} · " +
+                $"upkeep {cost.Upkeep:N3} · transport {cost.Transport:N3}");
+            if (key == "earth" && agency.QuotePurchase(hex, Terminal.Rail, id, quantity) is { Allowed: true } q)
+                Note(report, $"Rail quote {q.Price / quantity:N3} cr/unit · arrival in {q.Arrival - agency.GameTimeHours:N1} h");
+            if (!Recipe.Catalogue.Any(r => r.Outputs.ContainsKey(id))) return;
+            var plan = _campaign.PlanIndustry(hex, id, quantity);
+            Note(report, $"Make {quantity:N2} {id} · " + (plan.Blocked ?? $"≈ {plan.Hours:N1} h · {plan.EnergyKwh:N1} kWh"));
+            foreach (var step in plan.Steps)
             {
-                if (building.DefId != "smelter") continue;
-                if (body.Orders.TryGetValue(building.Id, out var job) && job.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled))
-                    ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(stores, body));
-                else foreach (var recipe in Recipe.Catalogue)
-                    ActionButton(industry, $"Produce   {recipe.Name}   ·   {recipe.Hours} h", () =>
-                    {
-                        body.Orders[building.Id] = new(building.Id, Array.IndexOf(Recipe.Catalogue, recipe));
-                        return true;
-                    });
+                if (step.Running) Operation(report, step.Plant);
+                else Note(report, $"→ {step.Batches:N0} × {step.Recipe.Name} · {step.Recipe.Facility.DisplayName} · {step.Hours:N1} h");
             }
         }
+        resource.ItemSelected += _ => { if (tabs.CurrentTab == surveyTab) ShowProduct(Item(), amount.Value); };
+        amount.ValueChanged += _ => { if (tabs.CurrentTab == surveyTab) ShowProduct(Item(), amount.Value); };
+        foreach (var d in body.Demands.Where(d => d.Hex == hex))
+        {
+            var needed = _campaign.Forecast(d).Needed;
+            if (needed <= 0) continue;
+            var inspect = new Button { Text = $"Inspect shortage · {needed:N1} {d.Resource} · P{d.Priority}" };
+            industry.AddChild(inspect);
+            inspect.Pressed += () => ShowProduct(d.Resource, needed);
+        }
+        foreach (var (id, time) in _campaign.DepletionTimes(hex))
+            Note(industry, $"{id} · estimated depletion in {time.Low:N1}–{time.High:N1} h at recent output");
+        Note(industry, "Batch queue and recipes · use Resource and Quantity below to inspect a product.");
+        foreach (var b in plants.Where(p => Busy(p.Id))) Operation(industry, b.Id);
+        string Lines(Dictionary<string, double> items) => string.Join(" + ", items.Select(p => $"{p.Value} {p.Key}"));
+        foreach (var recipe in Recipe.Catalogue)
+        {
+            var candidates = plants.Where(b => b.DefId == recipe.Plant).ToArray();
+            var idle = candidates.FirstOrDefault(b => !Busy(b.Id) && _campaign.BatchBlock(b, recipe) == null);
+            Note(industry, $"{recipe.Name} · {recipe.Facility.DisplayName} · {recipe.Hours} h · {recipe.EnergyKwh} kWh\n" +
+                $"{Lines(recipe.Inputs)} → {Lines(recipe.Outputs)} · {recipe.WasteKg:N4} kg loss");
+            if (idle != null)
+                ActionButton(industry, $"Start {recipe.Name}", () => _campaign.QueueBatch(region, idle.Id, recipe));
+            else Note(industry, !_campaign.IsTechUnlocked(recipe.Research) ? $"Research {recipe.Research}" :
+                candidates.Length == 0 ? $"Build {recipe.Facility.DisplayName}" : "All plants busy or offline");
+        }
+        tabs.TabChanged += index =>
+        {
+            if (index != surveyTab) return;
+            if (surveyPage.GetChildCount() == 0) BuildSurveyMap(surveyPage, Close, ActionButton);
+            ShowProduct(Item(), amount.Value);
+        };
+        if (HasArgument("--smoke-geology")) tabs.CurrentTab = surveyTab;
         var ledger = Page("Ledger");
         var scope = new OptionButton();
         ledger.AddChild(scope);

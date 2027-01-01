@@ -31,6 +31,8 @@ Use [SOM forecasts](docs/m8-supply.md#som-forecasts) to plan construction
 stock and check time to depletion. For [stranded cargo](docs/m8-supply.md#surface-rescue),
 repair the carrier, send a replacement or recover materials locally.
 Compare [modeled deposits and survey uncertainty](docs/m8-supply.md#regional-survey-map) in **F4 → Industry** before founding a depot.
+Use [specialist plants](docs/m8-supply.md#industry-and-production-planning) to make parts or fuel.
+Give SOM a delivery deadline in **Dispatch** and inspect costs, shortages and batch priorities in **Industry**.
 On Mars, [collect atmospheric CO₂](docs/m8-supply.md#atmospheric-co₂-on-mars) for local methane production or delivery by rover.
 Build, isolate and repair [transmission lines](docs/m8-supply.md#transmission-lines) between neighbouring stores.
 Select a site or overloaded line on the [power map](docs/m8-supply.md#power-network-map) to see affected loads and manage remote circuits.

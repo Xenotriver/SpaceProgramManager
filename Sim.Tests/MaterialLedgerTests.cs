@@ -22,13 +22,13 @@ public class MaterialLedgerTests
             ["moon"] = BakeFingerprint.From(away.Manifest)
         });
         var warehouse = MakeDef("storage_warehouse") with { Cost = new Dictionary<string, double> { ["metals"] = 10 } };
-        var smelter = MakeDef("smelter");
-        var state = earth.CreateCampaign(home, warehouse, smelter);
+        var workshop = MakeDef("workshop");
+        var state = earth.CreateCampaign(home, warehouse, workshop);
         var sim = new AgencySimulation(agency, new Dictionary<string, CampaignState>
             { ["earth"] = state, ["moon"] = moon.CreateCampaign(away) });
         var body = agency.Body("earth");
         Assert.True(state.TryPlace(warehouse, tile, earth.CenterOrdinal, LocalGrid.Center).Success);
-        Assert.True(state.TryPlace(smelter, tile, earth.CenterOrdinal, new(1, 0)).Success);
+        Assert.True(state.TryPlace(workshop, tile, earth.CenterOrdinal, new(1, 0)).Success);
         Assert.True(agency.Purchase(body.Depot.Hex, Terminal.Rail, "metals", 1500));
         sim.Advance(24);
         var storeId = Assert.Single(body.Warehouses).Key;
@@ -36,6 +36,7 @@ public class MaterialLedgerTests
         Assert.True(state.TryDamageBuilding(region, storeId, FailureCatalogue.PowerSurgeId, 1).Success);
         Assert.True(state.TryRemove(tile, earth.CenterOrdinal, LocalGrid.Center, out _));
         var plant = Assert.Single(state.Buildings(region)).Id;
+        state.UnlockTech("fabrication");
         body.Orders[plant] = new(plant, 2);
         sim.Advance(.5);
         Assert.Equal(ProductionStage.InProgress, body.Orders[plant].Stage);
@@ -51,7 +52,7 @@ public class MaterialLedgerTests
 
         var loaded = root.Load(agency.Fingerprints);
         loaded.ActiveBodyKey = "moon";
-        var restored = earth.CreateCampaign(home, warehouse, smelter);
+        var restored = earth.CreateCampaign(home, warehouse, workshop);
         restored.RestoreMeta(shard.LoadMeta(loaded.Fingerprints["earth"]));
         Assert.Equal(1, restored.InstallRegion(shard.LoadRegion(region), tile).Loaded);
         var resumed = new AgencySimulation(loaded, new Dictionary<string, CampaignState>
@@ -121,7 +122,7 @@ public class MaterialLedgerTests
         var tile = world.GetRegion(region);
         var agency = AgencyCampaign.Create(new Dictionary<string, BakeFingerprint> { ["earth"] = BakeFingerprint.From(world.Manifest) });
         var body = agency.Body("earth");
-        var factory = MakeDef("smelter");
+        var factory = MakeDef("workshop");
         var hq = MakeDef(CampaignState.LargeHabitat);
         var state = fixture.CreateCampaign(world, factory, hq);
         var sim = new AgencySimulation(agency, new Dictionary<string, CampaignState> { ["earth"] = state });
@@ -135,6 +136,7 @@ public class MaterialLedgerTests
         var hex = body.Depot.Hex;
         var order = Guid.NewGuid();
         Assert.True(body.Depot.Reserve(order, new() { ["metals"] = 249 }, []));
+        state.UnlockTech("fabrication");
         body.Orders[plant] = new(plant, 2);
         sim.Advance(1);
         var report = state.Materials("metals", hex, MaterialScope.District);

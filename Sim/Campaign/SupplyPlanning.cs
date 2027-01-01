@@ -49,36 +49,6 @@ public sealed partial class AgencyCampaign
 
 public sealed partial class CampaignState
 {
-    private bool PlanProduction(AgencyBodyState body, Inventory target, ulong region, string id)
-    {
-        var units = Buildings(region).Where(b => (ulong)b.ParentHex == target.Hex && b.DefId == "smelter"
-            && !b.Paused && b.Status == BuildingStatus.Operational).OrderBy(b => b.Id);
-        var index = NextRecipe(id, new());
-        if (index < 0) return false;
-        foreach (var unit in units)
-        {
-            if (body.Orders.TryGetValue(unit.Id, out var current)
-                && current.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled))
-            {
-                if (current.RecipeIndex == index) return true;
-                continue;
-            }
-            body.Orders[unit.Id] = new(unit.Id, index);
-            return true;
-        }
-        return false;
-
-        int NextRecipe(string product, HashSet<string> visited)
-        {
-            if (!visited.Add(product)) return -1;
-            var recipe = Array.FindIndex(Recipe.Catalogue, r => r.Outputs.ContainsKey(product));
-            if (recipe < 0) return -1;
-            foreach (var (input, amount) in Recipe.Catalogue[recipe].Inputs)
-                if (target.Available(input) < amount) return NextRecipe(input, visited);
-            return recipe;
-        }
-    }
-
     private IReadOnlyDictionary<string, double> LocalRepairCost(BuildingInstance building, FailureDefinition cause,
         BuildingFailure failure)
     {
