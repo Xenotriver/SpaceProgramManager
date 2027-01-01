@@ -83,6 +83,7 @@ internal sealed class ColonyModelCatalog
     private static readonly Dictionary<string, string[]> Aliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["habitat_module_large"] = ["living-quarters"],
+        [Sim.Buildings.BuildingCatalogue.Co2Collector] = ["air_reclaimer"],
     };
 
     private static readonly string ExternalKitRoot = ProjectSettings.GlobalizePath(

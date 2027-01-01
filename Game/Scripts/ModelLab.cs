@@ -72,7 +72,8 @@ public partial class ModelLab : Node3D
     private static void CheckBuildings()
     {
         var catalog = ColonyModelCatalog.Shared;
-        foreach (var def in Sim.Buildings.EarthBuildings.All)
+        foreach (var def in Sim.Buildings.EarthBuildings.All.Concat(Sim.Buildings.BuildingCatalogue.For("mars"))
+                     .DistinctBy(d => d.Id))
         {
             string[] ids = Sim.Buildings.EarthBuildings.IsBridge(def.Id)
                 ? [def.Id + "_end", def.Id + "_mid"] : [def.Id];

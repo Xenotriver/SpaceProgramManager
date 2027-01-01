@@ -448,6 +448,14 @@ public partial class Main
                 BuildSurveyMap(surveyPage, Close, ActionButton);
         };
         if (HasArgument("--smoke-geology")) tabs.CurrentTab = surveyTab;
+        if (key == "mars" && _registry.TryGet(Sim.Buildings.BuildingCatalogue.Co2Collector, out var collector) && collector != null)
+        {
+            Note(industry, $"Atmospheric CO₂ · renewable · {collector.ThroughputPerHour["co2_scrubbed"]:N0} L/h at {collector.PowerKw} kW\n" +
+                $"Gas storage required · service {collector.MaintenancePerHour["chemicals"]:N2} kg chemicals and " +
+                $"{collector.MaintenancePerHour["credits"]} cr per operating hour · ship co2_scrubbed or use it for methane.");
+            foreach (var unit in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex && b.DefId == collector.Id))
+                Note(industry, $"{collector.DisplayName} · {unit.Operation} · {unit.StatusReason}");
+        }
         var connectors = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
         var stores = _campaign.ProductionStores(hex).ToArray();
         Note(industry, $"Production access · {stores.Length} storage locations");

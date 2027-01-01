@@ -87,6 +87,8 @@ public sealed partial class CampaignState
             if (def.PowerKw == 0) continue;
             var enabled = !b.Paused && b.Capacity > 0 && b.Status is BuildingStatus.Operational or BuildingStatus.Idle
                 && b.StatusReason != "maintenance unpaid" && (b.DefId != EngineFactoryState.BuildingId || HasEngineOrders(b));
+            if (enabled && def.Id == BuildingCatalogue.Co2Collector)
+                enabled = CollectAtmosphere(b, def, MaxTickHours, preview: true) == null;
             yield return (region, (ulong)b.ParentHex, b, def, enabled);
         }
     }

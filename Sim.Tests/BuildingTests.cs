@@ -555,8 +555,8 @@ public class BuildingTests
     {
         var defs = BuildingCatalogue.For("mars");
 
-        Assert.Equal(MoonBuildings.All.Count, defs.Count);
-        Assert.Equal(MoonBuildings.All.Select(def => def.Id), defs.Select(def => def.Id));
+        Assert.Equal(MoonBuildings.All.Count + 1, defs.Count);
+        Assert.Equal(MoonBuildings.All.Select(def => def.Id).Append(BuildingCatalogue.Co2Collector), defs.Select(def => def.Id));
 
         var restricted = defs.Where(def => def.AllowedBiomeIds.Count > 0 || def.ForbiddenBiomeIds.Count > 0)
             .ToDictionary(def => def.Id, StringComparer.Ordinal);

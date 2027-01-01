@@ -995,7 +995,17 @@ public sealed partial class CampaignState
             if (building.Paused)
                 continue;
 
-            if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _, (ulong)building.ParentHex,
+            if (def.Id == BuildingCatalogue.Co2Collector)
+            {
+                if (CollectAtmosphere(building, def, hours, preview: true) is { } blocked)
+                {
+                    building.Status = BuildingStatus.Idle;
+                    building.StatusReason = blocked;
+                    idled++;
+                    continue;
+                }
+            }
+            else if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _, (ulong)building.ParentHex,
                 reason: MaterialReason.Maintenance, order: building.Id))
             {
                 building.Status = BuildingStatus.Idle;

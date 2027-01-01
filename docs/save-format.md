@@ -15,6 +15,14 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C4.2 Atmospheric collection (additive v10 and v7)
+
+Only the Mars catalogue adds `atmospheric_co2_collector`. It uses ordinary
+installation state in the body shard. The root stores the collected gas as
+`co2_scrubbed` in standard litres. Append `Atmosphere` to the material
+movement reasons, preserving previous numeric IDs. No atmospheric reserve,
+new inventory key or migration of existing gas is required.
+
 ### M8.C4.1 Geology (additive v10)
 
 The bake manifest accepts `geologyVersion` 1 (the default for older bakes),

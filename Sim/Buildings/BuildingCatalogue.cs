@@ -6,12 +6,12 @@ namespace Sim.Buildings;
 /// <summary>
 /// Body-specific building definitions.
 ///
-/// Building ids are deliberately body-independent because they are persisted in
-/// saves.  Only biome constraint lists vary: Mars reuses every Moon definition
-/// with <c>luna.*</c> biome ids translated to their <c>mars.*</c> equivalents.
+/// Shared installations keep stable IDs. Mars also has a dedicated collector
+/// for atmospheric CO₂.
 /// </summary>
 public static class BuildingCatalogue
 {
+    public const string Co2Collector = "atmospheric_co2_collector";
     private static readonly IReadOnlyList<BuildingDef> MarsDefinitions = BuildMarsDefinitions();
 
     /// <summary>Definitions for <paramref name="bodyKey"/> (case-insensitive).</summary>
@@ -46,6 +46,21 @@ public static class BuildingCatalogue
             {
                 AllowedBiomeIds = Translate(def.AllowedBiomeIds),
                 ForbiddenBiomeIds = Translate(def.ForbiddenBiomeIds),
+            })
+            .Append(new BuildingDef
+            {
+                Id = Co2Collector,
+                DisplayName = "Atmospheric CO₂ Collector",
+                Category = BuildingCategory.Production,
+                Description = "Compresses renewable Martian CO₂ into gas storage. Requires power and local filter chemicals.",
+                MinSiteScore = .1, MaxSlopeM = 500, AllowSingleCellCrater = true,
+                Cost = new Dictionary<string, double> { ["credits"] = 150_000, ["metals"] = 15, ["electronics"] = 3 },
+                BuildTimeHours = 24,
+                PowerKw = 5,
+                ThroughputPerHour = new Dictionary<string, double> { ["co2_scrubbed"] = 250 },
+                MaintenancePerHour = new Dictionary<string, double> { ["credits"] = 12, ["chemicals"] = .05 },
+                VisualKey = "air_reclaimer",
+                FootprintColor = "#62BFD888"
             })
             .ToArray();
 

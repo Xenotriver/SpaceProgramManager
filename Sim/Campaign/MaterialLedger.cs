@@ -5,7 +5,7 @@ namespace Sim.Campaign;
 public enum MaterialReason
 {
     Adjustment, Construction, Maintenance, Manufacturing, Fuel, Transfer, Loss, Dismantle,
-    Recovery, Market, Freight, Surface, Extraction, Processing, Cancellation, Contract, Event, Terminal
+    Recovery, Market, Freight, Surface, Extraction, Processing, Cancellation, Contract, Event, Terminal, Atmosphere
 }
 
 // Delta is signed from the perspective of the stationary store. The opposite

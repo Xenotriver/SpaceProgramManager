@@ -95,6 +95,27 @@ public sealed record ProductionOrder(Guid Id, int RecipeIndex)
 
 public sealed partial class CampaignState
 {
+    // Check the same local stores at dispatch and at commit. A higher-priority
+    // consumer or another collector can use the space in between.
+    private string? CollectAtmosphere(BuildingInstance building, BuildingDef def, double hours, bool preview)
+    {
+        if (_world.BodyKey != "mars") return "Martian atmosphere required";
+        if (Meta.Economy is not { Depot.Hex: not 0 }) return "No gas storage";
+        var hex = (ulong)building.ParentHex;
+        var output = new Dictionary<string, double>
+        {
+            ["co2_scrubbed"] = def.ThroughputPerHour["co2_scrubbed"] * hours * building.Capacity
+        };
+        var tank = ProductionStores(hex).FirstOrDefault(s => s.CanReserveCapacity(output));
+        if (tank == null) return "No compatible gas capacity";
+        var service = def.MaintenancePerHour.ToDictionary(p => p.Key, p => p.Value * hours);
+        if (!TryPay(service, out var error, hex, preview: preview, reason: MaterialReason.Maintenance, order: building.Id))
+            return $"Collector service · {error}";
+        if (!preview && !tank.TryChange(output, MaterialReason.Atmosphere, building.Id, hex))
+            throw new InvalidOperationException("Gas capacity changed during collector settlement.");
+        return null;
+    }
+
     private readonly List<Candidate> _gridLoads = [];
     private readonly Dictionary<ulong, double> _generation = [];
 
@@ -137,7 +158,13 @@ public sealed partial class CampaignState
         {
             var hex = (ulong)c.Building.ParentHex;
             var work = hours * c.Building.Capacity;
-            if (c.Def.Id is "regolith_miner" or "ice_extractor")
+            if (c.Def.Id == BuildingCatalogue.Co2Collector)
+            {
+                var blocked = CollectAtmosphere(c.Building, c.Def, hours, preview: false);
+                if (blocked == null) continue;
+                c.Building.StatusReason = blocked;
+            }
+            else if (c.Def.Id is "regolith_miner" or "ice_extractor")
             {
                 if (!body.Deposits.TryGetValue(hex, out var deposit))
                     body.Deposits[hex] = deposit = Prospect(hex);

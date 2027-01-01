@@ -343,6 +343,27 @@ Open its delivery site to arrange transport. Match the short order ID to the
 terminal queue. Reopening the ledger refreshes the same shortage until the
 material is available.
 
+## Atmospheric CO₂ on Mars
+
+Build the **Atmospheric CO₂ Collector** on Mars for 150,000 credits, 15 kg
+of metals and 3 kg of electronics. Construction takes 24 hours. An undamaged
+unit draws 5 kW and supplies 250 standard litres per hour of `co2_scrubbed`.
+Each operating hour costs 12 credits and 0.05 kg of local filter chemicals.
+The normal damage, preventive service and repair rules apply.
+
+A full quarter-hour of output needs 0.3125 L of compressed storage. Use a
+gas-compatible depot, outpost or module-connected store. Dry warehouses
+and cryogenic-only tanks cannot accept this gas. An offline or full store,
+reserved space, unpaid upkeep or a power shortage can stop collection.
+The collector checks storage again on delivery and resumes automatically
+when conditions permit. Check **F4 → Industry** for the reason.
+
+**Ledger** labels receipts as Atmosphere. They leave ore, ice and regolith
+untouched. Four operating hours supply the 1,000 L of CO₂ needed for a
+methane batch. Ship it by rover or consume it locally with 4,000 L of
+hydrogen. The existing smelter recipe takes two hours and produces
+1,000 L of methane and 1.61 L of water.
+
 ## Regional survey map
 
 Before founding a depot, open any site and choose **F4 → Industry**.
@@ -522,7 +543,7 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C4 needs atmospheric collection, research gates, industrial cost reports
+- C4 needs specialist plants, research gates, industrial cost reports
   and longer autonomy tests.
   The current smelter hosts multiple processes.
 - C5 needs campaign playthroughs and scaling tests with active fleets,
