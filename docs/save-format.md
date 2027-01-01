@@ -179,8 +179,37 @@ and price are immutable. Until admission the full manifest is reserved.
 During unloading the destination's output hold exactly matches the
 remaining buffer stock. Only the head order for a given hex and terminal
 can have a buffer. The list preserves FIFO order across saves. Completed
-receipts keep the original manifest and no live buffer. Space freight
-keeps its existing representation. Existing numeric stages 0–3 are stable.
+receipts keep the original manifest and no live buffer. Contracted space
+freight retains its existing stages. Existing numeric stages 0–3 are stable.
+
+### M8.C2 Agency cargo (additive v10)
+
+An absent `flight` means the existing contract or market order. The optional
+agency flight carries the launcher serial, original target, phase, last
+processed ground hour, work, missed windows, diversion reserve, delay and
+automation and emergency flags. The shipment records its actual source
+site, current target, current departure, ETA, total paid cost and surviving
+manifest. `Reserved` appends equipment status 7. Existing launcher records
+and earlier equipment status values are unchanged.
+
+- Scheduled flights own one reserved launcher. The planned phase owns
+  a single input hold for cargo, packaging and descent chemicals. After
+  issue, the hold must be absent. Moving a booking preserves ground work.
+- Flying and orbital phases use InTransit. Landed cargo uses AwaitingStorage.
+  All three require a flown launcher and a receiving hold matching the
+  surviving cargo. Diversion switches the hold and charges once.
+- Emergency loss is keyed by shipment ID in the destination body's
+  `losses`. A total write-off has an empty manifest and Lost phase in
+  the receipt list. Delivered receipts retain no live holds. Neither
+  receipt can be advanced again. The runtime binds live pad inspection
+  to the loaded region shards when constructing AgencySimulation.
+
+Profiles without `launchSite` retain contracted service. Missing
+`minimumFill` defaults to 1 (the full authorized batch). New demand flags
+`allowTransport` and `allowFlights` default to true to preserve previous
+surface and authorized freight behavior. Flight permission alone grants
+no route. An absent `automaticContract` preserves prior paid bookings.
+There is no rewrite on load or change to fingerprints or slot ownership.
 
 ### M8.C0.3 Equipment (additive v10)
 

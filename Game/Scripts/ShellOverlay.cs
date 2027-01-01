@@ -29,6 +29,8 @@ public enum ShellCommand
     Speed4,
     Speed8,
     SwitchBody,
+    OpenCargo,
+    FreightMap,
     UnlockTech,
     PurchaseRover,
     SelectRover,
@@ -138,7 +140,7 @@ public partial class ShellOverlay : Node2D
         new("mercury", "Mercury", new Color(0.62f, 0.60f, 0.57f), 0.08f, 210f, 4f, Vector2.Zero),
         new("venus", "Venus", new Color(0.92f, 0.76f, 0.42f), 0.14f, 135f, 6f, Vector2.Zero),
         new("earth", "Earth", new Color(0.32f, 0.62f, 1f), 0.20f, 80f, 7f, Vector2.Zero),
-        new("moon", "Moon", new Color(0.82f, 0.84f, 0.86f), 0.20f, 80f, 3f, new Vector2(16f, -12f)),
+        new("moon", "Moon", new Color(0.82f, 0.84f, 0.86f), 0.20f, 80f, 3f, new Vector2(34f, -48f)),
         new("mars", "Mars", new Color(0.94f, 0.38f, 0.24f), 0.26f, 25f, 6f, Vector2.Zero),
         new("phobos", "Phobos", new Color(0.58f, 0.50f, 0.44f), 0.26f, 25f, 2f, new Vector2(14f, -10f)),
         new("deimos", "Deimos", new Color(0.60f, 0.54f, 0.48f), 0.26f, 25f, 2f, new Vector2(20f, 8f)),
@@ -437,6 +439,7 @@ public partial class ShellOverlay : Node2D
         }
 
         _returnScreen = Screen.Closed;
+        RefreshFreight();
         _screen = Screen.SystemMap;
         var current = Array.FindIndex(MapBodies, body => body.Key == BodyKey);
         _selected = current >= 0 ? current : 0;
@@ -896,12 +899,28 @@ public partial class ShellOverlay : Node2D
         DrawString(_font, new Vector2(centerX - width * 0.5f, y), text, HorizontalAlignment.Left, -1, size, color);
     }
 
-    private static Rect2 SystemMapArea(Rect2 panel)
+    public sealed record CargoRoute(Guid Id, string From, string To, string Status, string Detail, bool Risk, bool Completed);
+    public Func<CargoRoute[]>? CargoProvider { get; set; }
+    private CargoRoute[] _routes = [];
+
+    public void RefreshFreight(Guid? focus = null)
+    {
+        _routes = CargoProvider?.Invoke() ?? [];
+        if (focus != null && Array.FindIndex(_routes, r => r.Id == focus) is >= 0 and var index)
+            _selected = MapBodies.Length + index;
+        _selected = Math.Min(_selected, MapBodies.Length + _routes.Length - 1);
+        QueueRedraw();
+    }
+
+    private float FreightHeight(Rect2 panel) =>
+        51 * Math.Min(_routes.Length, Math.Clamp((int)(panel.Size.Y - 340) / 51, 1, 4));
+
+    private Rect2 SystemMapArea(Rect2 panel)
         => new(
             panel.Position.X + 24f,
             panel.Position.Y + 92f,
             Mathf.Max(80f, panel.Size.X - 48f),
-            Mathf.Max(80f, panel.Size.Y - 160f));
+            Mathf.Max(80f, panel.Size.Y - 160f - FreightHeight(panel)));
 
     private static Vector2 SystemMapCenter(Rect2 area)
         => new(area.Position.X + area.Size.X * 0.5f, area.Position.Y + area.Size.Y * 0.56f);
@@ -952,6 +971,7 @@ public partial class ShellOverlay : Node2D
         DrawCircle(center, 12f * scale, WarmColor);
         DrawCentered("Sun", center.X, center.Y - 28f * scale, 12, WarmColor);
 
+        DrawFreight(area, rows);
         for (var i = 0; i < Math.Min(rows.Count, MapBodies.Length); i++)
         {
             var body = MapBodies[i];
@@ -979,6 +999,46 @@ public partial class ShellOverlay : Node2D
             if (body.Ready)
                 DrawCentered("READY", position.X, position.Y + radius + 13f * scale, 9, ReadyColor);
         }
+    }
+
+    private void DrawFreight(Rect2 area, IReadOnlyList<Row> rows)
+    {
+        // Draw reciprocal traffic on opposite sides of the centre line.
+        Vector2 At(string key) => MapBodyPosition(MapBodies.First(b => b.Key == key), area);
+        for (var i = 0; i < _routes.Length; i++)
+        {
+            var route = _routes[i];
+            var row = rows[MapBodies.Length + i];
+            if (row.Rect.Size.Y == 0) continue;
+            var active = _selected == MapBodies.Length + i || row.Rect.HasPoint(_mouse);
+            var tint = route.Risk ? WarmColor : route.Completed ? MutedText :
+                route.From is "mars" || route.From == "moon" && route.To == "earth" ? ReadyColor : InfoColor;
+            var direction = (At(route.To) - At(route.From)).Normalized();
+            var offset = direction.Orthogonal() * 5;
+            var a = At(route.From) + direction * 11 + offset;
+            var b = At(route.To) - direction * 11 + offset;
+            var ink = active ? AccentText : tint;
+            if (route.Completed) DrawDashedLine(a, b, ink, 1.5f, 4);
+            else DrawLine(a, b, ink, active ? 3 : 1.5f, true);
+            DrawLine(b, b - direction * 7 + offset, ink, 2);
+            DrawLine(b, b - direction * 7 - offset, ink, 2);
+            DrawRect(row.Rect, active ? HoverColor : RowColor);
+            DrawRect(new Rect2(row.Rect.Position, new Vector2(3, row.Rect.Size.Y)), tint);
+            DrawString(_font, row.Rect.Position + new Vector2(12, 19),
+                $"{i + 1}/{_routes.Length}    {route.From.ToUpperInvariant()} → {route.To.ToUpperInvariant()}    {route.Status}",
+                HorizontalAlignment.Left, row.Rect.Size.X - 24, 14, ink);
+            DrawString(_font, row.Rect.Position + new Vector2(12, 38), route.Detail,
+                HorizontalAlignment.Left, row.Rect.Size.X - 24, 12, AccentText);
+        }
+    }
+
+    private Rect2 FreightRow(Rect2 panel, int index)
+    {
+        var visible = (int)FreightHeight(panel) / 51;
+        var start = Math.Clamp(_selected - MapBodies.Length - visible + 1, 0, _routes.Length - visible);
+        if (index < start || index >= start + visible) return default;
+        var area = SystemMapArea(panel);
+        return new Rect2(area.Position.X, area.End.Y + 6 + (index - start) * 51, area.Size.X, 47);
     }
 
     private static Rect2 OrbitalMapArea(Rect2 panel)
@@ -1385,6 +1445,10 @@ public partial class ShellOverlay : Node2D
             case ShellCommand.OpenSaveFolder:
             case ShellCommand.MainMenu:
             case ShellCommand.Quit:
+            case ShellCommand.FreightMap:
+                ToggleSystemMap();
+                return;
+            case ShellCommand.OpenCargo:
             case ShellCommand.SwitchBody:
             case ShellCommand.UnlockTech:
             case ShellCommand.PurchaseRover:
@@ -2093,7 +2157,7 @@ public partial class ShellOverlay : Node2D
             case Screen.SystemMap:
                 title = "SOLAR SYSTEM MAP";
                 subtitle = $"Current: {BodyLabel} · ready bakes: {string.Join(", ", MapBodies.Where(b => b.Ready).Select(b => b.Name))}";
-                hint = "←→ select · Enter travel · M/Esc close · click a body";
+                hint = "←→ select body or flight · Enter open · M/Esc close · amber indicates a delay or shortage";
                 fixedHeight = 680f;
                 foreach (var body in MapBodies)
                 {
@@ -2107,6 +2171,8 @@ public partial class ShellOverlay : Node2D
                         false,
                         $"{body.Name} has no baked terrain yet"));
                 }
+                foreach (var route in _routes)
+                    specs.Add(new RowSpec(route.Status, route.Detail, null, true, ShellCommand.OpenCargo, route.Id.ToString()));
                 break;
 
             case Screen.OrbitalMap:
@@ -2427,6 +2493,8 @@ public partial class ShellOverlay : Node2D
                 specs.Add(new RowSpec("Plan orbital flight", "Select a target orbit and operational launch region",
                     mission?.HasPad == true ? "pad ready  ›" : "pad required  ›",
                     true, ShellCommand.None, "screen:mission-flight"));
+                specs.Add(new RowSpec("Space freight", "Follow cargo, inspect shortages and recover flights",
+                    "system map  ›", true, ShellCommand.FreightMap, null));
                 specs.Add(new RowSpec("Orbital map", "Ground tracks and coverage over this body's surface",
                     "view map  ›", true, ShellCommand.None, "screen:orbit-map"));
                 specs.Add(new RowSpec("Back", null, null, true, ShellCommand.None, "back"));
@@ -2590,7 +2658,8 @@ public partial class ShellOverlay : Node2D
         {
             var spec = specs[i];
             var rect = _screen == Screen.SystemMap
-                ? MapBodyRect(MapBodies[i], panel)
+                ? i < MapBodies.Length ? MapBodyRect(MapBodies[i], SystemMapArea(panel))
+                    : FreightRow(panel, i - MapBodies.Length)
                 : new Rect2(panel.Position.X + 24f, y, panel.Size.X - 48f, RowHeight - 6f);
             Rect2? delete = null;
 
@@ -2809,6 +2878,14 @@ public partial class ShellOverlay : Node2D
                 ShellCommand.AssembleMissionLauncher, "template:orbiter",
                 false, "Produce 4 RD-107, 1 RD-108, 4 RD-0105, 8 large and 4 medium tanks"));
         }
+        var freighter = LunarLauncherTemplates.Freighter;
+        var canBuildFreighter = view != null && freighter.GroupBy(s => s.EnginePresetId)
+            .All(g => view.Engines.GetValueOrDefault(g.Key) >= g.Sum(s => s.EngineCount))
+            && freighter.GroupBy(s => s.TankPartId!)
+                .All(g => view.Tanks.GetValueOrDefault(g.Key) >= g.Sum(s => s.TankCount));
+        rows.Add(new RowSpec("Assemble cargo launcher", "Keep the bay empty and book from F4 Freight at the destination",
+            "5 stages", canBuildFreighter, ShellCommand.AssembleMissionLauncher, "template:freighter",
+            false, "Produce 4 RD-107, 1 RD-108, 5 RD-0105, 8 large, 4 medium and 2 small tanks"));
         rows.Add(new RowSpec(launcher is null ? "No launcher in hangar" : $"Launcher: {launcher.Name}",
             launcher is null ? "Assemble one above" : launcher.Launched ? "Already flown" :
                 launcher.PayloadPartId is null ? "Awaiting payload" : $"Payload: {launcher.PayloadPartId}",

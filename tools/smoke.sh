@@ -110,6 +110,8 @@ grep -q 'hardware curve: preset=taper' "$RUNNER_TEMP/spm-ci-moon-hardware-curve.
 run_smoke moon moon-hardware-preset --hardware --hardware-preset=xlr11_rmi6000c4 --hardware-test
 grep -q 'hardware preset: id=xlr11_rmi6000c4 chambers=4 stylized=false' "$RUNNER_TEMP/spm-ci-moon-hardware-preset.log"
 grep -q 'hardware test flag: code=FEED_LIMIT .* rud=0.0pp range=' "$RUNNER_TEMP/spm-ci-moon-hardware-preset.log"
+run_smoke earth earth-freight --smoke-freight
+grep -q 'freight map: reciprocal routes and stable flight' "$RUNNER_TEMP/spm-ci-earth-freight.log"
 run_smoke earth earth-logistics --view=site --region=590500691156402175 --hex=61 --smoke-logistics
 grep -q 'logistics: delayed delivery resumed' "$RUNNER_TEMP/spm-ci-earth-logistics.log"
 run_smoke earth earth-supply --view=site --region=590500691156402175 --hex=61 --supply --supply-ledger

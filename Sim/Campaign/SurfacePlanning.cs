@@ -91,7 +91,7 @@ public sealed partial class CampaignState
 
     private SurfaceQuote? FindSurfaceTrip(Demand demand, double gap)
     {
-        if (Meta.Economy is not { } body || body.At(demand.Hex) is not { } target
+        if (!demand.AllowTransport || Meta.Economy is not { } body || body.At(demand.Hex) is not { } target
             || !Resources.Catalogue.TryGetValue(demand.Resource, out var def)) return null;
         var required = ReceivingLimit(target, demand.Resource, gap);
         if (required <= 0) return null;
@@ -162,7 +162,7 @@ public sealed partial class CampaignState
         // add handling time to a P0 delivery or pre-empt more urgent requests.
         if (quote.EmptyKm > 0 && rover.LocationHex == d.Hex && d.Priority > 0)
         {
-            foreach (var back in ready.Where(p => p.Hex == source.Hex && p.Priority == d.Priority
+            foreach (var back in ready.Where(p => p.AllowTransport && p.Hex == source.Hex && p.Priority == d.Priority
                 && (p.SourceHex == null || p.SourceHex == d.Hex)))
             {
                 var stock = Exportable(body, body.At(d.Hex)!, back.Resource);
@@ -178,7 +178,7 @@ public sealed partial class CampaignState
         }
         var items = new Dictionary<string, double> { [d.Resource] = quote.Amount };
         var limits = LoadLimits(rover);
-        foreach (var extra in ready.Where(p => p.Hex == d.Hex && p.Resource != d.Resource
+        foreach (var extra in ready.Where(p => p.AllowTransport && p.Hex == d.Hex && p.Resource != d.Resource
             && (p.SourceHex == null || p.SourceHex == source.Hex)))
         {
             var amount = BatchSize(Resources.Catalogue[extra.Resource],

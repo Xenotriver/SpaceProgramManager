@@ -39,6 +39,73 @@ from v1 through v9 remain archived for use with earlier versions.
 The supply window pauses the clock. A successful command closes the window
 and requests a save. Use F4 again to check the result.
 
+## Agency space freight
+
+For the first depot on a body use a contract and a module. Once two sites
+have storage and operational pads, a fleet flight can connect them in either
+direction. Earth, the Moon and Mars support all six routes.
+
+1. Research Lunar Launchers for Earth–Moon and Deep Space Comms for Mars
+   routes. Each engine also requires its own technology.
+2. Supply the launch site's depot through normal surface logistics. Build
+   and power a launch hangar and a pad there. In **Flight Control → Vehicle
+   assembly**, the five-stage cargo template uses four RD-107, one RD-108,
+   five RD-0105, eight large, four medium and two small tanks. Assembly
+   consumes local parts and stage fuel. Leave the payload bay empty.
+3. At the destination open **F4 → Freight**. Select the resource and
+   quantity. Check the launcher, wet mass, propellant, work hours, date,
+   price and blockers before booking. The bay holds at most 2,000 kg and
+   4,000 L. The actual limit can be lower. The game checks the vehicle's
+   lift-off thrust and staged ideal delta-v with a 100 kg cargo bus, descent
+   consumables and 300 m/s of diversion reserve against the route budget.
+   The pad must support the loaded mass and diameter.
+4. Booking reserves a serial-numbered launcher, local goods, two kg of
+   metals for packaging and one unit of chemicals per ten kg of bus and
+   cargo, rounded up. It also reserves receiving space. The cost in credits
+   is 20,000 plus 500 per hour of ground work and five times loaded payload
+   kg times route delta-v in km/s. Cancellation refunds the booking until
+   the first ground step issues the materials.
+5. The local move to the pad takes one hour, handling takes two and vehicle
+   preparation takes three. Loading needs one hour per 250 kg or 500 L,
+   whichever takes longer, rounded up to a quarter hour. Ground access and
+   pad outages can delay work or block launch. The next viable ephemeris
+   window retains completed work, issued cargo and payment. Each launcher
+   flies once. The existing guided Moon missions use their own flight model.
+
+### Managing flights and risk
+
+Open **M** or **Flight Control → Space freight**. Arrow keys move between
+bodies and flights. Select a route row for its window, manifest, cost,
+destination, work, delay and SOM forecast. Return arrows run on the other
+side of the route. Completed routes are dashed. Amber flags a blockage or
+a projected shortfall based on free stock, consumption and delivery deadlines.
+
+Abort in the final hour or wait for automatic approach. If the pad goes
+offline, the flight holds in orbit until you choose an action. Retry at the
+original pad, confirm another site on that body or accept emergency losses.
+A diversion reserves the new space before releasing the old one. Distance
+determines the manoeuvre budget, time and price. Emergency landing applies
+the material recovery fractions, rounding surviving whole units down.
+**Dispatch**, the flight details and the body ledger show losses. A landed
+vehicle waits with its surviving load until storage can accept it.
+
+### SOM flight programs
+
+In **Dispatch** set the receiving target, reserve, deadline and separate
+permissions for rail purchases, surface transport and flights. In **Freight**
+authorize the source, service (contract or a particular launch site), resource,
+quantity, minimum percentage of that quantity, protected source stock,
+maximum cost and interval. The staffed district compares that option with
+local production and surface routes. It counts incoming reservations,
+estimates lead time from the transfer window and reserves available hardware
+against its budget. A profile needing a player decision shows the reason
+under **Freight**. SOM does not choose an unauthorized route or divert a load.
+
+Revoking a profile blocks further automatic launches. A prepared agency
+flight waits for authorization or manual control. A scheduled automatic
+contract without permission is cancelled and refunded at the departure gate.
+A flight already underway retains its receiving reservation.
+
 ## Logistics centre
 
 Open **F4 → Logistics** at any site to review surface traffic on this body.
@@ -333,7 +400,7 @@ related movements, including issues from connected stores.
 
 **Stored** includes inaccessible and reserved stock. **Free** excludes both.
 An incoming capacity hold is a promise of space, even before departure.
-Transit counts actual surface cargo, inbound space manifests after departure
+Transit counts actual surface cargo, inbound space manifests after issue
 and uncleared dock contents at the destination. Production and recovery
 buffers are separate. Adding reservations to physical quantities would
 double-count material.
@@ -583,8 +650,9 @@ there until recovery. Dismantling queues a local recovery job.
 AgencySimulation advances supply after surface work and part production
 on the shared clock. A loaded vehicle carries goods in RoverState.Cargo.
 Goods awaiting pickup are reserved in the source or port inventory.
-The receiving hold records expected quantities. Space freight remains
-reserved until departure, then the active manifest represents the load.
+The receiving hold records expected quantities. Contracted freight remains
+reserved until departure. Agency freight issues at the start of pad work.
+The active manifest represents the load after issue.
 The last 100 completed deliveries are historical records. Inventory totals
 include stationary inventory only. They exclude transit, work in progress
 and recovery jobs.
@@ -601,9 +669,8 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 - C0 covers the founding supply loop. Individual equipment transfers
   currently use surface routes only. Long campaign balance belongs to C5.
-- C2 uses contracted freight with fixed mass and volume ceilings, estimated
-  delta-v and automatic arrival. Physical vehicle assignment, technology
-  gates, failed landings, diversion, and strategic map integration remain
-  open. Existing guided flights are a separate simulation.
+- C2 uses a strategic transfer estimate. Detailed guidance, insertion and
+  telemetry remain in the dedicated orbital and lunar flight simulators.
+  Diversions are between equipped sites on the arrival body.
 - C5 needs campaign playthroughs and scaling tests with active fleets,
   thousands of simultaneous orders and multiple staffed jurisdictions.

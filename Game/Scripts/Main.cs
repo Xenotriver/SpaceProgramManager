@@ -292,6 +292,7 @@ public partial class Main : Node2D
             return released;
         };
         _shell.MissionControlProvider = CurrentMissionControlView;
+        _shell.CargoProvider = CargoRoutes;
         _shell.OrbitalMapProvider = CurrentOrbitalMapView;
         _shell.OrbitalMapTextureProvider = OrbitalMapTexture;
         _shell.TestResourcesProvider = () =>
@@ -412,6 +413,16 @@ public partial class Main : Node2D
         else if (HasArgument("--supply"))
             OpenSupply();
 
+        if (!skipCli && HasArgument("--smoke-freight"))
+        {
+            if (!CheckFreightMap())
+            {
+                GD.PushError("Freight map must open a specific shipment without advancing the simulation.");
+                GetTree().Quit(1);
+                return;
+            }
+            GD.Print("freight map: reciprocal routes and stable flight");
+        }
         if (HasArgument("--map"))
             _shell.ToggleSystemMap();
 
@@ -1658,6 +1669,10 @@ public partial class Main : Node2D
                 GoToRegion(payload);
                 return;
 
+            case ShellCommand.OpenCargo:
+                if (Guid.TryParse(payload, out var flightId)) OpenCargo(flightId);
+                return;
+
             case ShellCommand.SwitchBody:
                 SwitchBody(payload ?? KnownBodies.Earth);
                 return;
@@ -1828,6 +1843,8 @@ public partial class Main : Node2D
                 IReadOnlyList<VehicleStageAssembly> stages;
                 if (payload == "template:luna")
                     stages = LunarLauncherTemplates.EarlyLuna;
+                else if (payload == "template:freighter")
+                    stages = LunarLauncherTemplates.Freighter;
                 else if (payload == "template:orbiter")
                     stages = LunarLauncherTemplates.OrbiterLuna;
                 else

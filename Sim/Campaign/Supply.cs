@@ -11,16 +11,25 @@ public sealed record Shipment(Guid Id, string Source, ulong Origin, string Desti
     Dictionary<string, double> Manifest, double Departure, double Arrival, double Cost,
     double DeltaV = 0, Terminal? Terminal = null)
 {
+    public ulong Hex { get; set; } = Hex;
+    public double Departure { get; set; } = Departure;
+    public double Arrival { get; set; } = Arrival;
+    public double Cost { get; set; } = Cost;
+    public bool AutomaticContract { get; set; }
+    public CargoFlight? Flight { get; init; }
     public ShipmentStage Stage { get; set; }
     public TerminalHandling? Handling { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanCancel => Stage is ShipmentStage.Scheduled or ShipmentStage.WaitingForBuffer;
+    public bool CanCancel => Flight?.Issued != true &&
+        Stage is ShipmentStage.Scheduled or ShipmentStage.WaitingForBuffer;
 }
 
 public sealed record Demand(ulong Hex, string Resource, double Minimum, double Target, double Maximum,
     double SafetyStock, int Priority, bool AllowPurchases = false)
 {
+    public bool AllowTransport { get; init; } = true;
+    public bool AllowFlights { get; init; } = true;
     public double? DeadlineHour { get; init; }
     public SurfacePriority Routing { get; init; }
     public ulong? SourceHex { get; init; }
@@ -32,6 +41,9 @@ public sealed record Demand(ulong Hex, string Resource, double Minimum, double T
 public sealed record FreightProfile(string Source, string Destination, ulong Hex, string Resource,
     double Quantity, double MaximumCost, double MinimumInterval, double SafetyStock)
 {
+    public ulong? LaunchSite { get; init; }
+    public double MinimumFill { get; init; } = 1;
+    public string? Review { get; set; }
     public double? LastFlight { get; set; }
 }
 
@@ -95,7 +107,14 @@ public sealed partial class AgencyCampaign
     {
         var order = Shipments.Find(s => s.Id == id);
         if (order is not { CanCancel: true }) return false;
-        if (order.Terminal == null) Body(order.Source).Depot.Release(id);
+        if (order.Terminal == null)
+        {
+            var source = Body(order.Source);
+            source.At(order.Origin)!.Release(id);
+            if (order.Flight is { } flight)
+                source.Move(source.Equipment.Single(u => u.Id == flight.LauncherId),
+                    EquipmentStatus.Stored, "Cargo cancelled", id);
+        }
         Body(order.Destination).At(order.Hex)?.Release(id);
         Credits += order.Cost;
         return Shipments.Remove(order);
@@ -128,9 +147,22 @@ public sealed partial class AgencyCampaign
                 }
                 continue;
             }
+            if (s.Flight is { } flight)
+            {
+                AdvanceFlight(s, flight);
+                continue;
+            }
             if (GameTimeHours < s.Departure) continue;
             if (s.Stage == ShipmentStage.Scheduled)
             {
+                if (s.AutomaticContract && !FreightProfiles.Any(p => p.Source == s.Source && p.LaunchSite == null
+                    && p.Destination == s.Destination && p.Hex == s.Hex && s.Manifest.TryGetValue(p.Resource, out var qty)
+                    && qty >= p.Quantity * p.MinimumFill && qty <= p.Quantity && s.Cost <= p.MaximumCost
+                    && Body(s.Destination).Demands.Any(d => d.Hex == s.Hex && d.Resource == p.Resource && d.AllowFlights)))
+                {
+                    CancelShipment(s.Id);
+                    continue;
+                }
                 var source = Body(s.Source).Depot;
                 if (!source.Issue(s.Id, out _, s.Hex)) continue;
                 source.Release(s.Id);

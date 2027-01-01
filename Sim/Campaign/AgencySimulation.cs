@@ -39,6 +39,7 @@ public sealed class AgencySimulation
         }
         foreach (var pending in agency.PendingEvents)
             pending.BodyKey ??= agency.ActiveBodyKey;
+        agency.FreightSite = (key, hex) => _states[key].FreightComplex(hex);
         agency.FlightClock = hours => Advance(hours);
     }
 

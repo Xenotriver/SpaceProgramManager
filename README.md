@@ -32,6 +32,7 @@ stock and check time to depletion. For [stranded cargo](docs/m8-supply.md#surfac
 repair the carrier, send a replacement or recover materials locally.
 Compare [modeled deposits and survey uncertainty](docs/m8-supply.md#regional-survey-map) in **F4 → Industry** before founding a depot.
 Use [specialist plants](docs/m8-supply.md#industry-and-production-planning) to make parts or fuel.
+Assemble an empty cargo launcher in **Flight Control** and [book a flight](docs/m8-supply.md#agency-space-freight) at the destination in **F4 → Freight**. Press **M** to inspect arrivals, divert a mission or check SOM supply risks.
 Give SOM a delivery deadline in **Dispatch** and inspect costs, shortages and batch priorities in **Industry**.
 On Mars, [collect atmospheric CO₂](docs/m8-supply.md#atmospheric-co₂-on-mars) for local methane production or delivery by rover.
 Build, isolate and repair [transmission lines](docs/m8-supply.md#transmission-lines) between neighbouring stores.

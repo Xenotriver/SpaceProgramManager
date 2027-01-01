@@ -64,7 +64,7 @@ public sealed partial class CampaignState
             {
                 if (s.Destination != _world.BodyKey || !Includes(s.Hex)) continue;
                 if (s.Handling?.Buffer is { } buffer) result.InTransit += buffer.Stock.GetValueOrDefault(resource);
-                else if (s.Terminal == null && s.Stage != ShipmentStage.Scheduled)
+                else if (s.Terminal == null && (s.Stage != ShipmentStage.Scheduled || s.Flight?.Issued == true))
                     result.InTransit += s.Manifest.GetValueOrDefault(resource);
             }
         }
