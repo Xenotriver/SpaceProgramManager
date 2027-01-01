@@ -3,7 +3,7 @@ using Sim.Mission;
 namespace Sim.Campaign;
 
 public enum EquipmentKind { Engine, Tank, Payload, Launcher, TestRocket }
-public enum EquipmentStatus { Stored, InTransit, Installed, Delivered, Scrapped, Flown, Disassembled }
+public enum EquipmentStatus { Stored, InTransit, Installed, Delivered, Scrapped, Flown, Disassembled, Reserved }
 public sealed record EquipmentEvent(string Action, ulong Hex, Guid? Reference = null);
 
 /// <summary>DesignId includes the immutable revision for custom engines (custom-vN).
@@ -168,6 +168,7 @@ public sealed partial class AgencyCampaign
                     || u.Kind == EquipmentKind.Payload && MissionParts.Payload(u.DesignId) == null
                     || u.Kind is EquipmentKind.Launcher or EquipmentKind.TestRocket
                         && u.Status is not (EquipmentStatus.Stored or EquipmentStatus.InTransit or EquipmentStatus.Flown)
+                        && !(u.Kind == EquipmentKind.Launcher && u.Status == EquipmentStatus.Reserved)
                         && !(u.Kind == EquipmentKind.TestRocket && u.Status == EquipmentStatus.Disassembled)
                     || u.Kind == EquipmentKind.Launcher && !body.Launchers.Any(l => l.Id == u.Id
                         && l.Launched == (u.Status == EquipmentStatus.Flown)))

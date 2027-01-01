@@ -3,7 +3,7 @@ using Sim.Campaign;
 
 public partial class Main
 {
-    private void OpenSupply(bool smokeTraffic = false, ulong? powerFocus = null)
+    private void OpenSupply(bool smokeTraffic = false, ulong? powerFocus = null, bool freightFocus = false)
     {
         if (_agency is not { } agency || _mode != Mode.Site)
         {
@@ -302,10 +302,15 @@ public partial class Main
             logistics.AddChild(routing);
             var buying = new CheckBox { Text = "Allow automatic rail purchases", Visible = key == "earth" };
             logistics.AddChild(buying);
+            var transport = new CheckBox { Text = "Allow surface dispatch", ButtonPressed = true };
+            var flights = new CheckBox { Text = "Allow flights within approved profiles", ButtonPressed = true };
+            logistics.AddChild(transport);
+            logistics.AddChild(flights);
             Demand Policy() => new(hex, Item(), amount.Value * threshold.Value / 100, amount.Value,
                 maximum.Value == 0 ? amount.Value + construction.Value : maximum.Value,
                 amount.Value * reserve.Value / 100, (int)priority.Value, key == "earth" && buying.ButtonPressed)
                 {
+                    AllowTransport = transport.ButtonPressed, AllowFlights = flights.ButtonPressed,
                     DeadlineHour = deadline.Value > 0 ? agency.GameTimeHours + deadline.Value : null,
                     Routing = (SurfacePriority)routing.Selected, Construction = construction.Value,
                     SourceHex = originPicker.Selected > 0 ? origins[originPicker.Selected - 1] : null
@@ -347,7 +352,7 @@ public partial class Main
             });
             foreach (var d in body.Demands.Where(d => d.Hex == hex))
             {
-                Note(logistics, $"P{d.Priority} · {d.Resource} · {d.Routing} · reorder below {d.Minimum:N1} · reserve {d.SafetyStock:N1} · purchases {(d.AllowPurchases ? "on" : "off")}");
+                Note(logistics, $"P{d.Priority} · {d.Resource} · {d.Routing} · reorder below {d.Minimum:N1} · reserve {d.SafetyStock:N1} · purchases {(d.AllowPurchases ? "on" : "off")} · transport {(d.AllowTransport ? "on" : "off")} · flights {(d.AllowFlights ? "on" : "off")}");
                 Note(logistics, $"Source {d.SourceHex?.ToString() ?? "any"} · construction {d.Construction:N1} · cap {d.Maximum:N1} · {Outlook(d)}");
                 if (d.DeadlineHour is { } due) Note(logistics, $"Due in {due - agency.GameTimeHours:N1} h");
                 ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => editable && body.Demands.Remove(d));
@@ -394,40 +399,89 @@ public partial class Main
             Note(logistics, $"Losses · order or facility {id.ToString("N")[..8]} · " +
                 string.Join(", ", lost.Select(p => $"{p.Key} {Sim.Campaign.Resources.Catalogue[p.Key].Format(p.Value)}")));
 
+        void NetworkButton(Container page, Guid? id = null)
+        {
+            var button = new Button { Text = id == null ? "Space freight on the system map" : "Inspect flight and recovery options" };
+            page.AddChild(button);
+            button.Pressed += () =>
+            {
+                Close();
+                _shell.ToggleSystemMap();
+                _shell.RefreshFreight(id);
+                if (id is { } selected) OpenCargo(selected);
+            };
+        }
+        NetworkButton(traffic);
         var freight = Page("Freight");
+        if (freightFocus) tabs.CurrentTab = tabs.GetTabCount() - 1;
+        NetworkButton(freight);
         Note(freight, "Destination is this site. A first landing consumes one module. Subsequent shipments use local free capacity.");
         var ceiling = Number(freight, "SOM maximum credits per flight", 2000000, 100000000, 1);
         var days = Number(freight, "SOM minimum days between departures", 30, 3650, 1);
         var keep = Number(freight, "SOM safety stock at origin", 0, 50000);
+        var fill = Number(freight, "SOM minimum load (% of selected quantity)", 100, 100, 1);
+        Note(freight, "Authorize one route and resource here. Set its target and permissions under Dispatch. Agency flights need a launch hangar, pads at both sites and an empty launcher.");
+        bool Authorize(string source, ulong? site)
+        {
+            if (!_campaign.CanEditSupply(hex) || agency.FreightProfiles.Any(p => p.Source == source &&
+                p.Destination == key && p.Hex == hex && p.Resource == Item() && p.LaunchSite == site)) return false;
+            agency.FreightProfiles.Add(new(source, key, hex, Item(), amount.Value, ceiling.Value, days.Value * 24, keep.Value)
+                { LaunchSite = site, MinimumFill = fill.Value / 100 });
+            return true;
+        }
         foreach (var source in agency.Bodies.Keys.Where(k => k != key && agency.Body(k).Depot.Hex != 0))
         {
             if (Sim.Mission.CargoWindow.Find(source, key, agency.CurrentDateUtc) is not { } w) continue;
             Note(freight, $"{source} → {key}    {w.Departure:dd MMM yyyy} – {w.Arrival:dd MMM yyyy}    {w.DeltaV:F1} km/s");
-            ActionButton(freight, $"Book from {source}", () =>
+            ActionButton(freight, $"Book contract from {source}", () =>
             {
                 var items = new Dictionary<string, double> { [Item()] = amount.Value };
                 if (store == null) items.TryAdd("module", 1);
                 return agency.ScheduleCargo(source, key, hex, items);
             });
-            if (store != null)
-                ActionButton(freight, $"Authorize SOM from {source} for selected cargo", () =>
+            if (store == null) continue;
+            ActionButton(freight, $"Authorize SOM contract from {source}", () => Authorize(source, null));
+            var origin = agency.Body(source);
+            foreach (var site in origin.Outposts.Keys.Prepend(origin.Depot.Hex))
+            {
+                ActionButton(freight, $"Authorize SOM fleet from {source} · {site}", () => Authorize(source, site));
+                foreach (var vehicle in origin.Launchers.Where(l => !l.Launched && l.PayloadPartId == null
+                             && origin.VehicleAt(l.Id, site)))
                 {
-                    if (!_campaign.CanEditSupply(hex) || agency.FreightProfiles.Any(p => p.Source == source && p.Destination == key && p.Hex == hex && p.Resource == Item())) return false;
-                    agency.FreightProfiles.Add(new(source, key, hex, Item(), amount.Value, ceiling.Value, days.Value * 24, keep.Value));
-                    return true;
-                });
+                    var quote = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+                    freight.AddChild(quote);
+                    Dictionary<string, double> Items() => new() { [Item()] = amount.Value };
+                    var book = ActionButton(freight, $"Book {vehicle.Name} from {site}",
+                        () => agency.BookFlight(source, key, hex, vehicle.Id, Items()));
+                    void Preview()
+                    {
+                        var q = agency.QuoteFlight(source, key, hex, vehicle.Id, Items());
+                        book.Disabled = !q.Allowed;
+                        quote.Text = $"{vehicle.Name} · {q.WetKg:N0} kg wet · {q.PropellantKg:N0} kg stage fuel · {q.IdealMps:N0} m/s · {q.Hours:N2} work h · {q.Cost:N0} cr\n" +
+                            $"2 metals + {AgencyCampaign.DescentFuel(Items()):N0} chemicals · {q.Window?.Departure:dd MMM yyyy} → {q.Window?.Arrival:dd MMM yyyy}   " +
+                            string.Join(" ", q.Blockers);
+                    }
+                    resource.ItemSelected += _ => Preview();
+                    amount.ValueChanged += _ => Preview();
+                    Preview();
+                }
+            }
         }
         foreach (var p in agency.FreightProfiles.Where(p => p.Hex == hex && p.Destination == key))
-            ActionButton(freight, $"Revoke {p.Source} · {p.Quantity} {p.Resource} · {p.MaximumCost:N0} credits every {p.MinimumInterval / 24} days", () => _campaign.CanEditSupply(hex) && agency.FreightProfiles.Remove(p));
+        {
+            Note(freight, $"{p.Source} · {p.LaunchSite?.ToString() ?? "contract"} · {p.MinimumFill:P0} of {p.Quantity} {p.Resource} · keep {p.SafetyStock} · {p.MaximumCost:N0} cr every {p.MinimumInterval / 24} days · {p.Review}");
+            ActionButton(freight, "Revoke SOM authorization", () => _campaign.CanEditSupply(hex) && agency.FreightProfiles.Remove(p));
+        }
         foreach (var s in agency.Shipments.Where(s => s.Terminal == null))
         {
-            Note(freight, $"{s.Source} → {s.Destination}   {s.Stage}   ETA {agency.EpochUtc.AddHours(s.Arrival):dd MMM yyyy HH:mm}   {s.Cost:N0} credits");
+            Note(freight, $"{s.Source} → {s.Destination}   {s.Flight?.Phase.ToString() ?? s.Stage.ToString()}   {s.Flight?.Delay}   {s.Cost:N0} credits");
+            NetworkButton(freight, s.Id);
             if (s.CanCancel)
                 ActionButton(freight, "Cancel and refund", () => agency.CancelShipment(s.Id));
         }
 
         foreach (var s in agency.Delivered.Where(s => s.Terminal == null).Reverse().Take(8))
-            Note(freight, $"Delivered   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
+            Note(freight, $"{s.Flight?.Phase.ToString() ?? "Delivered"}   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
         var energy = Page("Power");
         powerTab = tabs.GetTabCount() - 1;
         var smokePower = HasArgument("--smoke-power") && HasArgument("--fresh") && HasArgument("--nosave") && _frameBudgetEnabled;
@@ -556,6 +610,11 @@ public partial class Main
             Note(details, $"Incoming space held for {def.Format(view.IncomingCapacity)} · in transit / dock {def.Format(view.InTransit)} · production {def.Format(view.InProduction)} · recovery {def.Format(view.InRecovery)}");
             if (selection == MaterialScope.Body && body.Ledger.Balances.TryGetValue(item, out var balance))
                 Note(details, $"Opening {def.Format(balance.Opening)} + receipts {def.Format(balance.Received)} − issues {def.Format(balance.Issued)} − losses {def.Format(balance.Lost)} = {def.Format(balance.Expected)}");
+            if (selection == MaterialScope.Body)
+            {
+                var losses = body.Losses.Values.Sum(batch => batch.GetValueOrDefault(item));
+                if (losses > 0) Note(details, $"Recorded losses including transport and storage · {def.Format(losses)}");
+            }
             if (selection == MaterialScope.District && !_campaign.Jurisdiction().ContainsKey(region))
                 Note(details, "No SOM district claims this region.");
             foreach (var shortage in view.Shortages)

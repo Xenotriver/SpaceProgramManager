@@ -107,19 +107,56 @@ public sealed partial class CampaignState
         if (FindSurfaceTrip(d, needed) is { } trip)
             options.Add(new(trip.Hours, trip.Cost / trip.Amount, () => SendSupply(body, d, trip, ready)));
         foreach (var p in agency.FreightProfiles.Where(p => p.Destination == _world.BodyKey
-            && p.Hex == d.Hex && p.Resource == d.Resource && p.Quantity <= needed))
+            && p.Hex == d.Hex && p.Resource == d.Resource))
         {
-            if (p.LastFlight + p.MinimumInterval > now ||
-                agency.Body(p.Source).Depot.Available(p.Resource) < p.Quantity + p.SafetyStock ||
-                CargoWindow.Find(p.Source, p.Destination, agency.CurrentDateUtc) is not { } window) continue;
-            var price = AgencyCampaign.CargoPrice(def.Kg * p.Quantity, window.DeltaV);
-            if (price > p.MaximumCost) continue;
-            if (price > funds) { shortfall = Math.Min(shortfall, price - funds); continue; }
-            options.Add(new((window.Arrival - agency.CurrentDateUtc).TotalHours, price / p.Quantity, () =>
+            p.Review = null;
+            if (!d.AllowFlights || p.LastFlight + p.MinimumInterval > now) continue;
+            var origin = agency.Body(p.Source);
+            var depot = origin.At(p.LaunchSite ?? origin.Depot.Hex)!;
+            var amount = Math.Min(needed, Math.Min(p.Quantity, depot.Available(d.Resource) - p.SafetyStock));
+            if (def.Unit == "units") amount = Math.Floor(amount);
+            if (amount < p.Quantity * p.MinimumFill)
             {
-                if (!agency.ScheduleCargo(p.Source, p.Destination, p.Hex, new() { [p.Resource] = p.Quantity },
-                        Math.Min(p.MaximumCost, funds))) return false;
-                p.LastFlight = agency.Shipments[^1].Departure;
+                p.Review = "Below minimum load or source reserve.";
+                continue;
+            }
+            var items = new Dictionary<string, double> { [d.Resource] = amount };
+            if (p.LaunchSite is { } site)
+            {
+                p.Review = "No available launcher at the approved site.";
+                foreach (var vehicle in origin.Launchers.Where(l => !l.Launched && l.PayloadPartId == null
+                             && origin.VehicleAt(l.Id, site)))
+                {
+                    var q = agency.QuoteFlight(p.Source, p.Destination, p.Hex, vehicle.Id, items);
+                    if (q.Cost > funds) shortfall = Math.Min(shortfall, q.Cost - funds);
+                    if (!q.Allowed || q.Cost > Math.Min(funds, p.MaximumCost))
+                    {
+                        p.Review = q.Blockers.FirstOrDefault() ?? "Flight exceeds approved cost or district funds.";
+                        continue;
+                    }
+                    if (depot.Available(d.Resource) - amount - (d.Resource switch
+                        { "metals" => 2, "chemicals" => AgencyCampaign.DescentFuel(items), _ => 0 }) < p.SafetyStock)
+                    {
+                        p.Review = "Ground consumables would breach the source reserve.";
+                        break;
+                    }
+                    p.Review = null;
+                    options.Add(new((q.Window!.Arrival - agency.CurrentDateUtc).TotalHours, q.Cost / amount,
+                        () => agency.BookFlight(p.Source, p.Destination, p.Hex, vehicle.Id, items, funds, p)));
+                    break;
+                }
+                continue;
+            }
+            if (CargoWindow.Find(p.Source, p.Destination, agency.CurrentDateUtc) is not { } window) continue;
+            var price = AgencyCampaign.CargoPrice(def.Kg * amount, window.DeltaV);
+            if (price > p.MaximumCost) { p.Review = "Contract exceeds approved cost."; continue; }
+            if (price > funds) { shortfall = Math.Min(shortfall, price - funds); continue; }
+            options.Add(new((window.Arrival - agency.CurrentDateUtc).TotalHours, price / amount, () =>
+            {
+                if (!agency.ScheduleCargo(p.Source, p.Destination, p.Hex, items, Math.Min(p.MaximumCost, funds))) return false;
+                var shipment = agency.Shipments[^1];
+                shipment.AutomaticContract = true;
+                p.LastFlight = shipment.Departure;
                 return true;
             }));
         }

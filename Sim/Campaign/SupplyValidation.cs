@@ -23,9 +23,18 @@ public sealed partial class AgencyCampaign
             || FreightProfiles.Any(p => p == null || p.Source == null || p.Destination == null || p.Resource == null
                 || !Bodies.ContainsKey(p.Source) || p.Source == p.Destination || !ValidHex(p.Destination, p.Hex)
                 || !Resources.Catalogue.TryGetValue(p.Resource, out var d) || !d.Valid(p.Quantity) || p.Quantity == 0
+                || p.LaunchSite is { } site && (!ValidHex(p.Source, site) || Body(p.Source).At(site) == null)
+                || p.LastFlight is { } last && !Valid(last) || !(p.MinimumFill is > 0 and <= 1)
                 || !Valid(p.MaximumCost) || !Valid(p.MinimumInterval) || !Valid(p.SafetyStock)))
             throw new InvalidDataException("Invalid freight configuration.");
         var ids = new HashSet<Guid>();
+        var vehicles = new HashSet<Guid>();
+        var reservations = new HashSet<Guid>();
+        foreach (var receipt in Delivered)
+        {
+            if (!ids.Add(receipt.Id)) throw new InvalidDataException("Duplicate delivery.");
+            if (receipt.Flight != null) ValidateCargoFlight(receipt, vehicles, reservations, true);
+        }
         var arrivals = new Dictionary<(ulong, Terminal), double>();
         foreach (var s in Shipments)
         {
@@ -36,7 +45,8 @@ public sealed partial class AgencyCampaign
                     !Resources.Catalogue.TryGetValue(p.Key, out var def) || !def.Valid(p.Value) || p.Value <= 0))
                 throw new InvalidDataException("Invalid cargo manifest.");
             var expected = s.Manifest;
-            if (s.Terminal is { } terminal)
+            if (s.Flight != null) ValidateCargoFlight(s, vehicles, reservations, false);
+            else if (s.Terminal is { } terminal)
             {
                 var lane = (s.Hex, terminal);
                 var first = !arrivals.TryGetValue(lane, out var previous);
@@ -54,12 +64,15 @@ public sealed partial class AgencyCampaign
             var target = Body(s.Destination).At(s.Hex);
             if (target != null && target.Holds.TryGetValue(s.Id, out var incoming)
                 ? incoming.Inputs.Count != 0 || !Equal(incoming.Outputs, expected)
-                : s.Terminal != null || s.Manifest.GetValueOrDefault("module") < 1)
+                : s.Flight != null || s.Terminal != null || s.Manifest.GetValueOrDefault("module") < 1)
                 throw new InvalidDataException("Missing reserved cargo capacity.");
         }
 
         foreach (var (key, b) in Bodies)
         {
+            if (b.Equipment == null || b.Equipment.Any(u => u == null ||
+                u.Status == EquipmentStatus.Reserved && !reservations.Contains(u.Id)))
+                throw new InvalidDataException("Orphan launcher reservation.");
             if (b.Ledger == null || !b.Ledger.Valid(this, key)
                 || b.Warehouses == null || b.Losses == null || b.Recovery == null
                 || b.Losses.Any(p => p.Key == Guid.Empty || p.Value == null || p.Value.Any(item =>
@@ -146,6 +159,50 @@ public sealed partial class AgencyCampaign
                 }
             }
         }
+    }
+
+    private void ValidateCargoFlight(Shipment s, HashSet<Guid> vehicles, HashSet<Guid> reserved, bool receipt)
+    {
+        var f = s.Flight!;
+        var ground = f.Phase <= CargoPhase.Ready;
+        var expected = f.Phase switch
+        {
+            CargoPhase.Delivered or CargoPhase.Lost => ShipmentStage.Delivered,
+            CargoPhase.Landed => ShipmentStage.AwaitingStorage,
+            CargoPhase.Flying or CargoPhase.Orbit => ShipmentStage.InTransit,
+            _ => ShipmentStage.Scheduled
+        };
+        if (s.Terminal != null || s.AutomaticContract || s.Handling != null || !Enum.IsDefined(f.Phase) || s.Stage != expected
+            || receipt != (expected == ShipmentStage.Delivered) || s.Source == null || s.Destination == null
+            || s.Source == s.Destination || !ValidHex(s.Destination, f.OriginalTarget)
+            || !ValidHex(s.Source, s.Origin) || !ValidHex(s.Destination, s.Hex)
+            || !vehicles.Add(f.LauncherId) || !double.IsFinite(f.LastHour) || f.LastHour < 0 || f.LastHour > GameTimeHours
+            || !double.IsFinite(f.WorkHours) || f.WorkHours < 0 || f.MissedWindows < 0
+            || !double.IsFinite(s.Cost) || s.Cost <= 0 || !double.IsFinite(s.DeltaV) || s.DeltaV <= 0
+            || !double.IsFinite(s.Departure) || !double.IsFinite(s.Arrival) || s.Departure < 0 || s.Arrival < s.Departure
+            || !ground && s.Departure > GameTimeHours || f.Phase == CargoPhase.Lost && !f.Emergency
+            || f.ReserveMps is not (>= 0 and <= 300) || f.Emergency && f.Phase < CargoPhase.Landed
+            || !Bodies.TryGetValue(s.Source, out var source) || source.Equipment == null
+            || source.Equipment.Find(u => u?.Id == f.LauncherId) is not { Kind: EquipmentKind.Launcher } unit
+            || source.Site(unit.Hex) != s.Origin || source.At(s.Origin) is not { } store
+            || unit.Status != (ground ? EquipmentStatus.Reserved : EquipmentStatus.Flown)
+            || !source.Launchers.Any(l => l.Id == f.LauncherId && l.PayloadPartId == null && l.Launched != ground)
+            || Body(s.Destination).At(s.Hex) is not { } destination
+            || receipt && destination.Holds.ContainsKey(s.Id)
+            || f.Emergency && Body(s.Destination).Losses?.ContainsKey(s.Id) != true
+            || ground && s.Hex != f.OriginalTarget
+            || s.Manifest == null || (s.Manifest.Count == 0) != (f.Phase == CargoPhase.Lost)
+            || s.Manifest.Any(p => !Resources.Catalogue.TryGetValue(p.Key, out var def) || !def.Valid(p.Value) || p.Value <= 0)
+            || Inventory.Mass(s.Manifest) > 2000 || Inventory.Volume(s.Manifest) > 4000
+            || ground && GroundPhase(f.WorkHours, LoadingHours(s.Manifest)) != f.Phase
+            || !f.Emergency && (f.WorkHours > 6 + LoadingHours(s.Manifest)
+                || (f.Phase >= CargoPhase.Ready) != (f.WorkHours == 6 + LoadingHours(s.Manifest))))
+            throw new InvalidDataException("Invalid agency cargo flight.");
+        if (ground) reserved.Add(f.LauncherId);
+        var hold = store.Holds.GetValueOrDefault(s.Id);
+        if (f.Issued ? hold != null : f.WorkHours != 0 || hold == null || hold.Outputs.Count != 0
+            || !PadInputs(s.Manifest).OrderBy(p => p.Key).SequenceEqual(hold.Inputs.OrderBy(p => p.Key)))
+            throw new InvalidDataException("Invalid launch store reservation.");
     }
 
     private Dictionary<string, double> ValidateTerminalOrder(Shipment s, Terminal kind, bool first)

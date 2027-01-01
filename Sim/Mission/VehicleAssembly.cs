@@ -73,6 +73,13 @@ public static class LunarLauncherTemplates
         new("rd0105_1958", 3, "medium_tank", 3, 350),
         new("rd0105_1958", 1, "medium_tank", 1, 150),
     ];
+
+    // A small final stage carries the freight bus beyond the orbital transfer.
+    public static IReadOnlyList<VehicleStageAssembly> Freighter { get; } =
+    [
+        .. OrbiterLuna,
+        new("rd0105_1958", 1, "small_tank", 2, 60),
+    ];
 }
 
 public sealed record TestLauncherPreset(string Id, string Name, string Description,

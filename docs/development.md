@@ -766,6 +766,13 @@ Replace `--supply --supply-ledger` with `--smoke-logistics --fresh --nosave
 --frame-budget=20 --frames=30` to check the delayed filter and delivery
 after storage reopens. Look for `logistics: delayed delivery resumed`.
 
+Run `--body=earth --smoke-freight --fresh --nosave --frame-budget=20 --frames=30`
+with Earth and Moon bakes. The smoke opens reciprocal bookings on the system
+map and compares the clock, credits, stage and times before and after viewing
+a shipment. Look for `freight map: reciprocal routes and stable flight`.
+`SupplyCargoFlightTests` covers the physical mission lifecycle, including
+local pad outages, competing staffed districts and reloading after diversion.
+
 For a pre-depot survey, run `--body=mars --view=site --region=589971619905011711
 --hex=61 --fresh --nosave --supply --smoke-geology --frame-budget=20 --frames=30`.
 The map picks the selected polygon by its centre and logs `geology: 343 cells · Orbital`.

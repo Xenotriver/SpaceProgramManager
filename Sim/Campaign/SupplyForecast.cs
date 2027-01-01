@@ -56,9 +56,11 @@ public sealed partial class CampaignState
             if (Jurisdiction().TryGetValue(SurfaceRegion(d.Hex), out var office))
                 lead += Math.Ceiling(Workload(office.OfficeId)?.ResponseHours ?? 0);
             if (FindSurfaceTrip(d, gap) is { } trip) lead += trip.Hours;
-            else if (agency.FreightProfiles.FirstOrDefault(p => p.Destination == _world.BodyKey
-                && p.Hex == d.Hex && p.Resource == d.Resource && p.Quantity <= gap) is { } profile
-                && CargoWindow.Find(profile.Source, profile.Destination, agency.CurrentDateUtc) is { } window)
+            else if (d.AllowFlights && agency.FreightProfiles.FirstOrDefault(p => p.Destination == _world.BodyKey
+                && p.Hex == d.Hex && p.Resource == d.Resource && p.Quantity * p.MinimumFill <= gap) is { } profile
+                && CargoWindow.Find(profile.Source, profile.Destination,
+                    agency.CurrentDateUtc.AddHours(profile.LaunchSite == null ? 0 :
+                        6 + AgencyCampaign.LoadingHours(new() { [profile.Resource] = profile.Quantity }))) is { } window)
                 lead += (window.Arrival - agency.CurrentDateUtc).TotalHours;
             else if (d.AllowPurchases && _world.BodyKey == "earth")
             {

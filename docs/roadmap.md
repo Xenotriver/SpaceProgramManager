@@ -8,7 +8,7 @@
 ## M8 in progress
 
 The [supply preview](m8-supply.md) spans C0 local inventories, C1 multi-leg
-surface routes, C2 contracted freight, C3 power networks and C4 industrial
+surface routes, C2 contracted and agency freight, C3 power networks and C4 industrial
 batches. C5 integration remains open. See the guide for pending work in each
 stage. [M7.C14](https://github.com/Xenotriver/SpaceProgramManager/issues/21)
 and [M8.C0](https://github.com/Xenotriver/SpaceProgramManager/issues/37)
@@ -99,22 +99,28 @@ The [model check](development.md#regenerating-building-models) requires the
 same coverage for new buildings. Region, Colony and Site share a build
 catalogue with nine functional tabs. Layouts persist in installation state.
 
+### Agency space freight
+
+[M8.C2 #70–74](m8-supply.md#agency-space-freight) implemented. Local launcher
+assembly, pad work, six ephemeris routes, orbital holds, emergency losses,
+diversion, staffed flight programs and the strategic map share the agency
+clock. Contracted first landings and guided lunar missions remain available.
+
 ### M8 integration order
 
-C0 (#49–54), C1 (#55–59), C3 (#60–64) and C4 (#65–69) are implemented.
+C0 (#49–54), C1 (#55–59), C2 (#70–74), C3 (#60–64) and C4 (#65–69) are implemented.
 Track dependencies by package to keep the current supply
 loop playable during development.
 
 | Package | Next dependency |
 |---|---|
-| Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)
 has a continuous versus reloaded comparison for simultaneous terminal unloading,
 production and salvage. Surface checks cover empty approaches, loaded trips,
-a blocked river transfer and a relief vehicle in transit. Physical cargo flights
-still need checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
+a blocked river transfer and a relief vehicle in transit. Cargo checks cover reservations, missed windows, orbit, diverted arrivals
+and emergency receipts. A combined end-to-end campaign remains for integration. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
 has a local battery fast path and [industrial measurements](development.md#m8-supply-checks).
 Fleet, multi-district and rendered iGPU coverage remain open.
 
