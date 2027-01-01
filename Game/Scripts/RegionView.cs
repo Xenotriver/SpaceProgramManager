@@ -164,6 +164,8 @@ public partial class RegionView : Node2D
     /// <summary>Distinct biome ids present in this region, in first-seen order.</summary>
     public IReadOnlyList<string> BiomesPresent { get; private set; } = Array.Empty<string>();
 
+    internal IReadOnlyList<Vector2> CellOutline(int ordinal) => _corners[ordinal];
+
     public int HexCount => _tile?.HexCount ?? 0;
 
     public bool IsLoaded => _tile is not null;

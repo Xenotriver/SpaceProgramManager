@@ -62,19 +62,28 @@ public sealed partial class AgencyCampaign
         {
             if (b.Ledger == null || !b.Ledger.Valid(this, key)
                 || b.Warehouses == null || b.Losses == null || b.Recovery == null
+                || b.Losses.Any(p => p.Key == Guid.Empty || p.Value == null || p.Value.Any(item =>
+                    !Resources.Catalogue.TryGetValue(item.Key, out var def) || !def.Valid(item.Value)))
                 || b.Warehouses.Any(p => p.Value == null || !p.Value.Valid() || !ValidHex(key, p.Value.Hex))
                 || b.Recovery.Any(r => r == null || !ValidHex(key, r.Hex) || !Valid(r.ReadyHour)
                     || r.Materials == null || r.Materials.Any(p => !Resources.Catalogue.TryGetValue(p.Key, out var d)
                         || !d.Valid(p.Value)))
                 || !b.ValidRecovery()
                 || b.Depot.Hex != 0 && !ValidHex(key, b.Depot.Hex) || b.Outposts.Keys.Any(h => !ValidHex(key, h))
-                || b.Grid == null || b.Grid.Batteries == null || b.Grid.Links == null || b.Grid.Priorities == null
+                || b.Grid == null || !b.Grid.ValidHistory(GameTimeHours) || b.Grid.Batteries == null || b.Grid.Links == null || b.Grid.Priorities == null
+                || b.Grid.Decisions == null || b.Grid.Decisions.Count > PowerGrid.DecisionLimit
+                || b.Grid.Decisions.Any(d => d == null || !ValidHex(key, d.Hex) || !Valid(d.Hour)
+                    || d.Hour > GameTimeHours || !Valid(d.ChargeKwh) || !Enum.IsDefined(d.Reason)
+                    || d.FromPriority is < 1 or > 4)
+                || b.Grid.Priorities.Values.Any(p => p is < 0 or > 4)
                 || b.Grid.Batteries.Any(p => !ValidHex(key, p.Key) || p.Value is not { } cell
-                    || !Valid(cell.MaxKw) || !Valid(cell.CapacityKwh) || !Valid(cell.EnergyKwh)
+                    || cell.RestrictedFrom is < 1 or > 4 || !Valid(cell.MaxKw) || !Valid(cell.CapacityKwh) || !Valid(cell.EnergyKwh)
                     || cell.EnergyKwh > cell.CapacityKwh || !(cell.Efficiency > 0 && cell.Efficiency <= 1))
                 || b.Grid.Links.Any(l => l == null || !ValidHex(key, l.A) || !ValidHex(key, l.B)
-                    || !Valid(l.MaxKw) || !Valid(l.Loss) || l.Loss >= 1 || l.A == l.B)
+                    || !l.Valid() || !Valid(l.MaxKw) || !Valid(l.Loss) || l.Loss >= 1 || l.A == l.B)
                 || b.Deposits == null || b.Deposits.Any(p => !ValidHex(key, p.Key) || p.Value == null
+                    || p.Value.ModelVersion is < 1 or > Deposit.CurrentModel
+                    || p.Value.EffortPercent is < 90 or > 220 || p.Value.ModelVersion == 1 && p.Value.EffortPercent != 100
                     || p.Value.Survey is < 0 or > 2 || p.Value.OreGrade is < 1 or > 100
                     || !Valid(p.Value.OreKg) || !Valid(p.Value.IceKg) || !Valid(p.Value.RegolithKg))
                 || b.Orders == null || b.Orders.Any(p => p.Value is not { } order || order.Id != p.Key
@@ -90,6 +99,9 @@ public sealed partial class AgencyCampaign
                 || b.Demands == null || b.Demands.Any(d => d == null || !ValidHex(key, d.Hex)
                     || d.Resource == null || !Resources.Catalogue.ContainsKey(d.Resource) || !Valid(d.Minimum)
                     || !Valid(d.Target) || !Valid(d.Maximum) || d.Minimum > d.Target || d.Target > d.Maximum
+                    || d.SourceHex is { } source && (source == d.Hex || !ValidHex(key, source))
+                    || !Valid(d.RestoreTo) || d.RestoreTo > d.Maximum || !Valid(d.Construction) || !Valid(d.FundingShortfall)
+                    || d.RequestedHour is { } requested && !Valid(requested)
                     || !Enum.IsDefined(d.Routing) || !Valid(d.SafetyStock)))
                 throw new InvalidDataException($"Invalid supply infrastructure on {key}.");
             var carriers = new HashSet<Guid>();
@@ -98,7 +110,7 @@ public sealed partial class AgencyCampaign
                 if (s == null || s.Id == Guid.Empty || !ids.Add(s.Id) || !ValidHex(key, s.Origin)
                     || !ValidHex(key, s.Hex) || s.Origin == s.Hex || !Valid(s.RetryHour)
                     || s.Region != (ulong)HexGrid.Region(new H3Index(s.Hex), Fingerprints[key].RegionResolution)
-                    || !Enum.IsDefined(s.Routing) || s.Ports == null || s.Ports.Length is not (0 or 2)
+                    || s.Priority is < 0 or > 4 || !Enum.IsDefined(s.Routing) || s.Ports == null || s.Ports.Length is not (0 or 2)
                     || s.Ports.Length > 0 && (key != "earth" || RiverDataset == null
                         || s.Ports.Any(p => p == null || !ValidHex(key, p.Hex) || p.Hex == s.Hex
                             || p.Hex == s.Origin || p.Land < 0 || p.Water < 0 || p.Water == p.Land)
@@ -108,6 +120,11 @@ public sealed partial class AgencyCampaign
                     || s.RoverId == null && (s.Leg == 0 || s.Collecting)
                     || s.RoverId != null && (!Guid.TryParse(s.RoverId, out var carrier)
                         || carrier == Guid.Empty || !carriers.Add(carrier))
+                    || s.Rescue is { } rescue && (s.RoverId == null || s.UnloadHour != null
+                        || !ValidHex(key, rescue.Hex) || rescue.Part < 0
+                        || rescue.RepairUntil is { } end && (rescue.Destroyed || !Valid(end) || rescue.ReplacementId != null)
+                        || rescue.ReplacementId is { } spare && (!Guid.TryParse(spare, out var replacement)
+                            || replacement == Guid.Empty || !carriers.Add(replacement)))
                     || b.At(s.Hex)?.Holds.GetValueOrDefault(s.Id) is not { Inputs.Count: 0 } destination
                     || (s.EquipmentId == null) != (destination.Outputs.Count > 0)
                     || destination.Outputs.Values.Any(n => n <= 0))

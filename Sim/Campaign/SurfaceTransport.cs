@@ -15,6 +15,8 @@ public sealed class SurfaceShipment
 {
     public Guid Id { get; init; }
     public string? RoverId { get; set; }
+    public SurfaceRescue? Rescue { get; set; }
+    public bool UsesCarrier(string id) => RoverId == id || Rescue?.ReplacementId == id;
     public ulong Origin { get; init; }
     public ulong Hex { get; init; }
     public ulong Region { get; init; }
@@ -24,6 +26,7 @@ public sealed class SurfaceShipment
     public SurfacePort[] Ports { get; init; } = [];
     public int Leg { get; set; }
     public bool Collecting { get; set; }
+    public int Priority { get; set; } = 2;
     public SurfacePriority Routing { get; init; }
 
     public ulong Pickup() => Leg == 0 ? Origin : Ports[Leg - 1].Hex;
@@ -60,12 +63,12 @@ public sealed partial class CampaignState
     private static bool AvailableCarrier(AgencyBodyState body, RoverState r) =>
         r.Status is RoverStatus.Idle or RoverStatus.Docked && r.Health > 0 && r.SpeedKmh > 0
         && r.LocationHex != null && r.LocationRegion != null && r.Cargo.Count == 0
-        && Guid.TryParse(r.Id, out var id) && id != Guid.Empty && !body.Surface.Any(s => s.RoverId == r.Id);
+        && Guid.TryParse(r.Id, out var id) && id != Guid.Empty && !body.Surface.Any(s => s.UsesCarrier(r.Id));
 
     private RoverActionResult DispatchCargo(string roverId, ulong region, ulong hex,
         Dictionary<string, double> items, double kg, double litres, ulong firstPort, ulong secondPort,
         EquipmentUnit? unit = null, ulong? sourceHex = null, SurfacePriority routing = SurfacePriority.Cost,
-        SurfacePort[]? selectedPorts = null)
+        SurfacePort[]? selectedPorts = null, int priority = 2)
     {
         var rover = Meta.Rovers.Find(r => r.Id == roverId);
         if (Meta.Economy is not { } body || Meta.Agency is not { } agency || rover == null
@@ -93,7 +96,7 @@ public sealed partial class CampaignState
         {
             Id = agency.NextId(), RoverId = roverId, Origin = start, Hex = hex, Region = region,
             EquipmentId = unit?.Id, Ports = selectedPorts ?? [], Routing = routing,
-            Collecting = start != rover.LocationHex
+            Priority = Math.Clamp(priority, 0, 4), Collecting = start != rover.LocationHex
         };
         var stops = order.Ports.Select(p => p.Hex).Append(hex).ToArray();
         if (stops.Contains(start) || stops.Distinct().Count() != stops.Length ||
@@ -146,7 +149,7 @@ public sealed partial class CampaignState
     {
         if (Meta.Economy is not { Surface.Count: > 0 } body) return;
         var now = Meta.GameTimeHours;
-        foreach (var order in body.Surface.ToArray())
+        foreach (var order in body.Surface.OrderBy(s => s.Priority).ToArray())
         {
             var rover = Meta.Rovers.Find(r => r.Id == order.RoverId);
             if (rover?.Status == RoverStatus.Enroute || order.RetryHour > now) continue;
@@ -155,7 +158,13 @@ public sealed partial class CampaignState
                 TryCollectTransfer(body, order);
                 continue;
             }
-            if (rover == null || rover.Health <= 0) continue;
+            if (rover == null) continue;
+            if (order.Rescue is { } rescue)
+            {
+                ContinueRescue(order, rover, rescue);
+                continue;
+            }
+            if (rover.Health <= 0) continue;
             // A closed crossing can leave the vehicle on the wrong bank of
             // the destination hex. It still has to reach the booked part.
             var part = order.Collecting ? order.PickupPart() : order.DropoffPart();
@@ -221,6 +230,19 @@ public sealed partial class CampaignState
                     || part != null && rover.DestinationPart != part || order.UnloadHour != null)
                 || order.UnloadHour != null && (rover.LocationHex != goal || part != null && rover.LocationPart != part))
                 throw new InvalidDataException("Surface cargo does not match the vehicle shard.");
+            if (order.Rescue is not { } rescue) continue;
+            if (rover.Status != RoverStatus.Disabled || rover.LocationHex != rescue.Hex
+                || rover.LocationRegion != SurfaceRegion(rescue.Hex) || rover.LocationPart != rescue.Part
+                || (uint)rescue.Part >= (Rivers?.Get(rescue.Hex)?.Length ?? 1)
+                || rescue.Destroyed != (rover.Health == 0))
+                throw new InvalidDataException("Invalid disabled carrier.");
+            if (rescue.ReplacementId is { } replacement &&
+                (Meta.Rovers.Find(r => r.Id == replacement) is not { Cargo.Count: 0, Health: > 0 } spare
+                    || spare.LocationHex == null || spare.LocationRegion == null || spare.Status == RoverStatus.Disabled
+                    || TerrainModeFor(spare) != TerrainModeFor(rover)
+                    || spare.Status == RoverStatus.Enroute && (order.Collecting || spare.DestinationHex != rescue.Hex
+                        || spare.DestinationPart != rescue.Part || spare.ArrivalGameHour == null)))
+                throw new InvalidDataException("Invalid relief vehicle.");
         }
     }
 

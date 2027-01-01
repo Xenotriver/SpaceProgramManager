@@ -44,6 +44,7 @@ public sealed record DistrictBudget
     public bool Upgrades { get; init; }
     public bool Rebuilds { get; init; }
     public bool Restock { get; init; }
+    public PowerReserve? Power { get; init; }
     public FundingRequest? Request { get; init; }
     public bool Declined { get; init; }
     public IReadOnlyList<RepairExpense> Expenses { get; init; } = Array.Empty<RepairExpense>();
@@ -52,7 +53,7 @@ public sealed record DistrictBudget
     internal DistrictBudget Validated(Guid? parent)
     {
         static bool Invalid(double amount) => !double.IsFinite(amount) || amount < 0;
-        if (parent != null || Month is < 101 or > 999912 || Month % 100 is < 1 or > 12
+        if (Power is { Valid: false } || parent != null || Month is < 101 or > 999912 || Month % 100 is < 1 or > 12
             || Invalid(MonthlyLimit) || Invalid(Supplement) || Invalid(MonthlyLimit + Supplement)
             || Invalid(Spent) || Expenses == null || Expenses.Any(e => e == null || Invalid(e.Credits)
                 || Invalid(e.GameHour) || e.CompletedGameHour is double end && (Invalid(end) || end < e.GameHour)
@@ -265,6 +266,7 @@ public sealed partial class CampaignState
                 building.Service = building.Service with { Pending = new(job.Value, progress, reason) };
             }
         }
+        ServiceLines(network, headquarters, blocked, workloads, hours);
         foreach (var hq in headquarters.Values)
         {
             var budget = hq.Budget!;

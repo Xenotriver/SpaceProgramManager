@@ -110,9 +110,20 @@ grep -q 'hardware curve: preset=taper' "$RUNNER_TEMP/spm-ci-moon-hardware-curve.
 run_smoke moon moon-hardware-preset --hardware --hardware-preset=xlr11_rmi6000c4 --hardware-test
 grep -q 'hardware preset: id=xlr11_rmi6000c4 chambers=4 stylized=false' "$RUNNER_TEMP/spm-ci-moon-hardware-preset.log"
 grep -q 'hardware test flag: code=FEED_LIMIT .* rud=0.0pp range=' "$RUNNER_TEMP/spm-ci-moon-hardware-preset.log"
+run_smoke earth earth-logistics --view=site --region=590500691156402175 --hex=61 --smoke-logistics
+grep -q 'logistics: delayed delivery resumed' "$RUNNER_TEMP/spm-ci-earth-logistics.log"
 run_smoke earth earth-supply --view=site --region=590500691156402175 --hex=61 --supply --supply-ledger
 grep -q 'supply: earth' "$RUNNER_TEMP/spm-ci-earth-supply.log"
 grep -q 'supply ledger: earth metals' "$RUNNER_TEMP/spm-ci-earth-supply.log"
+run_smoke mars mars-geology --view=site --region=589971619905011711 --hex=61 --supply --smoke-geology
+grep -q 'geology: 343 cells · Orbital' "$RUNNER_TEMP/spm-ci-mars-geology.log"
+run_smoke mars mars-collector --free-build --view=site --region=589971619905011711 --hex=61 \
+  --place=0,0,atmospheric_co2_collector --advance=0.25 --supply --smoke-geology
+grep -q 'Placed Atmospheric CO₂ Collector' "$RUNNER_TEMP/spm-ci-mars-collector.log"
+grep -q '1 idled' "$RUNNER_TEMP/spm-ci-mars-collector.log"
+run_smoke earth earth-power --view=site --region=590500691156402175 --hex=61 \
+  --place=0,0,storage_warehouse --advance=72 --supply --smoke-power
+grep -q 'power: selected overloaded line' "$RUNNER_TEMP/spm-ci-earth-power.log"
 factory_slot="$RUNNER_TEMP/spm-ci-factory-slot"
 "$GODOT_BIN" --headless --path Game -- --body=earth "--save=$factory_slot" --fresh \
   --view=site --region=590500691156402175 --hex=61 \

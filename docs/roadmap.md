@@ -49,25 +49,58 @@ scenarios and scale measurements. GitHub issue #21 is closed.
 - [M8.C1.2 · SOM routing](https://github.com/Xenotriver/SpaceProgramManager/issues/56)
   implemented. `SupplyRoutingTests` checks cost and time preferences, empty
   approaches, combined loads, priority and return trips.
+- [M8.C1.3 · SOM forecasts](https://github.com/Xenotriver/SpaceProgramManager/issues/57)
+  implemented. [Supply forecasts](m8-supply.md#som-forecasts) include lead
+  times, planned construction, source restrictions and funding requests.
+- [M8.C1.4 · Surface rescue](https://github.com/Xenotriver/SpaceProgramManager/issues/58)
+  implemented. [Vehicle rescue](m8-supply.md#surface-rescue) covers repairs,
+  relief vehicles, loss accounting and local salvage. `SupplyRescueTests`
+  checks interrupted rescue, safe positions and replenishment after loss.
+- [M8.C1.5 · Logistics centre](https://github.com/Xenotriver/SpaceProgramManager/issues/59)
+  implemented. The [traffic map](m8-supply.md#logistics-centre) covers
+  dispatch, queued stock, transfer priority and delayed delivery navigation.
+- [M8.C3.1 · Terrain and solar generation](https://github.com/Xenotriver/SpaceProgramManager/issues/60)
+  implemented. [Live solar generation](m8-supply.md#solar-generation) uses
+  cross-region horizons on all three bodies. `SolarGenerationTests` checks
+  directional shadows and battery charge in both simulation tiers after reload.
+- [M8.C3.2 · Transmission lines](https://github.com/Xenotriver/SpaceProgramManager/issues/61)
+  implemented. [Line work](m8-supply.md#transmission-lines) covers construction,
+  upgrades, service, environmental faults, alternate routes and SOM repairs.
+- [M8.C3.3 · Energy history and lunar night](https://github.com/Xenotriver/SpaceProgramManager/issues/62)
+  implemented. [F4 → Power](m8-supply.md#power-history-and-forecast) shows
+  body history and circuit deficits by priority. `SupplyPowerForecastTests`
+  compares two full lunar nights and a line upgrade with live dispatch.
+- [M8.C3.4 · SOM reserve control](https://github.com/Xenotriver/SpaceProgramManager/issues/63)
+  implemented. [District permissions](m8-supply.md#som-power-reserves)
+  protect emergency power through staged load shedding and a separate restart threshold.
+- [M8.C3.5 · Power network map](https://github.com/Xenotriver/SpaceProgramManager/issues/64)
+  implemented. [F4 → Power](m8-supply.md#power-network-map) shows current
+  dispatch, overloads, affected installations, remote commands and history.
+- [M8.C4.1 · Geology and resource surveys](https://github.com/Xenotriver/SpaceProgramManager/issues/65)
+  implemented. The [regional map](m8-supply.md#regional-survey-map)
+  compares uncertainty before founding and preserves mined deposits across surveys.
+- [M8.C4.2 · Martian atmospheric collection](https://github.com/Xenotriver/SpaceProgramManager/issues/66)
+  implemented. [Collected CO₂](m8-supply.md#atmospheric-co₂-on-mars)
+  enters gas storage and surface freight. `SupplyAtmosphereTests` follows a
+  delivery through methane production and checks lunar exclusion.
 
 ### M8 integration order
 
-All six C0 tasks (#49–54) and C1.1–2 (#55–56) are implemented.
+C0 (#49–54), C1 (#55–59) and C3 (#60–64) are implemented.
 Track dependencies by package to keep the current supply
 loop playable during development.
 
 | Package | Next dependency |
 |---|---|
-| Surface transport #57–59 | Forecasts (#57) and vehicle rescue (#58) can start. Both feed the logistics centre and flow map (#59). |
-| Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion needs surface rescue. |
-| Power #60–64 and industry #65–69 | Terrain generation and geology can start independently. Line work uses C0.4. Industrial planning needs surface forecasts, automated power and recipes. |
+| Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
+| Industry #67–69 | Specialist plants, recipes and research (#67) can use surveyed deposits and atmospheric CO₂. Industrial planning can reuse forecasts and SOM reserve controls. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)
 has a continuous versus reloaded comparison for simultaneous terminal unloading,
-production and salvage. Surface checks cover empty approaches, loaded trips
-and a blocked river transfer. Physical cargo flights and rescue still need
-checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
+production and salvage. Surface checks cover empty approaches, loaded trips,
+a blocked river transfer and a relief vehicle in transit. Physical cargo flights
+still need checkpoints. [Scale #76](https://github.com/Xenotriver/SpaceProgramManager/issues/76)
 has a local battery fast path and [industrial measurements](development.md#m8-supply-checks).
 Fleet, multi-district and rendered iGPU coverage remain open.
 
@@ -856,8 +889,8 @@ verification remains pending.
 
 Changing any Earth fingerprint field blocked load and overwrite and left
 the agency file byte-identical. No existing save or playable bake was
-replaced. Higher-resolution lunar horizons, runtime solar generation and
-battery storage remain separate M6.5 work.
+replaced. The M8 supply simulation now covers live solar generation and
+battery storage. Higher-resolution lunar horizons remain open.
 
 ## M7.C0 Background simulation
 

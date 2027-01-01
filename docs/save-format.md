@@ -15,6 +15,91 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C4.2 Atmospheric collection (additive v10 and v7)
+
+Only the Mars catalogue adds `atmospheric_co2_collector`. It uses ordinary
+installation state in the body shard. The root stores the collected gas as
+`co2_scrubbed` in standard litres. Append `Atmosphere` to the material
+movement reasons, preserving previous numeric IDs. No atmospheric reserve,
+new inventory key or migration of existing gas is required.
+
+### M8.C4.1 Geology (additive v10)
+
+The bake manifest accepts `geologyVersion` 1 (the default for older bakes),
+with a regional `oreGradeV1` of 1–100% or 20% if missing. The existing bake
+fingerprint remains mandatory. Reject unknown input versions on world load.
+Unversioned deposits keep model 1 with 100% effort. Newly surveyed or
+mined cells use model 2 with 90–220% effort. Survey levels 0–2 represent
+orbital, surface and laboratory knowledge. Map estimates are derived.
+
+Before replacing a root, reject missing known deposits, changed model,
+grade or effort, reduced survey levels, and any increase in remaining ore,
+ice or regolith. Unknown models fail validation even for the first save.
+
+### M8.C3.4 SOM reserves (additive v10 root and v7 shards)
+
+The SOM budget and isolated local instructions in region shards may include
+a power policy. Absence disables automation. Require a reserve of 1–99%,
+a higher restart percentage up to 100 and a protected range ending at
+P0–P3. Each battery in the root stores the first restricted priority
+(1–4, absent for unrestricted). Preserve this cutoff between thresholds.
+Each grid keeps up to 100 decisions with game hour, site, charge, resulting
+cutoff and reason. Missing history defaults to empty. Reject unknown reasons,
+invalid sites, future dates, negative charge and invalid cutoffs. The
+installation's manual pause remains independent.
+
+### M8.C3.3 Power history (additive v10)
+
+Missing `grid.history` defaults to an empty list. Keep the last 720
+chronological samples per body, including the latest partial interval.
+Each records start and end in game hours, generation, demand, delivery,
+line input, line and battery losses, and final charge in kWh. Reject
+future, overlapping, nonpositive or overlong intervals (maximum one hour),
+negative or nonfinite quantities, delivery above demand, line losses
+above line input and priorities outside P0–P4. Recompute mean power and
+circuit forecasts on demand.
+
+### M8.C3.2 Transmission lines (additive v10)
+
+An older manual link retains its endpoints, rating, loss and manual
+`offline` switch. Missing fields mean a commissioned L1 line with 720
+service hours left, no fault, no work and zero SOM response. The first
+endpoint owns future bills. Preserve work kind and hours remaining, fault,
+level, service counter, response fraction and optional district start hour.
+The latter matches an expense keyed by the two sorted H3 IDs written as
+little-endian 64-bit values. Resume without charging again. Reject unknown
+work or faults, incompatible work and fault combinations, and invalid
+levels, counters or progress. Automatic module cables remain derived.
+
+### M8.C1.5 Logistics centre (additive v10)
+
+Missing surface shipment `priority` defaults to P2, preserving the original
+list order on ties. Accept P0 through P4. Filters, map geometry and selection
+are transient. Cancelling a pending pickup releases its input hold and all
+remaining output holds together. It never issues the cargo.
+
+### M8.C1.4 Surface rescue (additive v10)
+
+Missing `rescue` means normal transport. A disabled carrier still owns the
+surviving cargo in the v7 shard. The root records its safe hex, part,
+destruction flag and either a repair deadline or a replacement ID. The
+replacement travels empty using the usual shard route and arrival clock.
+Validate the disabled carrier at the recorded node, reserve both vehicle
+IDs exclusively and check every outstanding output hold against survivors.
+Store transit losses under the shipment ID in the existing body `losses`
+map. Never debit the stationary ledger twice. A local salvage operation
+moves survivors into a `SurfaceCargo` recovery job keyed by shipment ID.
+Demand `restoreTo` defaults to zero. It records the pre-loss stock projection
+up to the cap and clears once incoming and free stock cover it. Existing
+v10 saves acquire these fields on their next normal save.
+
+### M8.C1.3 Supply forecasts (additive v10)
+
+Absent demand fields default to unrestricted surface pickup (`sourceHex`
+null), zero `construction` allowance and zero `fundingShortfall`. Reject
+invalid source cells, self-pickups and negative or nonfinite amounts. Rebuild
+rates and lead times from the ledger, fleet and bookings after load.
+
 ### M8.C1.1–2 Surface freight (additive v10)
 
 Keep v10 roots and v7 vehicle shards. A missing `ports` array means a direct

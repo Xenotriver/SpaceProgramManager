@@ -749,6 +749,25 @@ check that regression rates have not increased.
 
 Use F4 on a site or run the CI smoke with
 `--body=earth --view=site --region=590500691156402175 --hex=61 --supply --supply-ledger`.
+Replace `--supply --supply-ledger` with `--smoke-logistics --fresh --nosave
+--frame-budget=20 --frames=30` to check the delayed filter and delivery
+after storage reopens. Look for `logistics: delayed delivery resumed`.
+
+For a pre-depot survey, run `--body=mars --view=site --region=589971619905011711
+--hex=61 --fresh --nosave --supply --smoke-geology --frame-budget=20 --frames=30`.
+The map picks the selected polygon by its centre and logs `geology: 343 cells · Orbital`.
+Add `--free-build --place=0,0,atmospheric_co2_collector --advance=0.25` to
+check placement and idle status without filter chemicals. Model Lab checks
+the Mars catalogue as well as Earth. The collector uses the bundled air
+reclaimer model.
+
+Use the same Earth site with `--fresh --nosave --place=0,0,storage_warehouse
+--advance=72 --supply --smoke-power --frame-budget=20 --frames=30` to test
+the Power map. The fixture moves the battery to a neighbour,
+limits the line to 0.1 kW and selects the segment midpoint. The log prints
+`power: selected overloaded line` when the blocked warehouse appears in
+the details.
+
 Run the supply tests and optional Release workload with the synthetic
 Earth bake available in SPM_DATA.
 

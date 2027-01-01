@@ -30,7 +30,7 @@ public static class RegionTileScoring
 
         public double[] Horizon(H3Index cell, double radiusKm)
             => _horizons.GetOrAdd(((ulong)cell, radiusKm),
-                _ => LunarHorizon.Calculate(tile, cell, Ordinals, radiusKm));
+                _ => TerrainHorizon.Calculate(tile, cell, Ordinals, radiusKm));
     }
 
     private static TileCache Cache(RegionTile tile) => Tiles.GetValue(tile, static t => new TileCache(t));

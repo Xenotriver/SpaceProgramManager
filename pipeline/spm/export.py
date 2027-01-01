@@ -98,6 +98,7 @@ def write_tiles(
     manifest = {
         "format": "spm-region-tiles",
         "version": config.TILE_FORMAT_VERSION,
+        "geologyVersion": 1,  # regional oreGradeV1 proxy
         "generatedUtc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "body": {
             "key": body.key,

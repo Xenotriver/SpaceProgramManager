@@ -214,7 +214,7 @@ public sealed partial class CampaignState
         }
 
         var stationed = Meta.Rovers.Count(item =>
-            item.LocationRegion == regionIndex && (TerrainModeFor(item) == TerrainMode.Waterborne) == waterborne);
+            item.Health > 0 && item.LocationRegion == regionIndex && (TerrainModeFor(item) == TerrainMode.Waterborne) == waterborne);
         if (stationed >= capacity)
             return new RoverActionResult(RoverActionStatus.NoCapacity, $"{facilityName} is full");
 
@@ -260,7 +260,7 @@ public sealed partial class CampaignState
     /// </summary>
     public RoverActionResult DispatchRover(string roverId, ulong toRegion, ulong toHex, int? targetPart = null)
     {
-        if (Meta.Economy?.Surface.Any(s => s.RoverId == roverId) == true)
+        if (Meta.Economy?.Surface.Any(s => s.UsesCarrier(roverId)) == true)
             return new(RoverActionStatus.NotAvailable, "Complete cargo delivery first.");
         return DispatchVehicle(roverId, toRegion, toHex, targetPart);
     }
@@ -495,6 +495,9 @@ public sealed partial class CampaignState
         if (!TryPay(def.Cost, out var paymentError, hex, stores, preview, MaterialReason.Construction, installation))
             return PlacementResult.FailLocal(paymentError, result.LocalFootprint);
         if (preview) return result;
+        if (Meta.Economy is { } supply)
+            foreach (var d in supply.Demands.Where(d => d.Hex == hex))
+                d.Construction = Math.Max(0, d.Construction - def.Cost.GetValueOrDefault(d.Resource));
 
         var regionIndex = tile.Entry.Index;
         if (Meta.Economy is { Depot.Hex: 0 } economy) economy.Deploy(economy.Depot, hex);
@@ -600,6 +603,7 @@ public sealed partial class CampaignState
         Meta.Economy?.DismantleStorage(removed.Id, Meta.GameTimeHours);
         if (removed.Office != null) _officeCount--;
         state.Remove(removed);
+        _solarSites.Remove((ulong)removed.ParentHex);
         if (removed.DefId == EngineFactoryState.BuildingId)
             Meta.EngineFactories.Remove(removed.Id);
         if (_registry.TryGet(removed.DefId, out var definition) && definition is not null)
@@ -634,6 +638,7 @@ public sealed partial class CampaignState
             if (building.DefId == EngineFactoryState.BuildingId) Meta.EngineFactories.Remove(building.Id);
             Meta.Economy?.Orders.Remove(building.Id);
             Meta.Economy?.DismantleStorage(building.Id, Meta.GameTimeHours);
+            _solarSites.Remove((ulong)building.ParentHex);
             if (Meta.Economy is { } body && _registry.TryGet(building.DefId, out var def) && def != null)
                 body.BeginSalvage(building, building.Span?.Scale(def) ?? def, Meta.GameTimeHours);
         }
@@ -896,6 +901,7 @@ public sealed partial class CampaignState
         if (Meta.Economy is { Depot.Hex: not 0 } body) RunGrid(body, hours, ref idled);
         AdvanceAdministration(hours);
         DelaySurfaceTraffic(hours);
+        CheckCarrierFailures();
         CheckRoutes();
         arrived += CompleteRoverArrivals();
         UnloadCargo();
@@ -989,11 +995,23 @@ public sealed partial class CampaignState
             if (building.Paused)
                 continue;
 
-            if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _, (ulong)building.ParentHex,
+            if (def.Id == BuildingCatalogue.Co2Collector)
+            {
+                if (CollectAtmosphere(building, def, hours, preview: true) is { } blocked)
+                {
+                    building.Status = BuildingStatus.Idle;
+                    building.StatusReason = blocked;
+                    idled++;
+                    continue;
+                }
+            }
+            else if (def.MaintenancePerHour.Count > 0 && !TryPay(def.MaintenancePerHour, out _, (ulong)building.ParentHex,
                 reason: MaterialReason.Maintenance, order: building.Id))
             {
                 building.Status = BuildingStatus.Idle;
                 building.StatusReason = "maintenance unpaid";
+                if (Meta.Economy?.Warehouses.TryGetValue(building.Id, out var store) == true)
+                    store.Accessible = false;
                 idled++;
                 continue;
             }

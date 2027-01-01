@@ -64,8 +64,21 @@ public sealed partial class CampaignState
         if (hazard.SolarLoss > 0) summary += $" · solar −{hazard.SolarLoss * Vulnerability(hazard):P0}";
         if (hazard.TravelLoss > 0) summary += $" · travel −{hazard.TravelLoss * Vulnerability(hazard):P0}";
         if (hazard.RadioBlackout && !IsTechUnlocked(hazard.ProtectionTech)) summary += " · radio blackout";
+        if ((hazard.ImpactSeverity > 0 || hazard.RadioBlackout && !IsTechUnlocked(hazard.ProtectionTech))
+            && Meta.Economy?.Grid.Links.FirstOrDefault(l => l.Online &&
+                (SurfaceRegion(l.A) == region || SurfaceRegion(l.B) == region)) is { } line
+            && line.Trip(hazard.ImpactSeverity > 0 ? LineFault.Impact : LineFault.Surge))
+            summary += $" · line {line.A} ↔ {line.B} down";
         if (hazard.ImpactSeverity > 0)
         {
+            var trip = Meta.Economy?.Surface.FirstOrDefault(s => s.Rescue == null && s.RoverId != null
+                && Meta.Rovers.Any(r => r.Id == s.RoverId && r.LocationRegion == region));
+            // Reuse the daily target draw so adding freight never changes the event sequence.
+            if (trip != null)
+            {
+                var severity = (target >> 62) == 0 ? 1 : hazard.ImpactSeverity;
+                DamageCarrier(trip.Id, CampaignDefaults.DefaultRoverHealth * severity * Vulnerability(hazard));
+            }
             var building = Buildings(region)
                 .Where(b => !b.HasDamage && b.Status is BuildingStatus.Operational or BuildingStatus.Idle)
                 .OrderBy(b => b.Id).FirstOrDefault();
@@ -88,12 +101,14 @@ public sealed partial class CampaignState
         => IsTechUnlocked(hazard.ProtectionTech) ? 0.5 : 1;
 
     // All durations are at most a day, shorter than the bounded history window.
-    public EnvironmentalEvent? ActiveEnvironment(ulong region)
+    public EnvironmentalEvent? ActiveEnvironment(ulong region) => EnvironmentAt(region, Meta.GameTimeHours);
+
+    private EnvironmentalEvent? EnvironmentAt(ulong region, double hour)
     {
         for (var i = Meta.EventLog.Count - 1; i >= 0; i--)
         {
             var entry = Meta.EventLog[i];
-            var age = Meta.GameTimeHours - entry.GameHour;
+            var age = hour - entry.GameHour;
             if (age >= 24) break;
             if (age < 0 || entry.BodyKey != _world.BodyKey || entry.TargetRegion != region) continue;
             return EnvironmentalCatalogue.All.FirstOrDefault(e => e.Id == entry.DefId && age < e.Hours);
@@ -104,22 +119,13 @@ public sealed partial class CampaignState
     private double Generation(BuildingInstance building, BuildingDef def, EnvironmentalEvent? hazard)
     {
         var output = -def.PowerKw * building.Capacity;
-        if (Meta.Economy is { Depot.Hex: not 0 } && def.Id.StartsWith("solar_array_", StringComparison.Ordinal))
-        {
-            var (lat, lon) = Sim.Hex.HexGrid.ToLatLon(building.ParentHex);
-            var (day, year, tilt) = _world.BodyKey switch
-            {
-                "moon" => (708.734, 8766.0, 1.54),
-                "mars" => (24.6597, 16488.0, 25.19),
-                _ => (24.0, 8766.0, 23.44)
-            };
-            var t = Meta.GameTimeHours;
-            var elevation = Sim.Site.SolarExposure.ElevationDeg(lat, tilt, 360 * t / year, 360 * t / day + lon);
-            output *= Math.Max(0, Math.Sin(elevation * Math.PI / 180));
-        }
-        return hazard is not null && def.Id.StartsWith("solar_array_", StringComparison.Ordinal)
-            ? output * (1 - hazard.SolarLoss * Vulnerability(hazard)) : output;
+        if (!def.Id.StartsWith("solar_array_", StringComparison.Ordinal)) return output;
+        if (Meta.Economy is { Depot.Hex: not 0 }) return PanelOutput(building, def, hazard, Meta.GameTimeHours).OutputKw;
+        return output * WeatherFactor(hazard);
     }
+
+    private double WeatherFactor(EnvironmentalEvent? hazard) =>
+        hazard == null ? 1 : 1 - hazard.SolarLoss * Vulnerability(hazard);
 
     public bool HasSurfaceLink(ulong region)
     {

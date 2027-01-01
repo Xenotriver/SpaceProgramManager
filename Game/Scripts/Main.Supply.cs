@@ -3,7 +3,7 @@ using Sim.Campaign;
 
 public partial class Main
 {
-    private void OpenSupply()
+    private void OpenSupply(bool smokeTraffic = false, ulong? powerFocus = null)
     {
         if (_agency is not { } agency || _mode != Mode.Site)
         {
@@ -73,6 +73,8 @@ public partial class Main
         {
             if (e is InputEventKey { Keycode: Key.Escape, Pressed: true }) Close();
         };
+        int powerTab = -1;
+        ulong powerSite = powerFocus ?? hex;
         Button ActionButton(Container page, string title, Func<bool> execute)
         {
             var button = new Button { Text = title };
@@ -86,7 +88,9 @@ public partial class Main
                 }
                 _campaign.Meta.Credits = agency.Credits;
                 var saved = !saving || _campaignService.SaveSimulation();
+                bool refreshPower = tabs.CurrentTab == powerTab;
                 Close();
+                if (refreshPower) Callable.From(() => OpenSupply(powerFocus: powerSite)).CallDeferred();
                 _shell.PushToast(saved ? "Supply updated" : "Supply changed. Save failed.");
             };
             return button;
@@ -248,7 +252,10 @@ public partial class Main
         }
         foreach (var unit in body.StoredAt(hex))
             Note(inventory, $"{unit.Kind}   {unit.DesignId}   ·   {unit.Id.ToString("N")[..8]}   ·   {unit.History.Last().Action}");
-        var logistics = Page("Logistics");
+        var traffic = Page("Logistics");
+        BuildTraffic(traffic, Close, ActionButton, Item, amount, hex, smokeTraffic);
+        if (smokeTraffic) tabs.CurrentTab = tabs.GetTabCount() - 1;
+        var logistics = Page("Dispatch");
         var ports = _campaign.TransferPorts().Select(p => p.Hex).Distinct().ToArray();
         OptionButton PortPicker(string caption)
         {
@@ -265,7 +272,7 @@ public partial class Main
             Note(logistics, "Choose both river ports for a relay. Leave both on direct for one vehicle.");
         foreach (var rover in _campaign.Rovers.Where(r => r.LocationHex != hex && r.Status is RoverStatus.Idle or RoverStatus.Docked))
         {
-            if (rover.Health <= 0 || rover.Cargo.Count != 0 || body.Surface.Any(s => s.RoverId == rover.Id)) continue;
+            if (rover.Health <= 0 || rover.Cargo.Count != 0 || body.Surface.Any(s => s.UsesCarrier(rover.Id))) continue;
             if (rover.LocationHex is not { } origin) continue;
             ActionButton(logistics, $"Deliver here with {rover.Name} from {origin}", () =>
                 _campaign.ShipVia(rover.Id, region, hex, Item(), amount.Value,
@@ -280,6 +287,13 @@ public partial class Main
             Note(logistics, "Set the target using Quantity below. SOM applies the policy when the district is staffed and funded.");
             var threshold = Number(logistics, "Reorder below (% of target)", 50, 100, 1);
             var reserve = Number(logistics, "Protect from export (% of target)", 25, 100);
+            var construction = Number(logistics, "Planned construction (extra units)", 0, 50000);
+            var maximum = Number(logistics, "Maximum stock (0 = target + construction)", 0, 100000);
+            var origins = body.Inventories().Select(s => s.Hex).Where(h => h != 0 && h != hex).Distinct().Order().ToArray();
+            var originPicker = new OptionButton();
+            originPicker.AddItem("Surface source   ·   any");
+            foreach (var h in origins) originPicker.AddItem($"Surface source   ·   {h}");
+            logistics.AddChild(originPicker);
             var priority = Number(logistics, "Priority (0 is highest)", 2, 4);
             var routing = new OptionButton();
             routing.AddItem("SOM   ·   Lowest fleet cost per unit");
@@ -287,23 +301,44 @@ public partial class Main
             logistics.AddChild(routing);
             var buying = new CheckBox { Text = "Allow automatic rail purchases", Visible = key == "earth" };
             logistics.AddChild(buying);
-            Demand Policy() => new(hex, Item(), amount.Value * threshold.Value / 100, amount.Value, amount.Value,
+            Demand Policy() => new(hex, Item(), amount.Value * threshold.Value / 100, amount.Value,
+                maximum.Value == 0 ? amount.Value + construction.Value : maximum.Value,
                 amount.Value * reserve.Value / 100, (int)priority.Value, key == "earth" && buying.ButtonPressed)
-                { Routing = (SurfacePriority)routing.Selected };
+                {
+                    Routing = (SurfacePriority)routing.Selected, Construction = construction.Value,
+                    SourceHex = originPicker.Selected > 0 ? origins[originPicker.Selected - 1] : null
+                };
+            string Outlook(Demand d)
+            {
+                var f = _campaign.Forecast(d);
+                var time = f.HoursLeft is { } h ? $"empty in {h:N1} h" : "no sustained use recorded";
+                return $"{f.Free:N1} free · {f.Incoming:N1} incoming · {f.PerHour:N2}/h · {time} · " +
+                    $"lead {f.LeadHours:N1} h · order {f.Needed:N1}" +
+                    (d.FundingShortfall > 0 ? $" · Funding requested: {d.FundingShortfall:N0} cr more" : "");
+            }
+            var editable = _campaign.CanEditSupply(hex);
+            if (!editable) Note(logistics, "Isolated office · reconnect or appoint a delegate to change policy.");
             var preview = new Button { Text = "Compare surface supply with current stock" };
             logistics.AddChild(preview);
             var estimate = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
             logistics.AddChild(estimate);
             preview.Pressed += () =>
             {
+                if (Policy().Maximum < amount.Value)
+                {
+                    estimate.Text = "Maximum stock must cover the target.";
+                    return;
+                }
                 var quote = _campaign.QuoteSurface(Policy());
                 estimate.Text = quote == null ? "Target covered or no feasible surface delivery."
                     : $"{_campaign.Rovers.First(r => r.Id == quote.RoverId).Name} from {quote.Origin}   ·   " +
                       $"{Sim.Campaign.Resources.Catalogue[Item()].Format(quote.Amount)}   ·   {quote.Ports.Length + 1} legs   ·   " +
                       $"≈ {quote.Hours:N1} h   ·   fleet cost {quote.Cost:N1}   ·   {quote.EmptyKm:N1} km empty";
+                estimate.Text += "\n" + Outlook(Policy());
             };
             ActionButton(logistics, "Set SOM target", () =>
             {
+                if (!editable || Policy().Maximum < amount.Value) return false;
                 body.Demands.RemoveAll(d => d.Hex == hex && d.Resource == Item());
                 body.Demands.Add(Policy());
                 return true;
@@ -311,7 +346,8 @@ public partial class Main
             foreach (var d in body.Demands.Where(d => d.Hex == hex))
             {
                 Note(logistics, $"P{d.Priority} · {d.Resource} · {d.Routing} · reorder below {d.Minimum:N1} · reserve {d.SafetyStock:N1} · purchases {(d.AllowPurchases ? "on" : "off")}");
-                ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => body.Demands.Remove(d));
+                Note(logistics, $"Source {d.SourceHex?.ToString() ?? "any"} · construction {d.Construction:N1} · cap {d.Maximum:N1} · {Outlook(d)}");
+                ActionButton(logistics, $"Remove target   {d.Resource}  {d.Target}", () => editable && body.Demands.Remove(d));
             }
         }
         foreach (var s in body.Surface)
@@ -320,6 +356,28 @@ public partial class Main
             var cargo = body.Equipment.Find(u => u.Id == s.EquipmentId)?.DesignId
                 ?? string.Join(", ", body.At(s.Hex)!.Holds[s.Id].Outputs.Select(p =>
                     $"{p.Key} {Sim.Campaign.Resources.Catalogue[p.Key].Format(p.Value)}"));
+            if (s.Rescue is { } rescue)
+            {
+                var stage = rescue.RepairUntil is { } end ? $"repair in {end - agency.GameTimeHours:N1} h"
+                    : rescue.ReplacementId is { } spare ? $"relief vehicle {spare[..8]} assigned"
+                    : "awaiting rescue";
+                Note(logistics, $"{s.Id.ToString("N")[..8]} · {carrier?.Name} {(rescue.Destroyed ? "destroyed" : "disabled")}" +
+                    $" at {rescue.Hex} part {rescue.Part} · {cargo} → {s.Hex} · {stage}");
+                if (!s.Collecting && s.EquipmentId == null && body.Local(rescue.Hex).Any())
+                    ActionButton(logistics, "End shipment and recover cargo here", () => _campaign.RecoverLocally(s.Id));
+                if (rescue.ReplacementId != null || rescue.RepairUntil != null)
+                    ActionButton(logistics, "Abort rescue and keep cargo booked", () => _campaign.AbortRescue(s.Id));
+                else
+                {
+                    if (!rescue.Destroyed)
+                        ActionButton(logistics, "Repair · 2 h · 1 depot spare part", () => _campaign.RepairCarrier(s.Id));
+                    foreach (var spareRover in _campaign.Rovers.Where(r => r.Health > 0 && r.Cargo.Count == 0
+                        && r.Status is RoverStatus.Idle or RoverStatus.Docked && !body.Surface.Any(o => o.UsesCarrier(r.Id))))
+                        ActionButton(logistics, $"Send {spareRover.Name} from {spareRover.LocationHex}",
+                            () => _campaign.SendReplacement(s.Id, spareRover.Id));
+                }
+                continue;
+            }
             var status = carrier == null ? $"Waiting at port {s.Pickup()}"
                 : s.Collecting ? $"{carrier.Name} collecting at {s.Pickup()}"
                 : s.UnloadHour != null ? $"{carrier.Name} unloading at {s.Dropoff()}"
@@ -328,6 +386,10 @@ public partial class Main
             Note(logistics, $"{s.Id.ToString("N")[..8]}   ·   {cargo}   ·   leg {s.Leg + 1}/{s.Ports.Length + 1}   " +
                 $"{s.Pickup()} → {s.Dropoff()}   ·   {status}");
         }
+
+        foreach (var (id, lost) in body.Losses.TakeLast(8))
+            Note(logistics, $"Losses · order or facility {id.ToString("N")[..8]} · " +
+                string.Join(", ", lost.Select(p => $"{p.Key} {Sim.Campaign.Resources.Catalogue[p.Key].Format(p.Value)}")));
 
         var freight = Page("Freight");
         Note(freight, "Destination is this site. A first landing consumes one module. Subsequent shipments use local free capacity.");
@@ -347,13 +409,13 @@ public partial class Main
             if (store != null)
                 ActionButton(freight, $"Authorize SOM from {source} for selected cargo", () =>
                 {
-                    if (agency.FreightProfiles.Any(p => p.Source == source && p.Destination == key && p.Hex == hex && p.Resource == Item())) return false;
+                    if (!_campaign.CanEditSupply(hex) || agency.FreightProfiles.Any(p => p.Source == source && p.Destination == key && p.Hex == hex && p.Resource == Item())) return false;
                     agency.FreightProfiles.Add(new(source, key, hex, Item(), amount.Value, ceiling.Value, days.Value * 24, keep.Value));
                     return true;
                 });
         }
         foreach (var p in agency.FreightProfiles.Where(p => p.Hex == hex && p.Destination == key))
-            ActionButton(freight, $"Revoke {p.Source} · {p.Quantity} {p.Resource} · {p.MaximumCost:N0} credits every {p.MinimumInterval / 24} days", () => agency.FreightProfiles.Remove(p));
+            ActionButton(freight, $"Revoke {p.Source} · {p.Quantity} {p.Resource} · {p.MaximumCost:N0} credits every {p.MinimumInterval / 24} days", () => _campaign.CanEditSupply(hex) && agency.FreightProfiles.Remove(p));
         foreach (var s in agency.Shipments.Where(s => s.Terminal == null))
         {
             Note(freight, $"{s.Source} → {s.Destination}   {s.Stage}   ETA {agency.EpochUtc.AddHours(s.Arrival):dd MMM yyyy HH:mm}   {s.Cost:N0} credits");
@@ -364,38 +426,37 @@ public partial class Main
         foreach (var s in agency.Delivered.Where(s => s.Terminal == null).Reverse().Take(8))
             Note(freight, $"Delivered   {s.Source} → {s.Destination}   {string.Join(", ", s.Manifest.Select(p => $"{p.Value:N1} {p.Key}"))}");
         var energy = Page("Power");
+        powerTab = tabs.GetTabCount() - 1;
+        var smokePower = HasArgument("--smoke-power") && HasArgument("--fresh") && HasArgument("--nosave") && _frameBudgetEnabled;
+        if (smokePower) PreparePowerSmoke(body);
+        // Avoid projecting every circuit when opening an unrelated supply page.
+        tabs.TabChanged += index =>
+        {
+            if (index != powerTab || energy.GetChildCount() != 0) return;
+            if (body.Depot.Hex != 0)
+                BuildPower(energy, powerSite, site => powerSite = site, ActionButton, Number, smokePower);
+            else Note(energy, "Found a depot to activate the power grid.");
+        };
+        if (powerFocus != null || smokePower) tabs.CurrentTab = powerTab;
         var industry = Page("Industry");
-        var deposit = _campaign.Prospect(hex);
-        Note(industry, deposit.Survey switch
+        var surveyTab = tabs.GetTabCount() - 1;
+        var surveyPage = new VBoxContainer();
+        industry.AddChild(surveyPage);
+        tabs.TabChanged += index =>
         {
-            0 => $"Orbital estimate · modeled ore grade {deposit.OreGrade}% · {(deposit.IceKg > 0 ? "possible ice" : "no ice signature")}",
-            1 => $"Surface estimate · ore ≈ {Math.Round(deposit.OreKg / 1000):N0} t · ice ≈ {Math.Round(deposit.IceKg / 1000):N0} t",
-            _ => $"Modeled reserves · ore {deposit.OreKg:N0} kg · ice {deposit.IceKg:N0} kg · regolith {deposit.RegolithKg:N0} kg"
-        });
-        if (deposit.Survey < 2)
-            ActionButton(industry, deposit.Survey == 0 ? "Survey with a local rover or lab" : "Analyze with a local lab",
-                () => _campaign.Survey(hex));
-        if (store != null)
+            if (index == surveyTab && surveyPage.GetChildCount() == 0)
+                BuildSurveyMap(surveyPage, Close, ActionButton);
+        };
+        if (HasArgument("--smoke-geology")) tabs.CurrentTab = surveyTab;
+        if (key == "mars" && _registry.TryGet(Sim.Buildings.BuildingCatalogue.Co2Collector, out var collector) && collector != null)
         {
-            if (body.Grid.Batteries.TryGetValue(hex, out var battery))
-            {
-                Note(energy, $"Battery  {battery.EnergyKwh:N1} / {battery.CapacityKwh:N0} kWh  ·  {battery.MaxKw} kW");
-                ActionButton(energy, "Expand storage by 1,000 kWh · 50,000 credits", () => agency.InstallBattery(key, hex));
-            }
-            else ActionButton(energy, "Install 1,000 kWh battery · 50,000 credits", () => agency.InstallBattery(key, hex));
-            foreach (var neighbor in Sim.Hex.HexGrid.Neighbors(tile.Cells[_siteParentOrdinal]).Select(n => (ulong)n))
-                if (body.At(neighbor) != null && !_campaign.Connections.Any(c => c.Active &&
-                    (c.A == hex && c.B == neighbor || c.B == hex && c.A == neighbor)) && !body.Grid.Links.Any(l =>
-                    l.A == hex && l.B == neighbor || l.A == neighbor && l.B == hex))
-                    ActionButton(energy, $"Connect {neighbor} · 10,000 credits", () => agency.ConnectPower(key, hex, neighbor));
-            foreach (var link in body.Grid.Links.Where(l => l.A == hex || l.B == hex))
-                ActionButton(energy, $"{link.A} ↔ {link.B}   {link.FlowKw:F1} / {link.MaxKw} kW  ·  {(link.Offline ? "Reconnect" : "Disconnect")}",
-                    () => { link.Offline = !link.Offline; return true; });
-
+            Note(industry, $"Atmospheric CO₂ · renewable · {collector.ThroughputPerHour["co2_scrubbed"]:N0} L/h at {collector.PowerKw} kW\n" +
+                $"Gas storage required · service {collector.MaintenancePerHour["chemicals"]:N2} kg chemicals and " +
+                $"{collector.MaintenancePerHour["credits"]} cr per operating hour · ship co2_scrubbed or use it for methane.");
+            foreach (var unit in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex && b.DefId == collector.Id))
+                Note(industry, $"{collector.DisplayName} · {unit.Operation} · {unit.StatusReason}");
         }
         var connectors = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
-        foreach (var c in connectors)
-            Note(energy, $"Module → {(c.A == hex ? c.B : c.A)} · {(c.Active ? $"production connected · auto power {c.FlowKw:F1} kW" : "inactive")}");
         var stores = _campaign.ProductionStores(hex).ToArray();
         Note(industry, $"Production access · {stores.Length} storage locations");
         if (stores.Length > 0 || connectors.Length > 0 || store != null)
@@ -403,10 +464,6 @@ public partial class Main
             Note(industry, "Build a miner or ice extractor for automatic collection. Select a batch at a smelter below.");
             foreach (var building in _campaign.Buildings(region).Where(b => (ulong)b.ParentHex == hex))
             {
-                Note(energy, $"{building.DefId}   {building.Status}   {building.StatusReason}");
-                int priority = body.Grid.Priorities.GetValueOrDefault(building.Id, 3);
-                ActionButton(energy, $"Power priority · {(body.Grid.Priorities.ContainsKey(building.Id) ? $"P{priority}" : "Auto")} · cycle",
-                    () => { body.Grid.Priorities[building.Id] = (priority + 1) % 5; return true; });
                 if (building.DefId != "smelter") continue;
                 if (body.Orders.TryGetValue(building.Id, out var job) && job.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled))
                     ActionButton(industry, $"{Recipe.Catalogue[job.RecipeIndex].Name} · {job.Stage} · Cancel", () => job.Cancel(stores, body));

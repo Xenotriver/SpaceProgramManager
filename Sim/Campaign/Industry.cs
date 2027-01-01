@@ -1,6 +1,5 @@
 using Sim.Buildings;
 using Sim.Hardware;
-using Sim.Hex;
 
 namespace Sim.Campaign;
 
@@ -94,75 +93,37 @@ public sealed record ProductionOrder(Guid Id, int RecipeIndex)
     }
 }
 
-public sealed class Deposit
-{
-    public double OreKg { get; set; }
-    public double IceKg { get; set; }
-    public double RegolithKg { get; set; }
-    public int Survey { get; set; }
-    public int OreGrade { get; init; } = 20;
-
-    public static Deposit Model(string body, ulong hex, int grade = 20)
-    {
-        var latitude = Math.Abs(HexGrid.ToLatLon(new H3.H3Index(hex)).Latitude);
-        var seed = unchecked((hex >> 24) * 11400714819323198485UL);
-        return new()
-        {
-            OreGrade = grade,
-            OreKg = (1000 + seed % 50000) * (grade / 20.0),
-            RegolithKg = 100000 + (seed >> 17) % 500000,
-            IceKg = latitude < (body == "moon" ? 80 : 45) ? 0 : 5000 + (seed >> 32) % 100000
-        };
-    }
-
-    public bool Extract(Inventory store, bool ice, double hours, Guid? installation = null, ulong hex = 0)
-    {
-        if (!(hours > 0) || !double.IsFinite(hours)) return false;
-        var rock = ice ? 0 : Math.Min(RegolithKg, (100 - OreGrade) * .1 * hours);
-        var ore = ice ? 0 : Math.Min(OreKg, OreGrade * .1 * hours);
-        var water = ice ? Math.Min(IceKg, 5 * hours) : 0;
-        if (rock + ore + water <= 0 || !store.TryChange(new Dictionary<string, double>
-            { ["regolith"] = rock, ["ore"] = ore, ["ice"] = water }, MaterialReason.Extraction, installation, hex)) return false;
-        RegolithKg -= rock;
-        OreKg -= ore;
-        IceKg -= water;
-        return true;
-    }
-}
-
 public sealed partial class CampaignState
 {
-    public Deposit Prospect(ulong hex)
+    // Check the same local stores at dispatch and at commit. A higher-priority
+    // consumer or another collector can use the space in between.
+    private string? CollectAtmosphere(BuildingInstance building, BuildingDef def, double hours, bool preview)
     {
-        if (Meta.Economy?.Deposits.TryGetValue(hex, out var saved) == true) return saved;
-        var region = (ulong)HexGrid.Region(new H3.H3Index(hex), _world.RegionResolution);
-        var grade = _world.TryGetRegionEntry(region, out var entry) ? entry.OreGradeV1 : 20;
-        return Deposit.Model(_world.BodyKey, hex, grade);
-    }
-
-    public bool Survey(ulong hex)
-    {
-        if (Meta.Economy is not { } body || hex == 0) return false;
-        var deposit = Prospect(hex);
-        var region = (ulong)HexGrid.Region(new H3.H3Index(hex), _world.RegionResolution);
-        bool lab = Buildings(region).Any(b => (ulong)b.ParentHex == hex && b.DefId == "science_lab"
-            && b.Status == BuildingStatus.Operational && !b.Paused);
-        if (deposit.Survey >= 2 || !lab && (deposit.Survey == 1 ||
-            !Meta.Rovers.Any(r => r.LocationHex == hex && r.Health > 0 && r.Status != RoverStatus.Enroute)))
-            return false;
-        deposit.Survey++;
-        body.Deposits[hex] = deposit;
-        return true;
+        if (_world.BodyKey != "mars") return "Martian atmosphere required";
+        if (Meta.Economy is not { Depot.Hex: not 0 }) return "No gas storage";
+        var hex = (ulong)building.ParentHex;
+        var output = new Dictionary<string, double>
+        {
+            ["co2_scrubbed"] = def.ThroughputPerHour["co2_scrubbed"] * hours * building.Capacity
+        };
+        var tank = ProductionStores(hex).FirstOrDefault(s => s.CanReserveCapacity(output));
+        if (tank == null) return "No compatible gas capacity";
+        var service = def.MaintenancePerHour.ToDictionary(p => p.Key, p => p.Value * hours);
+        if (!TryPay(service, out var error, hex, preview: preview, reason: MaterialReason.Maintenance, order: building.Id))
+            return $"Collector service · {error}";
+        if (!preview && !tank.TryChange(output, MaterialReason.Atmosphere, building.Id, hex))
+            throw new InvalidOperationException("Gas capacity changed during collector settlement.");
+        return null;
     }
 
     private readonly List<Candidate> _gridLoads = [];
     private readonly Dictionary<ulong, double> _generation = [];
 
-    private static int PowerPriority(Candidate c) => c.Def.Id switch
+    public static int DefaultPowerPriority(BuildingInstance building, BuildingDef def) => def.Id switch
     {
         "comms_relay" or "cryogenic_tank_farm" => 1,
-        _ when c.Building.Office != null => 2,
-        _ => c.Def.Category switch
+        _ when building.Office != null => 2,
+        _ => def.Category switch
         {
             BuildingCategory.LifeSupport or BuildingCategory.Habitat => 0,
             BuildingCategory.Logistics => 2,
@@ -174,21 +135,36 @@ public sealed partial class CampaignState
     private void RunGrid(AgencyBodyState body, double hours, ref int idled)
     {
         var grid = body.Grid;
-        grid.Begin(hours, _generation, Connections);
-        foreach (var c in _gridLoads.OrderBy(c => grid.Priorities.GetValueOrDefault(c.Building.Id,
-            PowerPriority(c))).ThenBy(c => c.Building.Id))
+        ConfigureReserves(grid);
+        grid.Begin(hours, _generation, Connections, Math.Max(0, Meta.GameTimeHours - hours));
+        var powered = new List<Candidate>();
+        int Priority(Candidate c) => grid.Priorities.GetValueOrDefault(c.Building.Id, DefaultPowerPriority(c.Building, c.Def));
+        foreach (var c in _gridLoads.OrderBy(Priority).ThenBy(c => c.Building.Id))
         {
             var hex = (ulong)c.Building.ParentHex;
-
-            if (!grid.Supply(hex, c.Def.PowerKw))
+            bool supplied = grid.Supply(hex, c.Def.PowerKw, Priority(c));
+            if (body.Warehouses.TryGetValue(c.Building.Id, out var warehouse)) warehouse.Accessible = supplied;
+            if (!supplied)
             {
                 c.Building.Status = BuildingStatus.Idle;
-                c.Building.StatusReason = "Local power deficit";
+                c.Building.StatusReason = grid.ReserveLimited ? "SOM power reserve" : "Local power deficit";
                 idled++;
                 continue;
             }
+            powered.Add(c);
+        }
+        // Settle all powered storage before any production consumes inputs.
+        foreach (var c in powered)
+        {
+            var hex = (ulong)c.Building.ParentHex;
             var work = hours * c.Building.Capacity;
-            if (c.Def.Id is "regolith_miner" or "ice_extractor")
+            if (c.Def.Id == BuildingCatalogue.Co2Collector)
+            {
+                var blocked = CollectAtmosphere(c.Building, c.Def, hours, preview: false);
+                if (blocked == null) continue;
+                c.Building.StatusReason = blocked;
+            }
+            else if (c.Def.Id is "regolith_miner" or "ice_extractor")
             {
                 if (!body.Deposits.TryGetValue(hex, out var deposit))
                     body.Deposits[hex] = deposit = Prospect(hex);
@@ -213,6 +189,7 @@ public sealed partial class CampaignState
             c.Building.Status = BuildingStatus.Idle;
             idled++;
         }
-        grid.Finish();
+        grid.Finish(Meta.GameTimeHours);
+        AdvanceLines(grid, hours);
     }
 }

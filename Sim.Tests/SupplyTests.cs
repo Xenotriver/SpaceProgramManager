@@ -421,13 +421,18 @@ public class SupplyTests
         Assert.True(state.TryUpgradeHabitat(region, hq).Success);
         Assert.True(state.TryHireAdministrator(region, hq).Success);
         Assert.True(state.SetDistrictPolicy(hq, 100, false, false).Success);
+        var notices = new List<string>();
+        sim.Notified += (_, text) => notices.Add(text);
         body.Demands.Add(new(body.Depot.Hex, "metals", 280, 300, 300, 25, 1, true));
         sim.Advance(3);
         Assert.Empty(agency.Shipments);
+        Assert.True(body.Demands.Single().FundingShortfall > 0);
+        Assert.Single(notices, n => n.Contains("SOM supply"));
         Assert.True(state.SetDistrictPolicy(hq, 5000, false, false).Success);
         sim.Advance(4);
         var order = Assert.Single(agency.Shipments);
         Assert.Equal(50, order.Manifest["metals"]);
+        Assert.Equal(0, body.Demands.Single().FundingShortfall);
         Assert.Equal(order.Cost, state.BudgetFor(hq)!.Spent);
         sim.Advance(18);
         Assert.Equal(300, body.Depot.Stock["metals"]);

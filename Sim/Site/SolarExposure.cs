@@ -5,16 +5,24 @@ public static class SolarExposure
 {
     /// <summary>Elevation in degrees. Phase starts at northern spring, hour angle at local noon.</summary>
     public static double ElevationDeg(double latitudeDeg, double axialTiltDeg,
+        double phaseDeg, double hourAngleDeg) =>
+        Position(latitudeDeg, axialTiltDeg, phaseDeg, hourAngleDeg).Elevation;
+
+    /// <summary>Azimuth runs clockwise from north. Positive hour angles are west of noon.</summary>
+    public static (double Elevation, double Azimuth) Position(double latitudeDeg, double axialTiltDeg,
         double phaseDeg, double hourAngleDeg)
     {
         Validate(latitudeDeg, axialTiltDeg, 0);
         if (!double.IsFinite(phaseDeg)) throw new ArgumentOutOfRangeException(nameof(phaseDeg));
         if (!double.IsFinite(hourAngleDeg)) throw new ArgumentOutOfRangeException(nameof(hourAngleDeg));
         var (sinLat, cosLat) = Math.SinCos(latitudeDeg * Math.PI / 180);
-        var (offset, swing, _, _) = DailyGeometry(sinLat, cosLat, Math.Sin(axialTiltDeg * Math.PI / 180),
+        var (offset, swing, sinDec, cosDec) = DailyGeometry(sinLat, cosLat, Math.Sin(axialTiltDeg * Math.PI / 180),
             phaseDeg % 360 * Math.PI / 180);
-        var sine = offset + swing * Math.Cos(hourAngleDeg % 360 * Math.PI / 180);
-        return Math.Asin(Math.Clamp(sine, -1, 1)) * 180 / Math.PI;
+        var (sinHour, cosHour) = Math.SinCos(hourAngleDeg % 360 * Math.PI / 180);
+        var elevation = Math.Asin(Math.Clamp(offset + swing * cosHour, -1, 1)) * 180 / Math.PI;
+        var north = cosLat * sinDec - sinLat * cosDec * cosHour;
+        var azimuth = Math.Atan2(-cosDec * sinHour, north) * 180 / Math.PI;
+        return (elevation, (azimuth + 360) % 360);
     }
 
     private static (double Offset, double Swing, double SinDec, double CosDec) DailyGeometry(

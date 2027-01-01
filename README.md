@@ -22,10 +22,21 @@ On the Earth globe press **/**, type a city such as `Gdansk` and press Enter.
 Open **F4 → Terminals** to preview access, then found a depot in **Inventory**.
 Civilian terminals serve the city hex and neighbouring land. A remote start
 has one paid founding delivery. **F4 → Queue** shows cargo waiting at each
-dock and the progress of unloading. Use **F4 → Logistics** at the receiving
+dock and the progress of unloading. Use [F4 → Logistics](docs/m8-supply.md#logistics-centre) to filter orders,
+follow vehicles and locate delays across the body. Open **Dispatch** at the receiving
 site to [transfer individual equipment](docs/m8-supply.md#equipment-and-local-hangars)
 or [route cargo through two river ports](docs/m8-supply.md#surface-deliveries).
 SOM can compare fleet cost and delivery time, combine loads and use return trips.
+Use [SOM forecasts](docs/m8-supply.md#som-forecasts) to plan construction
+stock and check time to depletion. For [stranded cargo](docs/m8-supply.md#surface-rescue),
+repair the carrier, send a replacement or recover materials locally.
+Compare [modeled deposits and survey uncertainty](docs/m8-supply.md#regional-survey-map) in **F4 → Industry** before founding a depot.
+On Mars, [collect atmospheric CO₂](docs/m8-supply.md#atmospheric-co₂-on-mars) for local methane production or delivery by rover.
+Build, isolate and repair [transmission lines](docs/m8-supply.md#transmission-lines) between neighbouring stores.
+Select a site or overloaded line on the [power map](docs/m8-supply.md#power-network-map) to see affected loads and manage remote circuits.
+Check [solar generation](docs/m8-supply.md#solar-generation) in **F4 → Power** for night, terrain shadows, weather and damage.
+Browse past energy use and [forecast shortages](docs/m8-supply.md#power-history-and-forecast) by priority through the next sunrise.
+Authorize [SOM power reserves](docs/m8-supply.md#som-power-reserves) to protect life support and radio links during shortages.
 Assign [recovery crews](docs/m8-supply.md#recovery-crews) in **F4 → Inventory**.
 Use **F4 → Ledger** to [trace a material shortage](docs/m8-supply.md#material-ledger)
 or check the body balance.

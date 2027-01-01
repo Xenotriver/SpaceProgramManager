@@ -39,9 +39,30 @@ from v1 through v9 remain archived for use with earlier versions.
 The supply window pauses the clock. A successful command closes the window
 and requests a save. Use F4 again to check the result.
 
+## Logistics centre
+
+Open **F4 → Logistics** at any site to review surface traffic on this body.
+Filter the list by cargo, receiving SOM district and status. Select a row to
+see its carrier, load, stops, next action and time until that step. A blocked
+trip can have an unknown ETA. **Open blockage** takes you to the affected
+store, transfer point or stopped vehicle. Close the window to resume time.
+
+The north-up map fits all matching routes. Arrows mark direction, squares
+mark transfers and amber highlights the selected leg. The selected moving
+vehicle follows its planned track. Other legs connect the booked stops.
+Choose an idle vehicle, destination, resource and quantity to send a direct
+load. Use **Dispatch** for equipment, relay routes, rescues and SOM policies.
+
+P0 has first choice of the next available transfer vehicle. Cycling an
+order's priority affects that shipment. Cycling a queued SOM request changes
+the policy. Cancelling an empty approach or a pending transfer releases the
+reservations and leaves stock at the pickup. Loaded vehicles finish the
+current leg. Remove the SOM target to prevent a new request for the same
+shortage.
+
 ## Surface deliveries
 
-Open **F4 → Logistics** at the destination. Leave both selectors on direct
+Open **F4 → Dispatch** at the destination. Leave both selectors on direct
 for one trip. On Earth with hydrology enabled, build two operational barge
 ports on navigable river banks. Choose **Load barge at** and **Unload barge at**,
 then select a land vehicle at the source. The origin, ports and receiver
@@ -76,6 +97,56 @@ reverse delivery of equal priority. P0 skips this extra handling. A vehicle
 collecting an order is busy and its source stock is reserved. A port's
 transient cargo never counts towards its own replenishment target.
 
+## SOM forecasts
+
+In **F4 → Dispatch**, choose any surface source or restrict pickups to one
+site. This also applies to combined and return loads. Rail and space freight
+require separate permission. Quantity sets the replenishment target.
+Add materials for planned construction before placing buildings. Placement
+deducts the paid bill from this allowance. The cap limits the combined
+target and allowance. Source exports protect both the reserve and the build
+allowance.
+
+The forecast uses withdrawals from the site's receiving store over the last
+72 hours available in the ledger. Two distinct consumption times establish
+a rate. Processing, maintenance, manufacturing, fuel and events count.
+Exports and one-time construction bills do not. Hours left assumes no new
+deliveries and excludes committed stock and planned construction.
+
+Each hour SOM compares free and inbound quantities with the larger of the
+minimum and reserve, plus construction and expected consumption during
+office response and delivery. Delivery time uses the available surface quote,
+a matching freight window or the rail queue and unloading rate. The estimate
+can change with fleet availability. A funding notice gives the credit gap
+once per blockage. Raise the district limit or replenish agency funds.
+An isolated office keeps its existing policy and capped budget until
+reconnection or temporary delegation.
+
+## Surface rescue
+
+A nearby impact on the Moon or Mars can disable a carrier. One quarter of
+impact target draws represent direct hits at full severity before shielding.
+A vehicle at zero health is destroyed. The last completed route node, including
+the bank or water part, is the rescue point. Closed crossings still trigger
+rerouting and hourly retries. Open **F4 → Dispatch** to act.
+
+- Repair a disabled carrier in two hours using one depot spare part.
+- Send an idle vehicle with the same terrain mode. Cargo stays on the
+  stranded vehicle until the replacement reaches it. An empty pickup can
+  be reassigned without visiting the wreck. After unloading, a damaged
+  carrier retains its reduced health. Wrecks leave the fleet.
+- Abort the rescue to release the replacement or stop work. The spare part
+  is spent when work starts. The shipment and reservations remain intact.
+- At an existing storage site, end a material shipment and recover its
+  survivors locally instead. This releases all onward holds. The crew needs
+  one hour and compatible storage. Manage the job in **F4 → Inventory**.
+
+A destroyed carrier retains the catalogue recovery fraction of each resource,
+rounded down for indivisible items. Sealed serial equipment moves intact.
+Dispatch lists recent losses by shipment or facility. A transit loss shrinks
+all outstanding holds together. SOM can replace the missing quantity even
+when surviving cargo still covers the reorder minimum.
+
 ## Equipment and local hangars
 
 Open a site to select its hangar. Outside site view the equipment panels
@@ -87,7 +158,7 @@ eight outstanding part orders per body.
 
 **F4 → Inventory** lists available equipment by design and short serial number.
 To move one item, park an empty rover or barge at the origin and open
-**F4 → Logistics** at the destination. Select the vehicle and serial number.
+**F4 → Dispatch** at the destination. Select the vehicle and serial number.
 This uses the normal surface route, travel and handling times. The packed
 volume estimate is one litre per kg. A rover can carry 500 kg and a barge
 10,000 kg. Oversized vehicles must be assembled at the launch site.
@@ -272,6 +343,164 @@ Open its delivery site to arrange transport. Match the short order ID to the
 terminal queue. Reopening the ledger refreshes the same shortage until the
 material is available.
 
+## Atmospheric CO₂ on Mars
+
+Build the **Atmospheric CO₂ Collector** on Mars for 150,000 credits, 15 kg
+of metals and 3 kg of electronics. Construction takes 24 hours. An undamaged
+unit draws 5 kW and supplies 250 standard litres per hour of `co2_scrubbed`.
+Each operating hour costs 12 credits and 0.05 kg of local filter chemicals.
+The normal damage, preventive service and repair rules apply.
+
+A full quarter-hour of output needs 0.3125 L of compressed storage. Use a
+gas-compatible depot, outpost or module-connected store. Dry warehouses
+and cryogenic-only tanks cannot accept this gas. An offline or full store,
+reserved space, unpaid upkeep or a power shortage can stop collection.
+The collector checks storage again on delivery and resumes automatically
+when conditions permit. Check **F4 → Industry** for the reason.
+
+**Ledger** labels receipts as Atmosphere. They leave ore, ice and regolith
+untouched. Four operating hours supply the 1,000 L of CO₂ needed for a
+methane batch. Ship it by rover or consume it locally with 4,000 L of
+hydrogen. The existing smelter recipe takes two hours and produces
+1,000 L of methane and 1.61 L of water.
+
+## Regional survey map
+
+Before founding a depot, open any site and choose **F4 → Industry**.
+Select a cell on the region map, compare estimates and use **Open selected
+site** to visit it. Survey coverage shows orbital observations in blue,
+surface surveys in teal and laboratory analyses in gold. Other layers
+compare the lower bounds of ore, ice, regolith, ore grade and mining effort
+within this region. A low ice estimate can still include zero.
+
+An idle or docked rover with positive health, or an operating lab, can
+survey its own hex. Only an operating lab there can complete the second
+study. Each surface interval is one fifth as wide as its orbital interval.
+Laboratory results show remaining quantities. Browsing creates no deposits.
+Mining and surveys share one persistent record per fine hex.
+
+These are modeled gameplay estimates. The regional ore proxy uses relief,
+impact coverage and biome. Model 2 adjusts grade, mass and work per kilogram
+using elevation, crater class and local terrain. The real bakes derive lunar
+mare and Martian volcanic and canyon biomes from USGS geology maps. Synthetic
+bakes use their own terrain. The model assumes higher enrichment in basaltic
+terrain and more work in rugged terrain. Polar biomes and latitude inform
+ice availability, with a higher potential in lunar polar craters. No input
+map measures local ore tonnage. At 100% effort a miner handles 10 kg/h of
+ore and regolith combined and an ice extractor handles 5 kg/h. At 150%
+effort each rate falls to two thirds.
+
+## Power network map
+
+Open **F4 → Power** from any site on the body. The diagram covers all
+developed regions, including settlements running in the background. Select
+a numbered site or a line on the map or use the two lists. **Local** fits
+the selected site and its neighbours when distant sites crowd the map.
+
+- G marks generators, L marks loads and B marks batteries. An amber ring
+  means the site has no online path to the depot. A separate circuit may
+  still supply itself. Red lettering indicates unmet demand.
+- Arrows follow power delivery. Dashed lines are offline. A red line
+  blocked at least one whole load. Select it to see the rating, committed
+  flow, loss rate, lost kW and the installations supplied or blocked.
+  A rejected draw can leave actual flow at zero.
+- Select a store to build to a neighbour or expand battery capacity.
+  Select a manual line for switching, repair, service and upgrades.
+  At any site, cycle a load's priority or restore its automatic priority,
+  inspect solar output, change district permissions or forecast its circuit.
+- The current balance projects a 15-minute dispatch at the current sun
+  angle on a private copy. It reflects completed work and switch changes
+  immediately. The charts below show past mean generation, demand and
+  delivery in kW and stored energy in kWh. A partial interval can include
+  time before a repair. Close F4 to resume the simulation.
+
+## SOM power reserves
+
+At a claimed site in **F4 → Power**, enable reserve control, choose a
+minimum and a higher restart percentage, and set the last priority allowed
+to draw emergency power. The permission applies to the SOM district.
+An isolated local office keeps its last instructions. Suspended offices
+cannot restrict batteries. Manual pause always wins.
+
+The default settings protect P0 and P1. As charge falls, P4 loses battery
+access at 33⅓%, P3 at 26⅔% and P2 at 20%. The thresholds divide the gap
+between reserve and restart evenly across unprotected priorities. Each
+source enforces its own floor even across transmission lines. A restricted
+battery gets first claim on local surplus up to its charge rate and restart
+level (40% by default). Excess generation and other sources remain usable.
+The forecast applies the same rules. Recent SOM decisions show the site,
+charge and reason for each change.
+
+Without power a production batch keeps its buffer and hours worked. A
+warehouse closes to transfers and a failed radio link delays surface cargo.
+These operations resume when supplied. SOM never toggles the player's
+pause switch.
+
+## Power history and forecast
+
+After founding a depot, open **F4 → Power**. Use **intervals back** to move
+from the latest reading through up to 720 samples for the whole body.
+Each sample covers at most one game hour. Mean generation, demand and
+served power use kW. Energy totals use kWh and include line input at each
+hop, line losses, battery conversion losses and charge left at the end.
+The gap between demand and delivery measures unmet demand.
+
+Select **Forecast power for this circuit** to project the selected site's
+network through the first generating step after darkness. If solar
+generation never stops or never resumes, the forecast ends after one
+local solar day rounded up to a 15-minute step. The result shows demand,
+unserved energy, initial and final charge, and the first shortage for
+each priority with a load. P0 receives power first.
+
+The forecast uses a private copy of batteries and lines. It includes
+committed work, service expiry, local sun angles, terrain shadows and
+the expiry of current weather. Manual switches and unrepaired faults
+isolate sites. Present loads and other generation remain constant.
+Future orders, new incidents and new SOM decisions can change the result.
+
+## Transmission lines
+
+Open **F4 → Power** at a store and connect an adjacent store. The first
+endpoint supplies the materials for the entire life of the line. Costs are
+paid once, before work begins. Insufficient unreserved local stock or credits
+blocks the whole transaction.
+
+| Work | Hours | Credits | Metals | Electronics |
+|---|---:|---:|---:|---:|
+| Build | 4 | 10,000 | 5 | 1 |
+| Service | 1 | 500 | 1 | 0 |
+| Repair | 2 | 2,000 | 2 | 1 |
+| Upgrade | 6 | 15,000 | 8 | 2 |
+
+New lines carry 50 kW with 4% loss. Each upgrade through L3 doubles the
+rating and halves the loss. Work disconnects the line for its full duration.
+A completed line can carry power in the next simulation interval. Opening
+the switch keeps it disconnected even after work ends. The grid searches
+available routes again on each draw. A manual line takes precedence over
+an automatic module cable between the same endpoints.
+
+Service falls due after 720 connected hours. Overdue lines trip. Nearby
+impacts and unshielded solar storms can trip one online line touching the
+affected region. The SOM responsible for the first endpoint can service
+a line in the last 24 operating hours or repair a fault. Enable preventive
+work, technical repairs for wear or environmental repairs for storm and
+impact damage. Office response time, isolation permissions, remaining
+district budget, local materials and agency credits apply. The SOM leaves
+manually isolated lines alone.
+
+## Solar generation
+
+At an array site, **F4 → Power** shows the Sun's elevation and bearing,
+the terrain angle in that direction and the array's current output. Check
+the operation state first. Night gives zero clear-sky power. During daylight,
+the terrain, weather and damage rows show successive losses in kW. A shaded
+array recovers automatically once the Sun clears the ridge. An eastern ridge
+can block morning production while leaving the afternoon clear.
+
+[Live generation](architecture.md#live-solar-generation) uses heights within
+two fine-cell rings on all three bodies, including across region boundaries.
+The annual placement score remains a separate estimate.
+
 ## Accounting and simulation
 
 The agency owns a primary depot, secondary receiving stores, installation
@@ -301,9 +530,8 @@ and recovery jobs.
 The power allocator serves whole loads in priority and installation ID
 order. It tries generation before batteries, calculates losses along
 breadth-first paths and commits a draw only if the entire load fits.
-Batteries charge from unused local generation. Solar output follows a
-circular seasonal model and local hour angle, with weather and damage
-modifiers. Mining uses a deterministic gameplay estimate. New bakes write
+Batteries charge from unused local generation. Mining uses a deterministic
+gameplay estimate. New bakes write
 oreGradeV1 as a percentage based on relief, crater coverage and biome.
 Existing bakes default to 20%. Depletion and surveys persist in the root.
 
@@ -311,16 +539,12 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
 
 - C0 covers the founding supply loop. Individual equipment transfers
   currently use surface routes only. Long campaign balance belongs to C5.
-- C1 supports direct and two-port deliveries. Forecast-based scheduling,
-  rescue after vehicle loss and dedicated flow overlays remain open.
 - C2 uses contracted freight with fixed mass and volume ceilings, estimated
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C3 needs terrain horizons in live generation, fault and maintenance jobs
-  for links, network history, load forecasts and network map controls.
-- C4 needs atmospheric collection, research gates, geology calibration,
-  region survey maps, industrial cost reports and longer autonomy tests.
+- C4 needs specialist plants, research gates, industrial cost reports
+  and longer autonomy tests.
   The current smelter hosts multiple processes.
 - C5 needs campaign playthroughs and scaling tests with active fleets,
   thousands of simultaneous orders and multiple staffed jurisdictions.

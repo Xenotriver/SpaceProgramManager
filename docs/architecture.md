@@ -571,6 +571,24 @@ beyond two rings can make sites look too bright. Baked cell averages cannot
 resolve sub-cell crater rims or establish permanent shadow. This estimate
 requires no extra DEM files, rebake or save migration.
 
+### Live solar generation
+
+The bound agency uses the simulation clock for each installed array on
+Earth, Mars and the Moon. The seasonal geometry above gives solar elevation
+and azimuth at every step. The local solar days are 24, 24.6597 and
+708.734 hours respectively. The simulation samples two rings across region
+boundaries with the same spherical projection and 24 sectors. It caches
+coordinates and horizon angles by fine cell in the campaign. Closing the
+view has no effect on generation. The next load rebuilds the cache from
+the fingerprinted bake.
+
+Direct generation is zero at night and whenever the Sun is below the
+local skyline. Otherwise clear output is rated kW times the sine of
+elevation. The simulation applies weather and damage in sequence and
+uses the result in both the local power grid and the site readout.
+The finite two-ring radius and cell averages limit the simulated shadows.
+The annual placement score retains its local tile rules.
+
 ### Site communications
 
 The former site score assigned every body a fixed Earth above (0°, 0°).
