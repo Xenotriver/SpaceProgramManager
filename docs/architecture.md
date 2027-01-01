@@ -34,7 +34,10 @@ merged once per material into shared `ArrayMesh` resources with cached `Marker_*
 `ModelLodPolicy` picks LOD0–LOD3 from projected screen extent (160/64/24/10 px with 0.8
 hysteresis). Below the cutoff the 2D status pin is the lowest tier. Instances are grouped by
 model, construction stage and tier into `MultiMesh` batches, culled with rotation-safe projected bounds, and
-drawn without shadows or MSAA. The viewport texture is cached and re-rendered only when the
+drawn without shadows or MSAA. The shared `BuildPicker` passes the selected layout to
+`CampaignState` on placement. `MapModels` resolves the saved layout before
+looking up its per-model cache, so multiple sizes of one installation type
+can coexist in the same site. The viewport texture is cached and re-rendered only when the
 viewport, camera, scale/pan, occupancy/connections, stage or LOD assignments change, and no 3D pass
 runs when every site is at pin detail and no city is visible. Status pins return to their centred normal form when a
 model is not shown. Simulation and status markers work without loose model files, and the

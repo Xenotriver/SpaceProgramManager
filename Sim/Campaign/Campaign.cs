@@ -506,6 +506,12 @@ public sealed partial class CampaignState
         GetRegion(regionIndex).Add(new BuildingInstance
         {
             Id = installation, DefId = def.Id,
+            State = def.ModelSize switch
+            {
+                ModelSize.Small => new() { ["modelSize"] = "small" },
+                ModelSize.Large => new() { ["modelSize"] = "large" },
+                _ => new()
+            },
             ParentHex = tile.Cells[hexOrdinal],
             LocalCenter = localCenter,
             LocalFootprint = result.LocalFootprint,

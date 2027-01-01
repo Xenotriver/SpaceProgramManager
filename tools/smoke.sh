@@ -121,6 +121,11 @@ run_smoke mars mars-collector --free-build --view=site --region=5899716199050117
   --place=0,0,atmospheric_co2_collector --advance=0.25 --supply --smoke-geology
 grep -q 'Placed Atmospheric CO₂ Collector' "$RUNNER_TEMP/spm-ci-mars-collector.log"
 grep -q '1 idled' "$RUNNER_TEMP/spm-ci-mars-collector.log"
+run_smoke mars mars-layouts --free-build --view=site --region=589971619905011711 --hex=61 \
+  --place=-1,0,workshop,small --place=0,0,workshop,medium --place=1,0,workshop,large
+for layout in Small Medium Large; do
+  grep -q "Placed Component Workshop .*layout $layout" "$RUNNER_TEMP/spm-ci-mars-layouts.log"
+done
 run_smoke earth earth-power --view=site --region=590500691156402175 --hex=61 \
   --place=0,0,storage_warehouse --advance=72 --supply --smoke-power
 grep -q 'power: selected overloaded line' "$RUNNER_TEMP/spm-ci-earth-power.log"

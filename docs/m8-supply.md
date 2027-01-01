@@ -267,6 +267,16 @@ Space freight remains under **Freight**.
 
 ## Region construction
 
+Open **Build** in Region, Colony or Site. The tabs cover Power, Life &
+housing, Science & radio, Extraction, Water & fuel, Factories, Storage,
+Transport and Launch sites. Hover a tab for the list. Site also supports
+bridge placement. Press **B** to toggle regional placement. Site keeps
+**B** for the office budget.
+
+The **Layout** picker on all six C4 installations selects one, two or three
+equipment lines on the same connection deck. Medium is the default.
+Production rules, construction costs and power draw are shared across layouts.
+
 Press **B** in Region View or its isometric Colony view (**G**), select a building and click an empty hex.
 Green and red outlines indicate placement validity. The panel shows cost,
 construction time and rejection reasons. A regional placement uses the

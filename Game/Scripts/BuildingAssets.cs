@@ -28,6 +28,27 @@ internal static class BuildingAssets
     public static string Variant(string stem, int stage, int tier)
         => stem + (stage == Ready ? "" : $"_stage{stage}") + (tier == 0 ? "" : $"_LOD{tier}");
 
+    // Frozen list of pre-modular installations. New definitions must ship
+    // all three layouts, verified against the bundled archive by ModelLab.
+    private static readonly HashSet<string> SingleLayout = new(StringComparer.Ordinal)
+    {
+        "solar_array_small", "solar_array_large", "rtg_generator", "air_reclaimer", "water_reclaimer",
+        "habitat_module_small", "habitat_module_large", "storage_warehouse", "cryogenic_tank_farm",
+        "engine_factory", "regolith_miner", "ice_extractor", "smelter", "science_lab", "telescope_array",
+        "landing_pad", "rover_garage", "launch_hangar", "launch_fuel", "launch_trench", "launch_tower",
+        "launch_control", "launch_tracking", "comms_relay", "offshore_pad", "barge_port", "bridge_high",
+        "bridge_low", "river_water_intake"
+    };
+
+    public static bool HasSizes(string id) => !SingleLayout.Contains(id);
+
+    public static string ModelId(string id, ModelSize size) => size switch
+    {
+        ModelSize.Small when HasSizes(id) => id + "_small",
+        ModelSize.Large when HasSizes(id) => id + "_large",
+        _ => id
+    };
+
     public static bool Contains(string stem) => Archive.GetEntry(stem.ToLowerInvariant() + ".glb") != null;
 
     public static byte[]? Read(string stem, int stage, int tier)

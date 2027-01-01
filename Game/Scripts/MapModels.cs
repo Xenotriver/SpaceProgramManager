@@ -150,9 +150,10 @@ internal sealed class MapModels(Node2D map)
             if (!localSite && _siteIndex.ContainsKey(hex))
                 continue;
 
-            if (!_views.TryGetValue(building.DefId, out var view))
+            var modelId = BuildingAssets.ModelId(building.DefId, building.ModelSize);
+            if (!_views.TryGetValue(modelId, out var view))
             {
-                var model = _catalog.Resolve(building.DefId);
+                var model = _catalog.Resolve(modelId);
                 if (model is null)
                 {
                     view = new ModelView { Tier = -1 };
@@ -171,7 +172,7 @@ internal sealed class MapModels(Node2D map)
                     };
                 }
 
-                _views[building.DefId] = view;
+                _views[modelId] = view;
             }
 
             if (view.Model is null || view.Tier < 0)

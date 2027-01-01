@@ -55,8 +55,11 @@ class Model:
             self.materials.append(material)
         return self.materials.index(material)
 
-    def add(self, path, offset=(0, 0, 0), include=lambda node, mat: True):
+    def add(self, path, offset=(0, 0, 0), include=lambda node, mat: True, *, scale=(1, 1, 1), turn=0):
         # Weld within each part only. Adjacent modules often have coincident faces.
+        from math import pi
+        rotation = Quaternion((0, 1, 0), turn * pi / 2)
+        origin, stretch = Vector(offset), Vector(scale)
         lookup = {}
         for node, material, points, indices in read(path)[0]:
             if not include(node, material["name"]):
@@ -65,7 +68,7 @@ class Model:
             verts = []
             for point in points:
                 if point not in lookup:
-                    lookup[point] = self.bm.verts.new(Vector(point) + Vector(offset))
+                    lookup[point] = self.bm.verts.new(rotation @ (Vector(point) * stretch) + origin)
                 verts.append(lookup[point])
             for i in range(0, len(indices), 3):
                 face = tuple(verts[j] for j in indices[i:i+3])

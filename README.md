@@ -300,8 +300,14 @@ carry power and give production access to storage after construction.
 Buildings change appearance at 25%, 50%, 75% and completion. Zooming out
 reduces detail independently of construction progress. Site shows each local
 installation. Region, Colony and Area show a representative per occupied hex
-and retain status pins at long range. All 45 model sets are bundled in
+and retain status pins at long range. All 63 model sets are bundled in
 [`Buildings.zip`](Game/Models/Buildings.zip). See [map model LOD](docs/development.md#map-model-lod).
+The **Build** catalogue groups available installations by function in Region,
+Colony and Site. Point at a tab to see its buildings. Select **Layout** to
+choose small, medium or large versions of the sorter, water plant, electrolyzer,
+methane reactor, workshop or Martian CO₂ collector. Layout affects appearance
+only. All three use the same site, power, price and production rules.
+
 On Earth, cities and installations share the same 3D view. A tower in front
 of a solar array hides the part of the array behind it.
 
@@ -400,6 +406,7 @@ experimental; D54 widened it to two rings and mapped the mouse actions.
 | Input | Action |
 |---|---|
 | Wheel / right drag | Zoom / pan |
+| **Build** | Open or close the tabbed catalogue and select a layout |
 | Hover | Preview the active building's local footprint |
 | `U` | Upgrade the hovered operational large habitat to SOM Headquarters or a small habitat to Local Administration |
 | `J` | Hire the hovered office's Site Operations Manager or local administrator |
@@ -490,7 +497,7 @@ godot --path Game -- --region=589971619905011711 --view=site --hex=0 \
 | `--relief=<scale>` | Colony or isometric-area relief exaggeration (default `1.0`) |
 | `--supply` | Open supply management at the selected site. Add `--supply-ledger` for the body balance. |
 | `--active=<defId>` | Select the building definition to place; site view only |
-| `--place=<q>,<r>[,<building-id>]` | Place at a local grid cell; optional building id selects the building; repeat the flag for more installations; requires `--view=site` |
+| `--place=<q>,<r>[,<building-id>[,<layout>]]` | Place at a site cell. Repeat for more installations. For example, `--place=1,0,workshop,large`. |
 | `--route=<from>,<to>` | Plan a rover route between two fine-hex ordinals in the region view |
 | `--dispatch=<rover-id>,<region>,<hex>` | Dispatch a rover along a planned cross-region route |
 | `--speed=<km/h>` | Rover base speed (default `8`) |

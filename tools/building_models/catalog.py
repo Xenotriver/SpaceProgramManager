@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from mesh import read
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "output" / "Buildings.blend"
+PLANTS_ONLY = "--plants" in sys.argv
+OUT = ROOT / "output" / ("Industry.blend" if PLANTS_ONLY else "Buildings.blend")
 OUT.parent.mkdir(exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 materials = {}
@@ -95,9 +96,47 @@ def studio():
     return rig, camera
 
 
+def industry_sheet():
+    from industry import FAMILIES, SIZES
+    rig, camera = studio()
+    scene = bpy.context.scene
+    scene.collection.children.link(rig)
+    scene.camera = camera
+    camera.data.ortho_scale = 215
+    camera.location.x = -12
+    scene.render.resolution_x, scene.render.resolution_y = 1500, 2150
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 4
+    scene.cycles.use_denoising = True
+    scene.world = bpy.data.worlds.new("Studio")
+    scene.world.color = (.025, .04, .065)
+    scene.view_settings.view_transform = "AgX"
+    scene.render.filepath = str(OUT.with_name("Industry.png"))
+    with zipfile.ZipFile(ROOT / "Game/Models/Buildings.zip") as archive:
+        for i, recipe in enumerate(FAMILIES):
+            name = recipe.__name__
+            title = name.replace("atmospheric_co2_collector", "CO2 collector").replace("_", " ").capitalize()
+            y = (2.5-i)*41
+            label(scene.collection, title.replace("Co2", "CO2"), -66, y, 3.2)
+            for column, suffix in enumerate(SIZES):
+                x = (column-1)*38
+                if i == 0:
+                    label(scene.collection, (suffix[1:] or "medium").upper(), x, 140, 3.6)
+                place(scene.collection, zipfile.Path(archive, name+suffix+".glb"), (x, y, 0))
+    bpy.ops.render.render(write_still=True)
+
+
+if "--industry" in sys.argv:
+    industry_sheet()
+    sys.exit(0)
+
+
 rig, camera = studio()
 with zipfile.ZipFile(ROOT / "Game/Models/Buildings.zip") as archive:
     names = sorted(n[:-4] for n in archive.namelist() if "_stage" not in n and "_LOD" not in n)
+    if PLANTS_ONLY:
+        from industry import FAMILIES, SIZES
+        names = [recipe.__name__ + suffix for recipe in FAMILIES for suffix in SIZES]
     for index, name in enumerate(names):
         scene = bpy.context.scene if index == 0 else bpy.data.scenes.new(name)
         scene.name = name

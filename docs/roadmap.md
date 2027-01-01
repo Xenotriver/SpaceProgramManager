@@ -91,6 +91,14 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented with [standard costs, coverage and batch controls](m8-supply.md#industry-and-production-planning).
   `SupplyIndustryTests` checks production, failure recovery, deadlines and accounting.
 
+### Modular buildings and construction controls
+
+The six C4 installations now have three equipment layouts each, with four
+construction stages plus the completed model and four LODs per state.
+The [model check](development.md#regenerating-building-models) requires the
+same coverage for new buildings. Region, Colony and Site share a build
+catalogue with nine functional tabs. Layouts persist in installation state.
+
 ### M8 integration order
 
 C0 (#49–54), C1 (#55–59), C3 (#60–64) and C4 (#65–69) are implemented.
@@ -111,7 +119,7 @@ has a local battery fast path and [industrial measurements](development.md#m8-su
 Fleet, multi-district and rendered iGPU coverage remain open.
 
 The standalone [Model Lab](development.md#model-lab) compares four construction
-stages and the finished structure at four detail levels across 45 bundled
+stages and the finished structure at four detail levels across 63 bundled
 models. The external kit also supports individual parts, a three-building colony
 and assembled low and high bridges. [Region construction](m8-supply.md#region-construction)
 displays progress in Region, isometric Colony, Area and Site. Each local

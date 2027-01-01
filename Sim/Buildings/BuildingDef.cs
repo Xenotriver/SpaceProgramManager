@@ -10,6 +10,8 @@ using Sim.World;
 
 namespace Sim.Buildings;
 
+public enum ModelSize { Medium, Small, Large }
+
 /// <summary>
 /// Category of a building for UI grouping and tech tree prerequisites.
 /// </summary>
@@ -110,6 +112,9 @@ public sealed record BuildingDef
 
     /// <summary>Visual prefab key for Godot (mesh + material).</summary>
     public string VisualKey { get; init; } = string.Empty;
+
+    // Presentation only. Selected on a copy of the definition at placement.
+    public ModelSize ModelSize { get; init; }
 
     /// <summary>Footprint visualization color (hex RGBA, #RRGGBBAA).</summary>
     public string FootprintColor { get; init; } = "#4488FF88";
@@ -448,6 +453,13 @@ public sealed record BuildingInstance
 
     /// <summary>Custom state data (for complex buildings).</summary>
     public Dictionary<string, object> State { get; init; } = new();
+
+    public ModelSize ModelSize => State.GetValueOrDefault("modelSize") switch
+    {
+        "small" => ModelSize.Small,
+        "large" => ModelSize.Large,
+        _ => ModelSize.Medium
+    };
 
     /// <summary>
     /// Typed failure and repair record. Absent while the installation is healthy;

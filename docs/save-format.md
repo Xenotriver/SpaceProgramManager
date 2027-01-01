@@ -15,6 +15,13 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### Modular building layouts (existing v7 installation state)
+
+Small and large layouts write `state.modelSize` as `small` or `large` in
+the region shard. Missing or unrecognized values render the standard medium
+model. The simulation definition ID, recipe, footprint and construction
+progress are independent of layout. Existing saves need no conversion.
+
 ### M8.C4.3–5 Industry (additive v10 and v7)
 
 Keep the seven recipe indices, input and output quantities, buffers, holds
