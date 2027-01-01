@@ -343,6 +343,32 @@ Open its delivery site to arrange transport. Match the short order ID to the
 terminal queue. Reopening the ledger refreshes the same shortage until the
 material is available.
 
+## Regional survey map
+
+Before founding a depot, open any site and choose **F4 → Industry**.
+Select a cell on the region map, compare estimates and use **Open selected
+site** to visit it. Survey coverage shows orbital observations in blue,
+surface surveys in teal and laboratory analyses in gold. Other layers
+compare the lower bounds of ore, ice, regolith, ore grade and mining effort
+within this region. A low ice estimate can still include zero.
+
+An idle or docked rover with positive health, or an operating lab, can
+survey its own hex. Only an operating lab there can complete the second
+study. Each surface interval is one fifth as wide as its orbital interval.
+Laboratory results show remaining quantities. Browsing creates no deposits.
+Mining and surveys share one persistent record per fine hex.
+
+These are modeled gameplay estimates. The regional ore proxy uses relief,
+impact coverage and biome. Model 2 adjusts grade, mass and work per kilogram
+using elevation, crater class and local terrain. The real bakes derive lunar
+mare and Martian volcanic and canyon biomes from USGS geology maps. Synthetic
+bakes use their own terrain. The model assumes higher enrichment in basaltic
+terrain and more work in rugged terrain. Polar biomes and latitude inform
+ice availability, with a higher potential in lunar polar craters. No input
+map measures local ore tonnage. At 100% effort a miner handles 10 kg/h of
+ore and regolith combined and an ice extractor handles 5 kg/h. At 150%
+effort each rate falls to two thirds.
+
 ## Power network map
 
 Open **F4 → Power** from any site on the body. The diagram covers all
@@ -496,8 +522,8 @@ Existing bakes default to 20%. Depletion and surveys persist in the root.
   delta-v and automatic arrival. Physical vehicle assignment, technology
   gates, failed landings, diversion, and strategic map integration remain
   open. Existing guided flights are a separate simulation.
-- C4 needs atmospheric collection, research gates, geology calibration,
-  region survey maps, industrial cost reports and longer autonomy tests.
+- C4 needs atmospheric collection, research gates, industrial cost reports
+  and longer autonomy tests.
   The current smelter hosts multiple processes.
 - C5 needs campaign playthroughs and scaling tests with active fleets,
   thousands of simultaneous orders and multiple staffed jurisdictions.

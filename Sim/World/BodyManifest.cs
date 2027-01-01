@@ -94,6 +94,9 @@ public sealed class BodyManifest
             throw new InvalidDataException(
                 $"{source}: expected format '{FormatName}', got '{json.Format}'.");
 
+        if (json.GeologyVersion != 1)
+            throw new InvalidDataException($"{source}: unsupported geology version {json.GeologyVersion}.");
+
         if (json.Version != TileFormat.Version)
             throw new InvalidDataException(
                 $"{source}: unsupported format version {json.Version} (runtime supports {TileFormat.Version}).");
@@ -256,6 +259,8 @@ public sealed class BodyManifest
         public string? Format { get; set; }
 
         public int Version { get; set; }
+
+        public int GeologyVersion { get; set; } = 1;
 
         public string? GeneratedUtc { get; set; }
 

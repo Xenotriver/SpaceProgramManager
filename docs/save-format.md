@@ -15,6 +15,19 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C4.1 Geology (additive v10)
+
+The bake manifest accepts `geologyVersion` 1 (the default for older bakes),
+with a regional `oreGradeV1` of 1–100% or 20% if missing. The existing bake
+fingerprint remains mandatory. Reject unknown input versions on world load.
+Unversioned deposits keep model 1 with 100% effort. Newly surveyed or
+mined cells use model 2 with 90–220% effort. Survey levels 0–2 represent
+orbital, surface and laboratory knowledge. Map estimates are derived.
+
+Before replacing a root, reject missing known deposits, changed model,
+grade or effort, reduced survey levels, and any increase in remaining ore,
+ice or regolith. Unknown models fail validation even for the first save.
+
 ### M8.C3.4 SOM reserves (additive v10 root and v7 shards)
 
 The SOM budget and isolated local instructions in region shards may include

@@ -753,6 +753,10 @@ Replace `--supply --supply-ledger` with `--smoke-logistics --fresh --nosave
 --frame-budget=20 --frames=30` to check the delayed filter and delivery
 after storage reopens. Look for `logistics: delayed delivery resumed`.
 
+For a pre-depot survey, run `--body=mars --view=site --region=589971619905011711
+--hex=61 --fresh --nosave --supply --smoke-geology --frame-budget=20 --frames=30`.
+The map picks the selected polygon by its centre and logs `geology: 343 cells · Orbital`.
+
 Use the same Earth site with `--fresh --nosave --place=0,0,storage_warehouse
 --advance=72 --supply --smoke-power --frame-budget=20 --frames=30` to test
 the Power map. The fixture moves the battery to a neighbour,

@@ -76,6 +76,9 @@ scenarios and scale measurements. GitHub issue #21 is closed.
 - [M8.C3.5 · Power network map](https://github.com/Xenotriver/SpaceProgramManager/issues/64)
   implemented. [F4 → Power](m8-supply.md#power-network-map) shows current
   dispatch, overloads, affected installations, remote commands and history.
+- [M8.C4.1 · Geology and resource surveys](https://github.com/Xenotriver/SpaceProgramManager/issues/65)
+  implemented. The [regional map](m8-supply.md#regional-survey-map)
+  compares uncertainty before founding and preserves mined deposits across surveys.
 
 ### M8 integration order
 
@@ -86,7 +89,7 @@ loop playable during development.
 | Package | Next dependency |
 |---|---|
 | Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
-| Industry #65–69 | Start with geology (#65). Industrial planning can reuse forecasts and SOM reserve controls. |
+| Industry #66–69 | Next up is atmospheric CO₂ (#66). Industrial planning can reuse forecasts and SOM reserve controls. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)

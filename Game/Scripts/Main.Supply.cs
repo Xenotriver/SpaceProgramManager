@@ -439,16 +439,15 @@ public partial class Main
         };
         if (powerFocus != null || smokePower) tabs.CurrentTab = powerTab;
         var industry = Page("Industry");
-        var deposit = _campaign.Prospect(hex);
-        Note(industry, deposit.Survey switch
+        var surveyTab = tabs.GetTabCount() - 1;
+        var surveyPage = new VBoxContainer();
+        industry.AddChild(surveyPage);
+        tabs.TabChanged += index =>
         {
-            0 => $"Orbital estimate · modeled ore grade {deposit.OreGrade}% · {(deposit.IceKg > 0 ? "possible ice" : "no ice signature")}",
-            1 => $"Surface estimate · ore ≈ {Math.Round(deposit.OreKg / 1000):N0} t · ice ≈ {Math.Round(deposit.IceKg / 1000):N0} t",
-            _ => $"Modeled reserves · ore {deposit.OreKg:N0} kg · ice {deposit.IceKg:N0} kg · regolith {deposit.RegolithKg:N0} kg"
-        });
-        if (deposit.Survey < 2)
-            ActionButton(industry, deposit.Survey == 0 ? "Survey with a local rover or lab" : "Analyze with a local lab",
-                () => _campaign.Survey(hex));
+            if (index == surveyTab && surveyPage.GetChildCount() == 0)
+                BuildSurveyMap(surveyPage, Close, ActionButton);
+        };
+        if (HasArgument("--smoke-geology")) tabs.CurrentTab = surveyTab;
         var connectors = _campaign.Connections.Where(c => c.A == hex || c.B == hex).ToArray();
         var stores = _campaign.ProductionStores(hex).ToArray();
         Note(industry, $"Production access · {stores.Length} storage locations");

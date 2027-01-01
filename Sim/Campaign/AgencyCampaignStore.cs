@@ -71,6 +71,13 @@ public sealed class AgencyCampaignStore
             var existing = Load(state.Fingerprints);
             if (existing.GenerationId != state.GenerationId || existing.RiverDataset != state.RiverDataset)
                 throw new InvalidDataException("A different agency owns this slot; it was not changed.");
+            foreach (var (key, body) in existing.Bodies)
+            foreach (var (hex, old) in body.Deposits)
+                if (!state.Body(key).Deposits.TryGetValue(hex, out var current)
+                    || current.ModelVersion != old.ModelVersion || current.OreGrade != old.OreGrade
+                    || current.EffortPercent != old.EffortPercent || current.Survey < old.Survey
+                    || current.OreKg > old.OreKg || current.IceKg > old.IceKg || current.RegolithKg > old.RegolithKg)
+                    throw new InvalidDataException("Changed geology or replenished deposit. The save was not replaced.");
         }
 
         Directory.CreateDirectory(SlotDirectory);

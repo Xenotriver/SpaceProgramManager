@@ -115,6 +115,8 @@ grep -q 'logistics: delayed delivery resumed' "$RUNNER_TEMP/spm-ci-earth-logisti
 run_smoke earth earth-supply --view=site --region=590500691156402175 --hex=61 --supply --supply-ledger
 grep -q 'supply: earth' "$RUNNER_TEMP/spm-ci-earth-supply.log"
 grep -q 'supply ledger: earth metals' "$RUNNER_TEMP/spm-ci-earth-supply.log"
+run_smoke mars mars-geology --view=site --region=589971619905011711 --hex=61 --supply --smoke-geology
+grep -q 'geology: 343 cells · Orbital' "$RUNNER_TEMP/spm-ci-mars-geology.log"
 run_smoke earth earth-power --view=site --region=590500691156402175 --hex=61 \
   --place=0,0,storage_warehouse --advance=72 --supply --smoke-power
 grep -q 'power: selected overloaded line' "$RUNNER_TEMP/spm-ci-earth-power.log"

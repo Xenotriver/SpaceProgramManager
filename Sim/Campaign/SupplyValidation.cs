@@ -82,6 +82,8 @@ public sealed partial class AgencyCampaign
                 || b.Grid.Links.Any(l => l == null || !ValidHex(key, l.A) || !ValidHex(key, l.B)
                     || !l.Valid() || !Valid(l.MaxKw) || !Valid(l.Loss) || l.Loss >= 1 || l.A == l.B)
                 || b.Deposits == null || b.Deposits.Any(p => !ValidHex(key, p.Key) || p.Value == null
+                    || p.Value.ModelVersion is < 1 or > Deposit.CurrentModel
+                    || p.Value.EffortPercent is < 90 or > 220 || p.Value.ModelVersion == 1 && p.Value.EffortPercent != 100
                     || p.Value.Survey is < 0 or > 2 || p.Value.OreGrade is < 1 or > 100
                     || !Valid(p.Value.OreKg) || !Valid(p.Value.IceKg) || !Valid(p.Value.RegolithKg))
                 || b.Orders == null || b.Orders.Any(p => p.Value is not { } order || order.Id != p.Key
