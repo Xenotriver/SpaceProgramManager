@@ -87,6 +87,11 @@ public sealed partial class CampaignState
             if (def.PowerKw == 0) continue;
             var enabled = !b.Paused && b.Capacity > 0 && b.Status is BuildingStatus.Operational or BuildingStatus.Idle
                 && b.StatusReason != "maintenance unpaid" && (b.DefId != EngineFactoryState.BuildingId || HasEngineOrders(b));
+            if (enabled && Recipe.IsPlant(def.Id))
+                enabled = Meta.Economy?.Orders.GetValueOrDefault(b.Id) is { } job
+                    && job.Stage is not (ProductionStage.Completed or ProductionStage.Cancelled)
+                    && (job.Stage is ProductionStage.InProgress or ProductionStage.AwaitingPutaway
+                        || BatchBlock(b, Recipe.Catalogue[job.RecipeIndex]) == null);
             if (enabled && def.Id == BuildingCatalogue.Co2Collector)
                 enabled = CollectAtmosphere(b, def, MaxTickHours, preview: true) == null;
             yield return (region, (ulong)b.ParentHex, b, def, enabled);
@@ -114,7 +119,9 @@ public sealed partial class CampaignState
 
     // Dispatch a quarter hour at the current sun angle without touching live
     // charge, flow counters, work, history or the simulation clock.
-    public PowerNetwork InspectPower()
+    public PowerNetwork InspectPower() => InspectPower(null, 2);
+
+    private PowerNetwork InspectPower(Guid? proposedPlant, int priority)
     {
         var sites = new Dictionary<ulong, PowerSite>();
         if (Meta.Economy is not { Depot.Hex: not 0 } body) return new(sites, []);
@@ -158,7 +165,7 @@ public sealed partial class CampaignState
         {
             var output = enabled && def.PowerKw < 0 ? Generation(b, def, ActiveEnvironment(region)) : 0;
             var installation = new PowerInstallation(b.Id, def.DisplayName, def.PowerKw, output,
-                original.Priorities.GetValueOrDefault(b.Id, DefaultPowerPriority(b, def)), enabled,
+                original.Priorities.GetValueOrDefault(b.Id, DefaultPowerPriority(b, def)), enabled || b.Id == proposedPlant,
                 b.Paused ? "paused" : b.StatusReason.Length > 0 ? b.StatusReason : b.Operation.ToString());
             Site(hex).Installations.Add(installation);
             if (installation.DemandKw > 0) loads.Add((hex, installation));
@@ -183,7 +190,8 @@ public sealed partial class CampaignState
         }
         ConfigureReserves(copy);
         copy.Begin(MaxTickHours, sites.ToDictionary(p => p.Key, p => p.Value.GenerationKw));
-        foreach (var (hex, load) in loads.OrderBy(l => l.Load.Priority).ThenBy(l => l.Load.Id))
+        foreach (var (hex, load) in loads.OrderBy(l => l.Load.Priority)
+            .ThenBy(l => l.Load.Id == proposedPlant ? priority : body.Orders.GetValueOrDefault(l.Load.Id)?.Priority ?? 2).ThenBy(l => l.Load.Id))
         {
             trace.Consumer = load;
             load.Supplied = copy.Supply(hex, load.DemandKw, load.Priority);

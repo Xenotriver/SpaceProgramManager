@@ -15,6 +15,24 @@ Body shards keep vehicle cargo, installations and factory queues. Their
 legacy stockpile and engine inventory fields are empty for agency saves.
 The root remains authoritative on load. The slot browser rebuilds summaries.
 
+### M8.C4.3–5 Industry (additive v10 and v7)
+
+Keep the seven recipe indices, input and output quantities, buffers, holds
+and installation IDs. An old smelter finishes an issued batch or puts away
+its output even without the new research. Unissued work must pass current
+facility and research checks. Cancel a mismatched unissued order and queue
+it at a specialist plant. The new building and technology IDs use the
+existing shard and unlock collections.
+
+The existing `restoreTo` field also carries the remaining replenishment
+target while a multi-batch run is outstanding.
+
+Missing order `priority` defaults to 2 (valid range 0–4). Missing demand
+`deadlineHour` means no deadline. A supplied deadline must be a finite
+nonnegative absolute game hour. Older roots acquire defaults in memory and
+write them on the next normal save. Plans, cost estimates and depletion
+ranges are derived. Existing version and fingerprint checks still apply.
+
 ### M8.C4.2 Atmospheric collection (additive v10 and v7)
 
 Only the Mars catalogue adds `atmospheric_co2_collector`. It uses ordinary

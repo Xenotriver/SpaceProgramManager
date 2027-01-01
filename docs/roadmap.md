@@ -83,17 +83,23 @@ scenarios and scale measurements. GitHub issue #21 is closed.
   implemented. [Collected CO₂](m8-supply.md#atmospheric-co₂-on-mars)
   enters gas storage and surface freight. `SupplyAtmosphereTests` follows a
   delivery through methane production and checks lunar exclusion.
+- [M8.C4.3 · Specialist plants](https://github.com/Xenotriver/SpaceProgramManager/issues/67)
+  implemented with research gates, mass balances and continued v10 batches.
+- [M8.C4.4 · SOM industry planning](https://github.com/Xenotriver/SpaceProgramManager/issues/68)
+  implemented with rolling reservations, source selection and deadlines.
+- [M8.C4.5 · Industry centre](https://github.com/Xenotriver/SpaceProgramManager/issues/69)
+  implemented with [standard costs, coverage and batch controls](m8-supply.md#industry-and-production-planning).
+  `SupplyIndustryTests` checks production, failure recovery, deadlines and accounting.
 
 ### M8 integration order
 
-C0 (#49–54), C1 (#55–59) and C3 (#60–64) are implemented.
+C0 (#49–54), C1 (#55–59), C3 (#60–64) and C4 (#65–69) are implemented.
 Track dependencies by package to keep the current supply
 loop playable during development.
 
 | Package | Next dependency |
 |---|---|
 | Space freight #70–74 | Fleet assignment (#70) can start from C0.3. Ground handling can reuse #55. Diversion can reuse surface rescue. |
-| Industry #67–69 | Specialist plants, recipes and research (#67) can use surveyed deposits and atmospheric CO₂. Industrial planning can reuse forecasts and SOM reserve controls. |
 | Integration #75–79 | Continue save checks as each transport stage lands. Repeat fleet and district benchmarks after automation, then run campaign balance and crisis scenarios before UI acceptance. |
 
 [Save integrity #75](https://github.com/Xenotriver/SpaceProgramManager/issues/75)

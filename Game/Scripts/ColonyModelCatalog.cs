@@ -146,6 +146,11 @@ internal sealed class ColonyModelCatalog
     private static IEnumerable<string> CandidateStems(string id)
     {
         yield return id;
+        if (Sim.Campaign.Recipe.IsPlant(id))
+        {
+            var visual = Sim.Buildings.MoonBuildings.All.Single(b => b.Id == id).VisualKey;
+            if (visual != id) yield return visual;
+        }
         if (!Aliases.TryGetValue(id, out var aliases))
             yield break;
         foreach (var alias in aliases)

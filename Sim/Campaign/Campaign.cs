@@ -995,6 +995,21 @@ public sealed partial class CampaignState
             if (building.Paused)
                 continue;
 
+            if (Meta.Economy is { Depot.Hex: not 0 } economy && Recipe.IsPlant(def.Id))
+            {
+                if (!economy.Orders.TryGetValue(building.Id, out var batch)
+                    || batch.Stage is ProductionStage.Cancelled or ProductionStage.Completed) continue;
+                // Grandfather issued v10 buffers, including those held by a legacy smelter.
+                if (batch.Stage is not (ProductionStage.InProgress or ProductionStage.AwaitingPutaway)
+                    && BatchBlock(building, Recipe.Catalogue[batch.RecipeIndex]) is { } reason)
+                {
+                    building.Status = BuildingStatus.Idle;
+                    building.StatusReason = reason;
+                    idled++;
+                    continue;
+                }
+            }
+
             if (def.Id == BuildingCatalogue.Co2Collector)
             {
                 if (CollectAtmosphere(building, def, hours, preview: true) is { } blocked)

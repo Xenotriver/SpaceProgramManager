@@ -59,7 +59,7 @@ public static class TechCatalogue
             Description = "Mine buried ice for life support and fuel.",
             Tier = 1,
             ScienceCost = 50.0,
-            UnlockedBuildingIds = new[] { "ice_extractor" },
+            UnlockedBuildingIds = new[] { "ice_extractor", "water_plant" },
         },
         new TechDefinition
         {
@@ -92,11 +92,24 @@ public static class TechCatalogue
         {
             Id = "smelting",
             DisplayName = "Smelting",
-            Description = "Process regolith into construction metals.",
+            Description = "Sort regolith and smelt ore into construction metals.",
             Tier = 2,
             ScienceCost = 90.0,
             Prerequisites = new[] { "nuclear_power" },
-            UnlockedBuildingIds = new[] { "smelter" },
+            UnlockedBuildingIds = new[] { "smelter", "sorter" },
+        },
+        new TechDefinition
+        {
+            Id = "fabrication", DisplayName = "Precision Fabrication", Tier = 3, ScienceCost = 125,
+            Description = "Machine components and assemble spare parts locally.",
+            Prerequisites = new[] { "smelting" }, UnlockedBuildingIds = new[] { "workshop" },
+        },
+        new TechDefinition
+        {
+            Id = "electrochemistry", DisplayName = "Industrial Electrochemistry", Tier = 2, ScienceCost = 110,
+            Description = "Produce oxygen, hydrogen and methane in specialist plants.",
+            Prerequisites = new[] { "ice_extraction", "cryogenic_storage" },
+            UnlockedBuildingIds = new[] { "electrolyzer", "synthesis" },
         },
         new TechDefinition
         {

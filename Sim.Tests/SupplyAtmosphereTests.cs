@@ -26,7 +26,7 @@ public class SupplyAtmosphereTests
         var body = agency.Body("mars");
         body.Depot.Hex = source;
         Assert.True(body.Depot.TryChange(new Dictionary<string, double> { ["metals"] = 15, ["electronics"] = 3, ["chemicals"] = 2 }));
-        var mill = MakeDef("smelter", powerKw: 2);
+        var mill = MakeDef("synthesis", powerKw: 2);
         var state = new CampaignState(world, new BuildingRegistry(new[] { Collector, mill })) { Reliability = new(0) };
         var sim = new AgencySimulation(agency, new Dictionary<string, CampaignState> { ["mars"] = state });
         Assert.True(state.TryPlace(Collector, tile, fixture.CenterOrdinal, LocalGrid.Center).Success);
@@ -63,7 +63,8 @@ public class SupplyAtmosphereTests
         Assert.True(store.TryChange(new Dictionary<string, double> { ["hydrogen"] = 4000 }));
         Assert.True(state.TryPlace(mill, tile, neighbor, LocalGrid.Center).Success);
         body.Grid.Batteries[target] = new Battery { CapacityKwh = 10, MaxKw = 2, EnergyKwh = 10 };
-        var id = state.Buildings(region).Single(b => b.DefId == "smelter").Id;
+        var id = state.Buildings(region).Single(b => b.DefId == "synthesis").Id;
+        state.UnlockTech("electrochemistry");
         body.Orders[id] = new(id, Array.FindIndex(Recipe.Catalogue, r => r.Name == "Methane"));
         sim.Advance(2);
         Assert.Equal(ProductionStage.Completed, body.Orders[id].Stage);

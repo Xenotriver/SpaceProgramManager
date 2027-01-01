@@ -33,7 +33,8 @@ public sealed partial class CampaignState
                 panels.Add((region, hex, b, def));
             else steady[hex] = steady.GetValueOrDefault(hex) - def.PowerKw * b.Capacity;
         }
-        var ordered = loads.OrderBy(l => l.Priority).ThenBy(l => l.Id).ToArray();
+        var ordered = loads.OrderBy(l => l.Priority)
+            .ThenBy(l => body.Orders.GetValueOrDefault(l.Id)?.Priority ?? 2).ThenBy(l => l.Id).ToArray();
         var generation = new Dictionary<ulong, double>();
         bool Generate(double hour)
         {

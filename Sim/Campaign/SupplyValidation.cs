@@ -88,7 +88,7 @@ public sealed partial class AgencyCampaign
                     || !Valid(p.Value.OreKg) || !Valid(p.Value.IceKg) || !Valid(p.Value.RegolithKg))
                 || b.Orders == null || b.Orders.Any(p => p.Value is not { } order || order.Id != p.Key
                     || (uint)order.RecipeIndex >= Recipe.Catalogue.Length || !Valid(order.Hours)
-                    || !Enum.IsDefined(order.Stage) || order.Buffer == null ||
+                    || order.Priority is < 0 or > 4 || !Enum.IsDefined(order.Stage) || order.Buffer == null ||
                     (order.Stage switch
                     {
                         ProductionStage.InProgress => !Equal(order.Buffer, Recipe.Catalogue[order.RecipeIndex].Inputs),
@@ -101,6 +101,7 @@ public sealed partial class AgencyCampaign
                     || !Valid(d.Target) || !Valid(d.Maximum) || d.Minimum > d.Target || d.Target > d.Maximum
                     || d.SourceHex is { } source && (source == d.Hex || !ValidHex(key, source))
                     || !Valid(d.RestoreTo) || d.RestoreTo > d.Maximum || !Valid(d.Construction) || !Valid(d.FundingShortfall)
+                    || d.DeadlineHour is { } due && !Valid(due)
                     || d.RequestedHour is { } requested && !Valid(requested)
                     || !Enum.IsDefined(d.Routing) || !Valid(d.SafetyStock)))
                 throw new InvalidDataException($"Invalid supply infrastructure on {key}.");

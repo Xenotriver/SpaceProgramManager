@@ -61,7 +61,7 @@ public class SupplyTests
     }
 
     [Fact]
-    public void CompletedModulesSharePowerAndSmelterStorageUntilDisconnected()
+    public void CompletedModulesSharePowerAndWorkshopStorageUntilDisconnected()
     {
         using var fixture = new Fixture("earth");
         using var world = fixture.Open();
@@ -71,15 +71,16 @@ public class SupplyTests
         int home = fixture.CenterOrdinal, target = fixture.NeighborOrdinals[0];
         body.Depot.Hex = (ulong)tile.Cells[home];
         var generator = MakeDef("generator", powerKw: -10);
-        var factory = MakeDef("smelter", buildHours: 1, powerKw: 5);
+        var factory = MakeDef("workshop", buildHours: 1, powerKw: 5);
         var state = fixture.CreateCampaign(world, generator, factory);
         agency.ApplyToBodyMeta("earth", state.Meta);
         Assert.True(state.RegionPlacement(generator, tile, home).Success);
         Assert.True(state.RegionPlacement(factory, tile, target).Success);
         var link = Assert.Single(state.Connections);
         Assert.False(link.Active);
-        var smelter = state.Buildings((ulong)fixture.Region).Last();
-        var job = body.Orders[smelter.Id] = new(smelter.Id, 2);
+        var workshop = state.Buildings((ulong)fixture.Region).Last();
+        state.UnlockTech("fabrication");
+        var job = body.Orders[workshop.Id] = new(workshop.Id, 2);
         state.Tick(1.25);
         Assert.True(link.Active);
         Assert.Equal(5 / .96, link.FlowKw, 8);
@@ -90,7 +91,7 @@ public class SupplyTests
         source.Paused = true;
         state.Tick(1);
         Assert.Equal(ProductionStage.InProgress, job.Stage);
-        Assert.Equal("Local power deficit", smelter.StatusReason);
+        Assert.Equal("Local power deficit", workshop.StatusReason);
         source.Paused = false;
         state.Tick(1);
         Assert.Equal(ProductionStage.Completed, job.Stage);
@@ -100,8 +101,9 @@ public class SupplyTests
         Assert.True(state.TryRemove(tile, home, LocalGrid.Center, out _));
         Assert.Empty(state.Connections);
         Assert.Empty(state.ProductionStores((ulong)tile.Cells[target]));
+        Assert.True(state.QueueBatch((ulong)fixture.Region, workshop.Id, Recipe.Catalogue[2]));
         state.Tick(.25);
-        Assert.Equal("Local power deficit", smelter.StatusReason);
+        Assert.Equal("Local power deficit", workshop.StatusReason);
     }
 
     [Fact]
@@ -496,7 +498,9 @@ public class SupplyTests
             Cost = new Dictionary<string, double> { ["metals"] = 30 }
         };
         var power = MakeDef("test_generator", powerKw: -120);
-        var outpost = moon.CreateCampaign(remote, miner, smelter, power);
+        var workshop = MakeDef("workshop", powerKw: 20);
+        agency.UnlockedTechs.UnionWith(["smelting", "fabrication"]);
+        var outpost = moon.CreateCampaign(remote, miner, smelter, workshop, power);
         var terrestrial = earth.CreateCampaign(home);
         var sim = new AgencySimulation(agency, new Dictionary<string, CampaignState>
         {
@@ -521,17 +525,19 @@ public class SupplyTests
         Assert.True(outpost.TryPlace(miner, tile, moon.CenterOrdinal, LocalGrid.Center).Success);
         Assert.True(outpost.TryPlace(smelter, tile, moon.CenterOrdinal, new(1, 0)).Success);
         Assert.True(outpost.TryPlace(power, tile, moon.CenterOrdinal, new(0, 1)).Success);
-        var factory = outpost.Buildings(region).Single(b => b.DefId == smelter.Id);
+        Assert.True(outpost.TryPlace(workshop, tile, moon.CenterOrdinal, new(-1, 0)).Success);
         sim.Advance(6);
         foreach (var recipe in new[] { 0, 2, 3, 2, 3 })
         {
-            body.Orders[factory.Id] = new(factory.Id, recipe);
+            var factory = outpost.Buildings(region).Single(b => b.DefId == Recipe.Catalogue[recipe].Plant);
+            Assert.True(outpost.QueueBatch(region, factory.Id, Recipe.Catalogue[recipe]));
             sim.Advance(Recipe.Catalogue[recipe].Hours);
             Assert.Equal(ProductionStage.Completed, body.Orders[factory.Id].Stage);
         }
         Assert.Equal(4, body.Total("spare_parts"));
-        Assert.True(outpost.TryDamageBuilding(region, factory.Id, FailureCatalogue.PowerSurgeId, .5).Success);
-        Assert.True(outpost.TryStartRepair(region, factory.Id).Success);
+        var mill = outpost.Buildings(region).Single(b => b.DefId == smelter.Id);
+        Assert.True(outpost.TryDamageBuilding(region, mill.Id, FailureCatalogue.PowerSurgeId, .5).Success);
+        Assert.True(outpost.TryStartRepair(region, mill.Id).Success);
         Assert.Equal(1, body.Total("spare_parts"));
         Assert.Equal(200, agency.Body("earth").Total("metals"));
     }
